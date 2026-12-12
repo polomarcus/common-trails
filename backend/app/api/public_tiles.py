@@ -3,8 +3,8 @@
 Replaces the HTTPS load balancer + CDN that fronted the public heatmap bucket
 on ``tiles.chemins-communs.fr``: its forwarding rule alone was about half of
 the monthly bill, for a handful of requests a day. The URLs stay first-party
-(ad blockers and Firefox's tracking protection block ``storage.googleapis.com``,
-the reason that domain existed):
+(ad blockers and Firefox's tracking protection block ``storage.googleapis.com``
+for page sub-resources, the reason that domain existed):
 
 * ``https://chemins-communs.fr/tiles/<object>`` — what the app, the freshness
   pointer and the "calque" links use (same origin as the app: no CORS, no DNS);
@@ -13,21 +13,32 @@ the reason that domain existed):
   (``TILES_HOST``).
 
 Read-only: GET / HEAD / OPTIONS on objects of the public bucket
-(``HEATMAP_GCS_BUCKET``) — nothing is exposed that ``storage.googleapis.com``
-does not already serve. The object's own Content-Type, Cache-Control and ETag
-are relayed; a single ``Range`` is honoured (PMTiles reads byte ranges); a full
-file is streamed in chunks, never held in memory (the PMTiles weighs ~200 MB,
-the web instance 512 MiB), every chunk read from the generation the headers
-announced so a file replaced mid-download cannot mix two builds.
+(``HEATMAP_GCS_BUCKET``), read with an ANONYMOUS client — nothing is exposed
+that ``storage.googleapis.com`` does not already serve. The object's own
+Content-Type, Cache-Control and ETag are relayed; a single ``Range`` is
+honoured (PMTiles reads byte ranges; ``If-Range`` respected).
+
+Only SMALL bodies are relayed (≤ ``MAX_RELAY_BYTES``: tiles, PMTiles ranges,
+the pointer, raster PNGs). A bigger body — a full PMTiles / GeoJSONL download
+(120–200 MB) — answers ``302`` to the object on ``storage.googleapis.com``: a
+top-level download there is not blocked, Cloud Run caps an HTTP/1 response at
+32 MiB, and a long download would hold one of the web instance's few request
+slots for minutes.
+
+A relayed body is read from the generation its headers announce; the first
+chunk is read BEFORE the headers go out, so an object replaced by a rebuild
+(stale cached metadata → that generation is gone) is retried once with fresh
+metadata instead of answering a truncated body. A client that disconnects
+stops the reads.
 
 An ASGI middleware, registered outermost: these responses bypass the app's
 GZip (it would recompress PNG/gzip bytes and break byte ranges), its CORS
-(the files are public: ``*``) and its API security headers.
+(the files are public: ``*``) and its API security headers (they carry their
+own: nosniff, a sandboxing CSP, HSTS on HTTPS).
 """
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import os
 import re
@@ -36,13 +47,16 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from email.utils import format_datetime
+from urllib.parse import quote
 
+import anyio
 from starlette.concurrency import run_in_threadpool
 
 log = logging.getLogger(__name__)
 
 PATH_PREFIX = "/tiles/"
 CHUNK_BYTES = 4 * 1024 * 1024
+MAX_RELAY_BYTES = 16 * 1024 * 1024
 _META_TTL_S = 10.0
 _OBJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-/]{0,300}$")
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
@@ -61,6 +75,10 @@ def tiles_bucket() -> str:
     return os.environ.get("HEATMAP_GCS_BUCKET", "").strip()
 
 
+def gcs_object_url(bucket: str, name: str) -> str:
+    return f"https://storage.googleapis.com/{bucket}/{quote(name, safe='/')}"
+
+
 @dataclass(frozen=True)
 class ObjectMeta:
     size: int
@@ -73,28 +91,36 @@ class ObjectMeta:
 
 
 class GcsTiles:
-    """The storage side (a fake replaces it in tests)."""
+    """The storage side (a fake replaces it in tests). Anonymous on purpose:
+    it can read exactly what the public can, nothing of the service account's."""
 
-    def __init__(self, bucket_name: str):
-        from app.services.gpx_archive import _get_client
+    def __init__(self, bucket_name: str, client=None):
+        if client is None:
+            from google.cloud import storage
 
-        self._bucket = _get_client().bucket(bucket_name)
+            client = storage.Client.create_anonymous_client()
+        self._bucket = client.bucket(bucket_name)
 
     def meta(self, name: str) -> ObjectMeta | None:
         blob = self._bucket.get_blob(name)
         if blob is None:
             return None
+        etag = blob.etag or ""
+        if etag and not etag.startswith('"'):
+            etag = f'"{etag}"'
         return ObjectMeta(
             size=int(blob.size or 0),
             content_type=blob.content_type or "application/octet-stream",
             cache_control=blob.cache_control or "public, max-age=300",
-            etag=f'"{blob.etag}"' if blob.etag and not blob.etag.startswith('"') else (blob.etag or ""),
+            etag=etag,
             generation=int(blob.generation or 0),
             updated=blob.updated,
             content_encoding=blob.content_encoding,
         )
 
     def read(self, name: str, start: int, end: int, generation: int) -> bytes:
+        """Bytes ``start``..``end`` (inclusive) of that exact generation,
+        stored bytes as-is (no decompressive transcoding)."""
         blob = self._bucket.blob(name, generation=generation or None)
         return blob.download_as_bytes(start=start, end=end, raw_download=True)
 
@@ -112,19 +138,19 @@ def get_store(bucket: str) -> GcsTiles:
         return store
 
 
-def _cached_meta(store, bucket: str, name: str) -> ObjectMeta | None:
+def _cached_meta(store, bucket: str, name: str, *, fresh: bool = False) -> ObjectMeta | None:
     """Object metadata, cached a few seconds (a map view reads the same
     PMTiles dozens of times; the pointer is ``no-store`` and the TTL keeps it
-    fresh within seconds of a new build)."""
+    fresh within seconds of a new build). ``fresh`` bypasses the cache."""
     key = (bucket, name)
     now = time.monotonic()
-    hit = _meta_cache.get(key)
+    hit = None if fresh else _meta_cache.get(key)
     if hit and hit[0] > now:
         return hit[1]
     meta = store.meta(name)
-    _meta_cache[key] = (now + _META_TTL_S, meta)
     if len(_meta_cache) > 2048:
         _meta_cache.clear()
+    _meta_cache[key] = (now + _META_TTL_S, meta)
     return meta
 
 
@@ -204,25 +230,32 @@ class PublicTilesMiddleware:
         if name is None:
             await self.app(scope, receive, send)
             return
-        await self._serve(scope, name, send)
+        await self._serve(scope, name, receive, send)
 
     async def _respond(self, send, status: int, headers: list, body: bytes = b"") -> None:
         await send({"type": "http.response.start", "status": status, "headers": headers})
         await send({"type": "http.response.body", "body": body, "more_body": False})
 
     def _base_headers(self, scope) -> list:
-        h = list(_CORS) + [(b"x-content-type-options", b"nosniff")]
+        h = list(_CORS) + [
+            (b"x-content-type-options", b"nosniff"),
+            # Served on the app's origin: never let a bucket object run as a page.
+            (b"content-security-policy", b"default-src 'none'; sandbox"),
+        ]
         if _https(scope):
             h.append((b"strict-transport-security", b"max-age=31536000"))
         return h
 
-    async def _serve(self, scope, name: str, send) -> None:
+    async def _meta(self, store, bucket, name, *, fresh=False):
+        return await run_in_threadpool(lambda: _cached_meta(store, bucket, name, fresh=fresh))
+
+    async def _serve(self, scope, name: str, receive, send, *, retried: bool = False) -> None:
         method = scope.get("method", "GET")
         base = self._base_headers(scope)
         if method == "OPTIONS":
             await self._respond(send, 204, base + [
                 (b"access-control-allow-methods", b"GET, HEAD, OPTIONS"),
-                (b"access-control-allow-headers", b"Range, If-None-Match"),
+                (b"access-control-allow-headers", b"Range, If-None-Match, If-Range"),
                 (b"access-control-max-age", b"86400"),
             ])
             return
@@ -235,7 +268,7 @@ class PublicTilesMiddleware:
             return
         store = (self._store_factory or get_store)(bucket)
         try:
-            meta = await run_in_threadpool(_cached_meta, store, bucket, name)
+            meta = await self._meta(store, bucket, name)
         except Exception:  # noqa: BLE001 — storage hiccup: a clean 502, logged
             log.warning("public tiles: metadata read failed for %s", name, exc_info=True)
             await self._respond(send, 502, base + [(b"content-type", b"text/plain")], b"Bad gateway")
@@ -244,40 +277,90 @@ class PublicTilesMiddleware:
             await self._respond(send, 404, base + [(b"content-type", b"text/plain")], b"Not found")
             return
 
-        common = base + [
+        inm = _header(scope, b"if-none-match")
+        if meta.etag and inm and meta.etag in [t.strip() for t in inm.split(",")]:
+            await self._respond(send, 304, self._common(base, meta))
+            return
+        range_header = _header(scope, b"range")
+        if_range = _header(scope, b"if-range").strip()
+        if if_range and if_range != meta.etag:  # resumed download of an older build: send it whole
+            range_header = ""
+        rng = parse_range(range_header, meta.size)
+        if rng == "unsatisfiable":
+            await self._respond(send, 416, self._common(base, meta) + [
+                (b"content-range", f"bytes */{meta.size}".encode()),
+            ])
+            return
+        start, end = rng if rng is not None else (0, meta.size - 1)
+        length = max(0, end - start + 1)
+        if length > MAX_RELAY_BYTES:
+            # Big download: straight from the bucket (see module docstring).
+            await self._respond(send, 302, base + [
+                (b"location", gcs_object_url(bucket, name).encode("latin-1")),
+                (b"cache-control", b"no-store"),
+            ])
+            return
+
+        first = b""
+        if method == "GET" and length:
+            first_end = min(start + CHUNK_BYTES - 1, end)
+            try:
+                first = await run_in_threadpool(store.read, name, start, first_end, meta.generation)
+            except Exception:  # noqa: BLE001 — replaced by a rebuild? handled below
+                await self._after_failed_first_read(scope, name, receive, send, store, bucket, meta, retried)
+                return
+
+        headers = self._common(base, meta) + [(b"content-type", meta.content_type.encode("latin-1"))]
+        if meta.content_encoding:
+            headers.append((b"content-encoding", meta.content_encoding.encode("latin-1")))
+        if rng is not None:
+            headers.append((b"content-range", f"bytes {start}-{end}/{meta.size}".encode()))
+        headers.append((b"content-length", str(length).encode()))
+        await send({"type": "http.response.start", "status": 206 if rng is not None else 200, "headers": headers})
+        if method == "HEAD" or length == 0:
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
+            return
+        await self._stream(store, name, meta, first, start, end, receive, send)
+
+    async def _after_failed_first_read(self, scope, name, receive, send, store, bucket, meta, retried) -> None:
+        """Nothing sent yet. If a rebuild replaced the object since its
+        metadata was cached (that generation is gone), serve the request once
+        more from fresh metadata; otherwise a clean 404 / 502."""
+        base = self._base_headers(scope)
+        if not retried:
+            try:
+                fresh = await self._meta(store, bucket, name, fresh=True)
+            except Exception:  # noqa: BLE001
+                log.warning("public tiles: metadata re-read failed for %s", name, exc_info=True)
+            else:
+                if fresh is None:
+                    await self._respond(send, 404, base + [(b"content-type", b"text/plain")], b"Not found")
+                    return
+                if fresh.generation != meta.generation:
+                    await self._serve(scope, name, receive, send, retried=True)
+                    return
+        log.warning("public tiles: read failed for %s (generation %s)", name, meta.generation)
+        await self._respond(send, 502, base + [(b"content-type", b"text/plain")], b"Bad gateway")
+
+    @staticmethod
+    def _common(base: list, meta: ObjectMeta) -> list:
+        h = base + [
             (b"accept-ranges", b"bytes"),
             (b"cache-control", meta.cache_control.encode("latin-1")),
         ]
         if meta.etag:
-            common.append((b"etag", meta.etag.encode("latin-1")))
+            h.append((b"etag", meta.etag.encode("latin-1")))
         if meta.updated is not None:
-            common.append((b"last-modified", format_datetime(meta.updated, usegmt=True).encode("latin-1")))
-        inm = _header(scope, b"if-none-match")
-        if meta.etag and inm and meta.etag in [t.strip() for t in inm.split(",")]:
-            await self._respond(send, 304, common)
-            return
+            h.append((b"last-modified", format_datetime(meta.updated, usegmt=True).encode("latin-1")))
+        return h
 
-        rng = parse_range(_header(scope, b"range"), meta.size)
-        if rng == "unsatisfiable":
-            await self._respond(send, 416, common + [(b"content-range", f"bytes */{meta.size}".encode())])
-            return
-        headers = common + [(b"content-type", meta.content_type.encode("latin-1"))]
-        if meta.content_encoding:
-            headers.append((b"content-encoding", meta.content_encoding.encode("latin-1")))
-        if rng is None:
-            status, start, end = 200, 0, meta.size - 1
-        else:
-            status, (start, end) = 206, rng
-            headers.append((b"content-range", f"bytes {start}-{end}/{meta.size}".encode()))
-        length = max(0, end - start + 1)
-        headers.append((b"content-length", str(length).encode()))
+    async def _stream(self, store, name, meta, first, start, end, receive, send) -> None:
+        """Send ``first`` then the remaining chunks; stop on client disconnect."""
+        offset = start + len(first)
 
-        await send({"type": "http.response.start", "status": status, "headers": headers})
-        if method == "HEAD" or length == 0:
-            await send({"type": "http.response.body", "body": b"", "more_body": False})
-            return
-        offset = start
-        try:
+        async def body() -> None:
+            nonlocal offset
+            await send({"type": "http.response.body", "body": first, "more_body": offset <= end})
             while offset <= end:
                 stop = min(offset + CHUNK_BYTES - 1, end)
                 chunk = await run_in_threadpool(store.read, name, offset, stop, meta.generation)
@@ -285,8 +368,23 @@ class PublicTilesMiddleware:
                     break
                 offset += len(chunk)
                 await send({"type": "http.response.body", "body": chunk, "more_body": offset <= end})
-        except Exception:  # noqa: BLE001 — replaced mid-download / storage error
+
+        async def watch_disconnect(scope_to_cancel) -> None:
+            while True:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    scope_to_cancel.cancel()
+                    return
+
+        try:
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(watch_disconnect, tg.cancel_scope)
+                await body()
+                tg.cancel_scope.cancel()
+        except Exception:  # noqa: BLE001 — storage error mid-body: the client sees a short read
             log.warning("public tiles: read failed for %s at %d", name, offset, exc_info=True)
-        if offset <= end:  # cut short: close the body (the client sees a short read)
-            with contextlib.suppress(Exception):  # the client may already be gone
+        if offset <= end:
+            try:
                 await send({"type": "http.response.body", "body": b"", "more_body": False})
+            except Exception:  # noqa: BLE001 — the client is already gone
+                log.debug("public tiles: client gone before the end of %s", name)

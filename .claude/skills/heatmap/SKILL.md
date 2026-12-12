@@ -18,7 +18,7 @@ Read the code before trusting this file: it was checked against `main` @ 30ba071
   → tippecanoe → GCS bucket `common-trails-heatmap-prod`, served at
   `https://chemins-communs.fr/tiles` — relayed first-party by the web service
   (`app/api/public_tiles.py`; legacy host `tiles.chemins-communs.fr` mapped to the same
-  service; no load balancer since 2026-12) (immutable snapshot + `heatmap-display.json` pointer).
+  service; no load balancer since 2026-12; bodies > 16 MiB → 302 to storage.googleapis.com) (immutable snapshot + `heatmap-display.json` pointer).
 - Privacy = provenance + consent + date gate, **radial endpoint masking**
   (`TRACE_MASK_METERS`=200), per-cell distinct-user floor `HEATMAP_MIN_USERS` (=1 in the beta).
 - Frontend: thin single-hue lines only (#86), local per-point counts and

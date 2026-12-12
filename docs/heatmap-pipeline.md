@@ -261,7 +261,7 @@ skips. No external API calls at boot.
 ## PMTiles: Primary Heatmap Tile System
 
 The heatmap uses **PMTiles** — a single static file containing all vector tiles for z6-z14.
-Served from Cloud Storage, relayed first-party by the web service (`chemins-communs.fr/tiles`, `app/api/public_tiles.py`) via HTTP range requests. Zero backend
+Served from Cloud Storage, relayed first-party by the web service (`chemins-communs.fr/tiles`, `app/api/public_tiles.py`) via HTTP range requests (bodies over 16 MiB — full downloads — are redirected to `storage.googleapis.com`: Cloud Run caps an HTTP/1 response at 32 MiB). Zero backend
 computation at runtime. (The diagram and size table below date from the matched era; in raw mode
 the export reads `activities`, not `heat_edges`.)
 
