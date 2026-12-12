@@ -1026,7 +1026,7 @@ const fr: Translations = {
   'calque.whyTitle': 'Pourquoi en calque ?',
   'calque.whyText': "La heatmap n'est pas une carte complète : c'est une couche de traces à poser au-dessus de ton fond préféré (OpenStreetMap, satellite, IGN…). C'est la même logique que le calque « Heatmap » de Strava.",
   'calque.noteZoomT': 'Zoom',
-  'calque.noteZoom': "Données jusqu'au niveau 14. Au-delà, gpx.studio agrandit la dernière tuile — c'est normal.",
+  'calque.noteZoom': "Données jusqu'au niveau 12. Au-delà, gpx.studio agrandit la dernière tuile — c'est normal.",
   'calque.noteCoverageT': 'Couverture',
   'calque.noteCoverage': 'France métropolitaine. Le calque se densifie à mesure que la communauté contribue ses traces.',
   'calque.noteAppsT': 'Autres applis',

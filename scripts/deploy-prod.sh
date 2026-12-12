@@ -218,7 +218,7 @@ HEATMAP_K_ANONYMITY: "1"
 HEATMAP_MIN_USERS: "1"
 TRACE_MASK_METERS: "200"
 HEATMAP_RAW_BBOX: "-12;34;32;62"
-# Publish a raster XYZ tile pyramid (raster/{z}/{x}/{y}.png + raster/tiles.json)
+# Publish the per-sport raster XYZ pyramids (raster-<sport>/{z}/{x}/{y}.png + tiles.json)
 # to the public heatmap bucket on every build so gpx.studio / VisuGPX can add the
 # heatmap as a custom overlay ("calque") via one URL. Read by build_pmtiles.main,
 # which runs only as the build-pmtiles job: the job's own env (job_env_for) is

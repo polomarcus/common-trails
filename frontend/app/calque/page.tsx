@@ -189,7 +189,7 @@ function SettingsPanel({ t, url }: { t: (k: string) => string; url: string }) {
       <div style={{ padding: '4px 13px 12px' }}>
         <Field label={t('calque.fieldName')} value="Chemins Communs" />
         <Field label={t('calque.fieldUrl')} mono value={url} />
-        <Field label={t('calque.fieldZoom')} mono value="14" />
+        <Field label={t('calque.fieldZoom')} mono value="12" />
         <Field label={t('calque.fieldType')} selected value={t('calque.valType')} />
       </div>
     </div>

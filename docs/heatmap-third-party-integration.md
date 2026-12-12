@@ -34,25 +34,31 @@ The heatmap is published as a **pre-rendered raster XYZ tile pyramid** on public
 GCS, so any map tool can add it as a custom overlay layer via **one URL** — no
 download, no GPX import.
 
-**TileJSON (recommended — one URL describes the whole tileset):**
+One raster calque **per sport** — `<sport>` is one of `road`, `gravel`, `mtb`,
+`running`, `offroad` (there is no combined all-sports raster; the discovery
+endpoint lists every sport's template under `sports`).
+
+**Raw XYZ template** (what gpx.studio / VisuGPX / Leaflet want):
 
 ```
-https://storage.googleapis.com/common-trails-heatmap-prod/raster/tiles.json
+https://storage.googleapis.com/common-trails-heatmap-prod/raster-<sport>/{z}/{x}/{y}.png
 ```
 
-**Raw XYZ template** (for tools that want the tile URL directly):
+**TileJSON** (QGIS / MapLibre — gpx.studio would read it as a vector source):
 
 ```
-https://storage.googleapis.com/common-trails-heatmap-prod/raster/{z}/{x}/{y}.png
+https://storage.googleapis.com/common-trails-heatmap-prod/raster-<sport>/tiles.json
 ```
 
-Transparent 256px PNGs, zoom 6–14 (over-zoomed above 14), `access-control-allow-origin: *`.
+Transparent 256px PNGs, zoom 6–12 (over-zoom above 12: set the layer's max
+native zoom to 12), `access-control-allow-origin: *`. Empty tiles are not
+published (404 = nothing ridden there).
 
 - **gpx.studio** → map layer settings → *Add custom layer* → paste the XYZ
-  template (or the TileJSON URL) → type **raster**, use as **overlay**, set
+  template → type **raster**, max zoom **12**, use as **overlay**, set
   opacity. The heatmap draws on top of your basemap; plan your route over it.
 - **VisuGPX** → *Fonds de carte* → add a custom tile layer with the XYZ template.
-- **Leaflet:** `L.tileLayer('https://storage.googleapis.com/common-trails-heatmap-prod/raster/{z}/{x}/{y}.png', {maxNativeZoom: 14, opacity: 0.7, attribution: '© CHEMINS COMMUNS — ODbL 1.0'}).addTo(map)`
+- **Leaflet:** `L.tileLayer('https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png', {maxNativeZoom: 12, opacity: 0.7, attribution: '© CHEMINS COMMUNS — ODbL 1.0'}).addTo(map)`
 - **OpenLayers / MapLibre:** add an XYZ raster source with the same template.
 
 Attribution (ODbL) is required — the string above.
@@ -82,9 +88,16 @@ curl https://chemins-communs.fr/export/heatmap
     {
       "format": "raster",
       "mime": "image/png",
-      "url": "https://storage.googleapis.com/common-trails-heatmap-prod/raster/tiles.json",
-      "template": "https://storage.googleapis.com/common-trails-heatmap-prod/raster/{z}/{x}/{y}.png",
-      "note": "Pre-rendered raster XYZ overlay ('calque'). Add as a custom raster layer in gpx.studio / VisuGPX / QGIS."
+      "url": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/tiles.json",
+      "template": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png",
+      "sports": {
+        "road": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png",
+        "gravel": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-gravel/{z}/{x}/{y}.png",
+        "mtb": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-mtb/{z}/{x}/{y}.png",
+        "running": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-running/{z}/{x}/{y}.png",
+        "offroad": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-offroad/{z}/{x}/{y}.png"
+      },
+      "note": "Pre-rendered raster XYZ tile pyramids (the 'calques'), one per sport: ..."
     },
     {
       "format": "geojsonl",
@@ -269,7 +282,7 @@ toggle.
 ## Stability + change policy
 
 - The export surface is **pre-computed static artifacts only** — the PMTiles,
-  the raster calque (`raster/tiles.json` + `{z}/{x}/{y}.png`), and the national
+  the per-sport raster calques (`raster-<sport>/tiles.json` + `{z}/{x}/{y}.png`), and the national
   GeoJSONL. There is no on-demand / async build endpoint.
 - The discovery JSON schema is additive-only — we add fields, never
   remove or rename.

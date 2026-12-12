@@ -1025,7 +1025,7 @@ const en: Translations = {
   'calque.whyTitle': 'Why an overlay?',
   'calque.whyText': "The heatmap isn't a full map: it's a layer of traces meant to sit on top of your preferred basemap (OpenStreetMap, satellite, IGN…). Same idea as Strava's “Heatmap” overlay.",
   'calque.noteZoomT': 'Zoom',
-  'calque.noteZoom': "Data up to zoom level 14. Above that, gpx.studio upscales the last tile — that's expected.",
+  'calque.noteZoom': "Data up to zoom level 12. Above that, gpx.studio upscales the last tile — that's expected.",
   'calque.noteCoverageT': 'Coverage',
   'calque.noteCoverage': 'Mainland France. The overlay grows denser as the community contributes its traces.',
   'calque.noteAppsT': 'Other apps',
