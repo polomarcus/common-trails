@@ -63,7 +63,7 @@ database: they show in « Ma heatmap » but **never** reach the community map
 
 `build-pmtiles` reads consented `manual_upload` activities, applies endpoint
 masking and the `HEATMAP_MIN_USERS` floor, runs tippecanoe and publishes to the
-`common-trails-heatmap-prod` bucket served at `https://tiles.chemins-communs.fr`:
+`common-trails-heatmap-prod` bucket relayed by the web service at `https://chemins-communs.fr/tiles` (legacy host `tiles.chemins-communs.fr` too):
 immutable snapshot → **pointer compare-and-set** on `heatmap-display.json`
 (`snapshot_started_at`) → mutable copy → prune. Overlapping builds are safe;
 an older build never overwrites a newer pointer. Details:

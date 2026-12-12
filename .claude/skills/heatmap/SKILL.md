@@ -16,7 +16,9 @@ Read the code before trusting this file: it was checked against `main` @ 30ba071
   was removed in PRs #80–#85 (migration `0072` dropped the tables).
 - One build: `backend/app/jobs/build_pmtiles.py` → `backend/app/services/raw_trace_display.py`
   → tippecanoe → GCS bucket `common-trails-heatmap-prod`, served at
-  `https://tiles.chemins-communs.fr` (immutable snapshot + `heatmap-display.json` pointer).
+  `https://chemins-communs.fr/tiles` — relayed first-party by the web service
+  (`app/api/public_tiles.py`; legacy host `tiles.chemins-communs.fr` mapped to the same
+  service; no load balancer since 2026-12) (immutable snapshot + `heatmap-display.json` pointer).
 - Privacy = provenance + consent + date gate, **radial endpoint masking**
   (`TRACE_MASK_METERS`=200), per-cell distinct-user floor `HEATMAP_MIN_USERS` (=1 in the beta).
 - Frontend: thin single-hue lines only (#86), local per-point counts and
@@ -48,7 +50,7 @@ accepting less anonymity.
      → per member: parse → sport cascade → ingest_activity ──────────────────→ activities
 build (job common-trails-build-pmtiles-prod only — the worker route just fires it):
    activities (eligible) → raw_trace_display.export_raw_geojson (2 streaming passes)
-   → tippecanoe (layers trails + heat_points) → snapshot + pointer CAS → tiles.chemins-communs.fr
+   → tippecanoe (layers trails + heat_points) → snapshot + pointer CAS → chemins-communs.fr/tiles
    + geojsonl(.gz, also per sport) + raster XYZ pyramid (calque) + stats.json + heatmap_metrics row
 frontend: cdn-cache.ts resolves pointer → pmtiles:// source `community-trails`
    → community-heatmap-layers.ts specs, wired by init-map-layers.ts (/map) and app/page.tsx (hero)
@@ -238,7 +240,7 @@ print counts only, never those strings.
 Always `--account=paleclercq@gmail.com --project=common-trails`; never
 `gcloud config set` (the machine's default gcloud configuration is another account).
 
-- **Pointer / freshness**: `curl -s https://tiles.chemins-communs.fr/heatmap-display.json`
+- **Pointer / freshness**: `curl -s https://chemins-communs.fr/tiles/heatmap-display.json`
   (`snapshot_started_at`, `captured_at`, `latest_url`, `k_anonymity`).
 - **Manual rebuild** (a prod action — only when asked):
   `gcloud run jobs execute common-trails-build-pmtiles-prod --region=europe-west1 --account=paleclercq@gmail.com --project=common-trails --wait`.

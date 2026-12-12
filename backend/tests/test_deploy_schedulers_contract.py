@@ -191,16 +191,16 @@ def test_deploy_needs_no_operator_input(tmp_path):
 
 def test_drain_job_carries_public_heatmap_base_url(gcloud_calls):
     """P2-1: the "traces on the map" email builds the calque URL from
-    HEATMAP_PUBLIC_BASE_URL; the drain job must carry the tiles.* CDN origin."""
+    HEATMAP_PUBLIC_BASE_URL; the drain job must carry the first-party tiles base."""
     env = _job_env_update(gcloud_calls, "common-trails-ingest-pending-archives-prod")
-    assert "HEATMAP_PUBLIC_BASE_URL=https://tiles.chemins-communs.fr" in env
+    assert "HEATMAP_PUBLIC_BASE_URL=https://chemins-communs.fr/tiles" in env
 
 
 def test_build_job_asserts_heatmap_bucket(gcloud_calls):
     """P2-1: without HEATMAP_GCS_BUCKET the build succeeds but uploads nothing."""
     env = _job_env_update(gcloud_calls, "common-trails-build-pmtiles-prod")
     assert "HEATMAP_GCS_BUCKET=common-trails-heatmap-prod" in env
-    assert "HEATMAP_PUBLIC_BASE_URL=https://tiles.chemins-communs.fr" in env
+    assert "HEATMAP_PUBLIC_BASE_URL=https://chemins-communs.fr/tiles" in env
 
 
 @pytest.mark.parametrize("job", [

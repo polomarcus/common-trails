@@ -98,7 +98,7 @@ jobs:
           # host-gated workaround (#465). Value = the public heatmap bucket's
           # pmtiles file.
           NEXT_PUBLIC_API_URL="" \
-          NEXT_PUBLIC_HEATMAP_URL="https://tiles.chemins-communs.fr/heatmap-display.pmtiles" \
+          NEXT_PUBLIC_HEATMAP_URL="https://chemins-communs.fr/tiles/heatmap-display.pmtiles" \
           NEXT_TELEMETRY_DISABLED=1 npm run build
           rm -rf ../backend/static-frontend
           cp -r out ../backend/static-frontend

@@ -64,7 +64,7 @@ chargées qu'à sa sélection (`GET /me/activities/{id}`, déjà existant).
 ## 3. Stockage : un bucket GCS **privé et dédié**
 
 - **Nouveau bucket `common-trails-my-heatmap-${ENV}`** — jamais le bucket
-  public `common-trails-heatmap-${ENV}` derrière `tiles.chemins-communs.fr` :
+  public `common-trails-heatmap-${ENV}` relayé sur `chemins-communs.fr/tiles` :
   ces traces ne sont **pas masquées** (pas de `TRACE_MASK_METERS`) et partent
   du domicile des utilisateurs.
 - Garde-fous, assertés par `scripts/deploy-prod.sh` (étape « 0b ») **à chaque
@@ -102,7 +102,7 @@ Deux options étaient sur la table :
 | Auth | cookie httpOnly existant, vérifié à **chaque** requête | porteur de l'URL (fuite = accès jusqu'à expiration) |
 | Révocation (suppression de compte, fusion) | immédiate | à l'expiration de l'URL |
 | CORS | aucun (même origine que l'API en prod) | CORS Range/ETag à poser sur le bucket privé |
-| Bloqueurs | aucun | `storage.googleapis.com` est bloqué par certains bloqueurs / Firefox (raison de `tiles.chemins-communs.fr`) |
+| Bloqueurs | aucun | `storage.googleapis.com` est bloqué par certains bloqueurs / Firefox (raison du relais first-party `chemins-communs.fr/tiles`) |
 | Cache navigateur | URL stable par version → `Cache-Control: private, max-age=1 an, immutable` : la 2ᵉ ouverture de `/map` ne retélécharge rien | URL différente à chaque signature → pas de cache |
 | Expiration à gérer côté front | non | oui (re-signer en cours de session) |
 | Coût | les octets transitent par le service web (512 Mi, 1 instance) | GCS sert directement |

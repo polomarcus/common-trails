@@ -43,9 +43,9 @@ def _heatmap_public_base_url() -> str:
     SSOT for the "calque" (gpx.studio / VisuGPX overlay) tile URL promoted in
     transactional email. Mirrors ``build_pmtiles._public_base_url`` but the
     email service has no bucket_name in scope, so it defaults to the live prod
-    bucket object URL. In prod ``HEATMAP_PUBLIC_BASE_URL`` points at the
-    first-party CDN domain (``https://tiles.chemins-communs.fr``). No trailing
-    slash — callers append ``/<path>``.
+    bucket object URL. In prod ``HEATMAP_PUBLIC_BASE_URL`` is the first-party
+    path relayed by the web service (``https://chemins-communs.fr/tiles``). No
+    trailing slash — callers append ``/<path>``.
     """
     return os.environ.get(
         "HEATMAP_PUBLIC_BASE_URL",

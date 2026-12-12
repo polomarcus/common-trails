@@ -70,7 +70,7 @@ export default function ExportHeatmapModal({ onClose, returnFocusTo }: ExportHea
   // at /calque). The all-sports "Tous" calque was dropped — a blended overlay
   // isn't useful for planning; the all-sports view lives on the landing hero.
   const calqueTileUrl =
-    'https://tiles.chemins-communs.fr/raster-road/{z}/{x}/{y}.png';
+    'https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png';
   const [calqueCopied, setCalqueCopied] = useState(false);
   const copyCalqueUrl = () => {
     navigator.clipboard?.writeText(calqueTileUrl).then(

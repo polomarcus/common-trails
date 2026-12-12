@@ -120,7 +120,7 @@ files remain a design reference, not a source of truth.
 After a deploy, confirm the two build-time artefacts the frontend + /admin
 depend on are current:
 
-- **Freshness pointer.** `curl -s https://tiles.chemins-communs.fr/heatmap-display.json`
+- **Freshness pointer.** `curl -s https://chemins-communs.fr/tiles/heatmap-display.json`
   — `snapshot_started_at` / `captured_at` tell you when the live heatmap was
   built (details in [`runbooks/heatmap-rebuild.md`](runbooks/heatmap-rebuild.md)).
 

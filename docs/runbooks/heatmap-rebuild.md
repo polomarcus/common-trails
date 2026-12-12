@@ -15,7 +15,7 @@ jusqu'à une semaine : relancer à la main (ci-dessous).
 ## 1. État actuel du pointeur
 
 ```bash
-curl -s https://tiles.chemins-communs.fr/heatmap-display.json | python3 -m json.tool
+curl -s https://chemins-communs.fr/tiles/heatmap-display.json | python3 -m json.tool
 ```
 
 Champs utiles (`_upload_to_export_bucket`, `backend/app/jobs/build_pmtiles.py`) :
@@ -56,9 +56,9 @@ suivant.
 ## 4. Vérifier
 
 ```bash
-curl -s https://tiles.chemins-communs.fr/heatmap-display.json | python3 -m json.tool
+curl -s https://chemins-communs.fr/tiles/heatmap-display.json | python3 -m json.tool
 # snapshot_started_at / captured_at doivent être postérieurs au lancement
-curl -sI "$(curl -s https://tiles.chemins-communs.fr/heatmap-display.json | python3 -c 'import sys,json;print(json.load(sys.stdin)["latest_url"])')" | head -5
+curl -sI "$(curl -s https://chemins-communs.fr/tiles/heatmap-display.json | python3 -c 'import sys,json;print(json.load(sys.stdin)["latest_url"])')" | head -5
 ```
 
 Puis ouvrir `https://chemins-communs.fr/map` (rechargement forcé) : `/map`

@@ -17,7 +17,7 @@ Une seule image Docker (`backend/`, export statique Next.js intégré dans
 | Job `ingest-pending-archives` | 8Gi | Draine les archives uploadées (`backend/app/jobs/ingest_pending_archives.py`) |
 | Job `resync-reminder` | 512Mi | Email de rappel aux contributeurs inactifs : vérifié chaque mois, au plus un par an et par contributeur |
 | Cloud SQL `common-trails-prod` | db-f1-micro | Postgres 17 + PostGIS |
-| Bucket `common-trails-heatmap-prod` | — | PMTiles, pointeur, raster, GeoJSONL ; servi derrière CDN sur `https://tiles.chemins-communs.fr` |
+| Bucket `common-trails-heatmap-prod` | — | PMTiles, pointeur, raster, GeoJSONL ; relayé par le service web sur `https://chemins-communs.fr/tiles` (et `tiles.chemins-communs.fr` pour les anciens liens) |
 | Bucket uploads (`UPLOADS_BUCKET`) | — | Archives `.zip` envoyées par URL signée |
 
 En dev, `docker-compose.yml` lance `db` (5487), `backend` (8787) et `frontend`
@@ -40,7 +40,7 @@ flowchart LR
     D -->|"ping par archive"| BP[Job build-pmtiles]
     W -->|"jobs:run : fin de lot, sport"| BP
     BP -->|"lit manual_upload consenties"| DB
-    BP -->|"snapshot + pointeur CAS"| T[(tiles.chemins-communs.fr)]
+    BP -->|"snapshot + pointeur CAS"| T[(chemins-communs.fr/tiles)]
     T -->|"heatmap-display.json puis PMTiles"| M["/ et /map : Heatmap commune"]
     W -->|"GET /me/activities"| MH["/map : Ma heatmap"]
 ```
