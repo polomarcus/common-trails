@@ -306,25 +306,29 @@ def test_send_email_raising_leaves_row_terminal_and_summary_intact():
 def test_done_email_promotes_the_gpxstudio_visugpx_calque():
     """The "your archive is imported" email must invite the user to add the
     community heatmap as a custom overlay ("calque") in gpx.studio / VisuGPX,
-    with the public raster TileJSON URL. Both locales."""
+    with a tile URL the build actually publishes: the road per-sport XYZ
+    template (gpx.studio reads a TileJSON as vector; the combined ``raster/``
+    pyramid is not built → it used to 404), plus the calque page for the other
+    sports. Both locales."""
     from app.services.email import render_archive_done_email
 
     for locale in ("fr", "en"):
         _subject, html = render_archive_done_email(imported=3, skipped=0, failed=0, locale=locale)
         assert "gpx.studio" in html
         assert "VisuGPX" in html
-        assert "raster/tiles.json" in html
-        # Default (HEATMAP_PUBLIC_BASE_URL unset) = today's raw GCS host.
-        assert "storage.googleapis.com/common-trails-heatmap-prod/raster/tiles.json" in html
+        # Default (HEATMAP_PUBLIC_BASE_URL unset) = the raw GCS host.
+        assert "storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png" in html
+        assert "/raster/" not in html and "tiles.json" not in html
+        assert 'href="https://chemins-communs.fr/calque"' in html
 
 
 def test_done_email_calque_respects_public_base_url_env(monkeypatch):
-    """When HEATMAP_PUBLIC_BASE_URL is set (prod → the first-party CDN domain),
+    """When HEATMAP_PUBLIC_BASE_URL is set (prod → the first-party relay path),
     the calque tile URL in the email uses it instead of storage.googleapis.com."""
     from app.services.email import render_archive_done_email
 
-    monkeypatch.setenv("HEATMAP_PUBLIC_BASE_URL", "https://tiles.chemins-communs.fr")
+    monkeypatch.setenv("HEATMAP_PUBLIC_BASE_URL", "https://chemins-communs.fr/tiles")
     for locale in ("fr", "en"):
         _subject, html = render_archive_done_email(imported=3, skipped=0, failed=0, locale=locale)
-        assert "https://tiles.chemins-communs.fr/raster/tiles.json" in html
+        assert "https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png" in html
         assert "storage.googleapis.com" not in html

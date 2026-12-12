@@ -352,7 +352,7 @@ frontend` cycle to see your fix. With the mount, it's
 
 > **Current surface (`backend/app/api/export.py`):** `GET /export/heatmap`
 > (discovery), `GET /export/heatmap.pmtiles` and `GET /export/heatmap.geojsonl`
-> (redirects to pre-built artifacts), plus the raster calque `raster/tiles.json`.
+> (redirects to pre-built artifacts), plus the per-sport raster calques `raster-<sport>/`.
 > The on-demand MBTiles / GeoJSON / KML and async `request` endpoints described
 > below were removed; the subsections are kept as design history. Consumer doc:
 > [`heatmap-third-party-integration.md`](heatmap-third-party-integration.md).

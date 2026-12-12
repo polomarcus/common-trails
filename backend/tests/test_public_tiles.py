@@ -173,8 +173,8 @@ def test_exports_point_at_the_first_party_base(monkeypatch):
     monkeypatch.setenv("HEATMAP_PUBLIC_BASE_URL", "https://chemins-communs.fr/tiles")
     assert export._canonical_pmtiles_url() == "https://chemins-communs.fr/tiles/heatmap-display.pmtiles"
     assert export._canonical_geojsonl_url().startswith("https://chemins-communs.fr/tiles/")
-    assert export._raster_tilejson_url() == "https://chemins-communs.fr/tiles/raster/tiles.json"
-    assert export._raster_tile_template_url() == "https://chemins-communs.fr/tiles/raster/{z}/{x}/{y}.png"
+    assert export._raster_tilejson_url() == "https://chemins-communs.fr/tiles/raster-road/tiles.json"
+    assert export._raster_tile_template_url("mtb") == "https://chemins-communs.fr/tiles/raster-mtb/{z}/{x}/{y}.png"
 
 
 def test_big_bodies_are_redirected_to_the_bucket(client, store, monkeypatch):

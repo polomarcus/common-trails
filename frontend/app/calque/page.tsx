@@ -5,14 +5,13 @@ import Link from 'next/link';
 import TopNav from '@/components/TopNav';
 import { useT } from '@/lib/i18n';
 
-// Raster XYZ templates — the combined ("all") calque + one per sport. NOT the
-// .json (gpx.studio would read it as vector) and NOT the .pmtiles. The per-sport
-// prefixes mirror the backend build (_CALQUE_SPORTS in build_pmtiles.py).
+// Raster XYZ templates — one per sport. NOT the .json (gpx.studio would read it
+// as vector) and NOT the .pmtiles. The per-sport prefixes mirror the backend
+// build (_CALQUE_SPORTS / calque_prefix in build_pmtiles.py); the combined
+// `raster/` pyramid is not built.
 const BASE = 'https://chemins-communs.fr/tiles';
 function tileUrlFor(sport: string): string {
-  return sport === 'all'
-    ? `${BASE}/raster/{z}/{x}/{y}.png`
-    : `${BASE}/raster-${sport}/{z}/{x}/{y}.png`;
+  return `${BASE}/raster-${sport}/{z}/{x}/{y}.png`;
 }
 
 // The calque export is PER SPORT (no "Tous" — the all-sports blend is dominated
@@ -190,7 +189,7 @@ function SettingsPanel({ t, url }: { t: (k: string) => string; url: string }) {
       <div style={{ padding: '4px 13px 12px' }}>
         <Field label={t('calque.fieldName')} value="Chemins Communs" />
         <Field label={t('calque.fieldUrl')} mono value={url} />
-        <Field label={t('calque.fieldZoom')} mono value="14" />
+        <Field label={t('calque.fieldZoom')} mono value="12" />
         <Field label={t('calque.fieldType')} selected value={t('calque.valType')} />
       </div>
     </div>
