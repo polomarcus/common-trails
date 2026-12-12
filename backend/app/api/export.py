@@ -125,6 +125,15 @@ def _heatmap_bucket() -> str:
     return os.environ.get("HEATMAP_GCS_BUCKET", "").strip() or _DEFAULT_HEATMAP_BUCKET
 
 
+def _public_base(bucket: str) -> str:
+    """First-party public base of the heatmap files (``HEATMAP_PUBLIC_BASE_URL``,
+    SSOT in ``build_pmtiles._public_base_url``; default the direct GCS URL).
+    The pointer is still READ server-side straight from GCS (``_pointer_url``)."""
+    from app.jobs.build_pmtiles import _public_base_url
+
+    return _public_base_url(bucket)
+
+
 def _canonical_pmtiles_url() -> str:
     """Return the canonical URL for the heatmap PMTiles binary.
 
@@ -139,7 +148,7 @@ def _canonical_pmtiles_url() -> str:
     """
     bucket = os.environ.get("HEATMAP_GCS_BUCKET", "").strip()
     if bucket:
-        return f"https://storage.googleapis.com/{bucket}/heatmap-display.pmtiles"
+        return f"{_public_base(bucket)}/heatmap-display.pmtiles"
     return _DEV_FALLBACK_URL
 
 
@@ -149,17 +158,17 @@ def _canonical_geojsonl_url() -> str:
     Always a real GCS URL — uses the configured bucket or the prod default
     so a download works even in an unconfigured env.
     """
-    return f"https://storage.googleapis.com/{_heatmap_bucket()}/{_GEOJSONL_BLOB}"
+    return f"{_public_base(_heatmap_bucket())}/{_GEOJSONL_BLOB}"
 
 
 def _raster_tilejson_url() -> str:
     """Public URL of the raster calque TileJSON (``raster/tiles.json``)."""
-    return f"https://storage.googleapis.com/{_heatmap_bucket()}/raster/tiles.json"
+    return f"{_public_base(_heatmap_bucket())}/raster/tiles.json"
 
 
 def _raster_tile_template_url() -> str:
     """XYZ tile-URL template for the raster calque (``raster/{z}/{x}/{y}.png``)."""
-    return f"https://storage.googleapis.com/{_heatmap_bucket()}/raster/{{z}}/{{x}}/{{y}}.png"
+    return f"{_public_base(_heatmap_bucket())}/raster/{{z}}/{{x}}/{{y}}.png"
 
 
 def _pointer_url() -> str | None:

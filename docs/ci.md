@@ -53,7 +53,7 @@ sans annulation d'un déploiement en cours. Étapes :
 
 1. Auth GCP (`GCP_SA_KEY`), Node 22.
 2. Build de l'export statique avec `NEXT_PUBLIC_API_URL=""` et
-   `NEXT_PUBLIC_HEATMAP_URL=https://tiles.chemins-communs.fr/heatmap-display.pmtiles`,
+   `NEXT_PUBLIC_HEATMAP_URL=https://chemins-communs.fr/tiles/heatmap-display.pmtiles`,
    copié dans `backend/static-frontend`.
 3. Build + push de l'image `api:<sha>` (linux/amd64) dans Artifact Registry.
 4. `DEPLOY_YES=1 bash scripts/deploy-prod.sh <sha>` : services web + worker et

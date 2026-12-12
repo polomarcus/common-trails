@@ -15,7 +15,7 @@ jusqu'à une semaine : relancer à la main (ci-dessous).
 ## 1. État actuel du pointeur
 
 ```bash
-curl -s https://tiles.chemins-communs.fr/heatmap-display.json | python3 -m json.tool
+curl -s https://chemins-communs.fr/tiles/heatmap-display.json | python3 -m json.tool
 ```
 
 Champs utiles (`_upload_to_export_bucket`, `backend/app/jobs/build_pmtiles.py`) :
@@ -56,9 +56,12 @@ suivant.
 ## 4. Vérifier
 
 ```bash
-curl -s https://tiles.chemins-communs.fr/heatmap-display.json | python3 -m json.tool
+curl -s https://chemins-communs.fr/tiles/heatmap-display.json | python3 -m json.tool
 # snapshot_started_at / captured_at doivent être postérieurs au lancement
-curl -sI "$(curl -s https://tiles.chemins-communs.fr/heatmap-display.json | python3 -c 'import sys,json;print(json.load(sys.stdin)["latest_url"])')" | head -5
+# Le snapshot (~200 Mo) dépasse le plafond du relais (16 Mio) : sans plage, il répond
+# 302 vers storage.googleapis.com — normal. Une plage, comme la carte, reste relayée (206) :
+curl -s -o /dev/null -w '%{http_code} %{size_download}\n' -H 'Range: bytes=0-16383' "$(curl -s https://chemins-communs.fr/tiles/heatmap-display.json | python3 -c 'import sys,json;print(json.load(sys.stdin)["latest_url"])')"
+# attendu : 206 16384
 ```
 
 Puis ouvrir `https://chemins-communs.fr/map` (rechargement forcé) : `/map`

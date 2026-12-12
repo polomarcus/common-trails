@@ -38,7 +38,7 @@ ne reflète pas ces défauts (il met `TEST_MODE=false`) — ne pas s'y fier.
 | `HEATMAP_RASTER_PYRAMID` | `false` | — | `true` | Publie la pyramide raster XYZ (calque) |
 | `HEATMAP_GCS_BUCKET` | vide (pas d'upload) | vide | `common-trails-heatmap-prod` | Bucket de publication PMTiles / pointeur |
 | `HEATMAP_ARTEFACTS_BUCKET` | vide | — | `common-trails-heatmap-prod` | Bucket public déclaré : `MY_HEATMAP_BUCKET` ne doit pas l'égaler (`my_heatmap_files._resolve_bucket`) |
-| `HEATMAP_PUBLIC_BASE_URL` | `https://storage.googleapis.com/<bucket>` | — | `https://tiles.chemins-communs.fr` | Base des URLs publiées (pointeur, raster, emails) |
+| `HEATMAP_PUBLIC_BASE_URL` | `https://storage.googleapis.com/<bucket>` | — | `https://chemins-communs.fr/tiles` | Base des URLs publiées (pointeur, raster, emails) |
 | `HEATMAP_DEV_PMTILES_URL` | — | `http://localhost:3787/heatmap-display.pmtiles` | — | Redirection d'export en dev |
 | `HEATMAP_EXPORT_ISOLATED` | activé (sauf sous pytest) | — | — | Export raw dans un process enfant (`build_pmtiles._run_raw_export`) |
 | `MY_HEATMAP_FILES_ENABLED` | `false` | — | `true` (défaut du script de déploiement) | Fichier PMTiles privé par utilisateur pour « Ma heatmap » ([doc](ma-heatmap-fichier-prive.md)) ; coupé → `/me/activities` |
@@ -89,7 +89,7 @@ Les `NEXT_PUBLIC_*` sont figées **au build**. En prod elles sont posées par
 | Variable | Dev (compose) | Prod (`deploy-gcp.yml`) | Rôle |
 |---|---|---|---|
 | `NEXT_PUBLIC_API_URL` | `${API_URL:-http://localhost:8787}` | `""` (même origine) | Base de l'API |
-| `NEXT_PUBLIC_HEATMAP_URL` | — | `https://tiles.chemins-communs.fr/heatmap-display.pmtiles` | PMTiles commune ; le pointeur `heatmap-display.json` est lu à côté (`frontend/lib/cdn-cache.ts`) |
+| `NEXT_PUBLIC_HEATMAP_URL` | — | `https://chemins-communs.fr/tiles/heatmap-display.pmtiles` | PMTiles commune ; le pointeur `heatmap-display.json` est lu à côté (`frontend/lib/cdn-cache.ts`) |
 | `NEXT_PUBLIC_MAP_STYLE_URL` | `${MAP_STYLE_URL:-}` | — | Style MapLibre personnalisé |
 | `NEXT_PUBLIC_SENTRY_DSN` | vide | — | Sentry frontend |
 | `NEXT_PUBLIC_MAP_OFFLINE` | — | — (CI : `true`) | Fond de carte hors-ligne pour les E2E |

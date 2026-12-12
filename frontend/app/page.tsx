@@ -88,7 +88,7 @@ function CalqueCard() {
   // blend). Road shown as the default example; the other sports + the full
   // step-by-step live at /calque. NOT tiles.json (gpx.studio reads that as a
   // vector source and shows nothing).
-  const url = 'https://tiles.chemins-communs.fr/raster-road/{z}/{x}/{y}.png';
+  const url = 'https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png';
   const [copied, setCopied] = useState(false);
   const copy = () => {
     navigator.clipboard?.writeText(url).then(

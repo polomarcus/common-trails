@@ -149,7 +149,7 @@ def _resolve_bucket() -> str:
     } - {""}
     if bucket in public or "heatmap-" in bucket and "my-heatmap" not in bucket:
         # Hard refusal: unmasked personal traces must never land in the
-        # bucket served publicly behind tiles.chemins-communs.fr.
+        # bucket served publicly on chemins-communs.fr/tiles.
         raise BucketConfigError(f"MY_HEATMAP_BUCKET={bucket!r} is a PUBLIC heatmap bucket")
     return bucket
 

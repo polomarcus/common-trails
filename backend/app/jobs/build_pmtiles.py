@@ -303,11 +303,11 @@ def _public_base_url(bucket_name: str) -> str:
 
     Defaults to the direct GCS object URL
     (``https://storage.googleapis.com/<bucket>``) so nothing changes unless
-    the env is set. In prod ``HEATMAP_PUBLIC_BASE_URL`` points at the
-    first-party CDN domain (``https://tiles.chemins-communs.fr``) that fronts
-    the same bucket — this makes the freshness pointer's ``latest_url`` (the
-    URL the client resolves the pmtiles THROUGH) become the tiles.* URL, and
-    fixes ad-blocker/Firefox blocking of ``storage.googleapis.com``.
+    the env is set. In prod ``HEATMAP_PUBLIC_BASE_URL`` is the first-party path
+    the web service relays from the same bucket (``https://chemins-communs.fr/tiles``,
+    ``app/api/public_tiles.py``) — this makes the freshness pointer's
+    ``latest_url`` (the URL the client resolves the pmtiles THROUGH) first-party,
+    which ad blockers / Firefox do not block, unlike ``storage.googleapis.com``.
 
     No trailing slash — callers append ``/<path>``.
     """

@@ -121,7 +121,7 @@ WORKER_RUN_URL="https://${WORKER_SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app" #
 # Community heatmap bucket + its first-party CDN origin. Shared by the services'
 # env-file AND the jobs' job_env_for, so the two can never disagree.
 HEATMAP_GCS_BUCKET="common-trails-heatmap-${ENV}"
-HEATMAP_PUBLIC_BASE_URL="https://tiles.chemins-communs.fr"
+HEATMAP_PUBLIC_BASE_URL="https://chemins-communs.fr/tiles"
 # PRIVATE per-user "Ma heatmap" files (docs/ma-heatmap-fichier-prive.md). A
 # DIFFERENT bucket from the public one above, on purpose: these traces are NOT
 # endpoint-masked and start at users' homes. Never fronted by a CDN, never
@@ -261,12 +261,16 @@ HEATMAP_GCS_BUCKET: "${HEATMAP_GCS_BUCKET}"
 HEATMAP_ARTEFACTS_BUCKET: "${HEATMAP_GCS_BUCKET}"
 # Public base URL under which the community heatmap artefacts are SERVED (single
 # source of truth, read by build_pmtiles._public_base_url + email._heatmap_public_base_url).
-# An external HTTPS LB + CDN fronts the common-trails-heatmap-${ENV} bucket at this
-# first-party domain (fixes ad-blocker/Firefox blocking of storage.googleapis.com +
-# a clean share URL). On the SERVICES it makes email.py's "calque" URL tiles.*; the
-# freshness pointer's latest_url / raster tiles.json are set by the build-pmtiles JOB,
-# which carries the same var (job_env_for). Unset → default is the direct GCS object URL.
+# The web service itself relays the common-trails-heatmap-${ENV} bucket on this
+# first-party path (app/api/public_tiles.py — it replaced the paid tiles load
+# balancer; first-party because ad blockers / Firefox block storage.googleapis.com).
+# On the SERVICES it makes email.py's "calque" URL; the freshness pointer's
+# latest_url / raster tiles.json are set by the build-pmtiles JOB, which carries the
+# same var (job_env_for). Unset → default is the direct GCS object URL.
 HEATMAP_PUBLIC_BASE_URL: "${HEATMAP_PUBLIC_BASE_URL}"
+# Legacy calque links (gpx.studio / VisuGPX) use https://tiles.chemins-communs.fr/…:
+# that host is mapped to this service and its whole path space is the bucket.
+TILES_HOST: "tiles.chemins-communs.fr"
 # Destination for user-uploaded Strava archives (signed-URL direct-to-GCS, #455).
 # The cold-start importer job streams the .zip from here. Bucket already exists.
 UPLOADS_BUCKET: "${PROJECT}-common-trails-uploads-${ENV}"

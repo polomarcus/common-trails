@@ -15,8 +15,8 @@ const CDN_BASE = process.env.NEXT_PUBLIC_CDN_URL || '';
 // is loud, not a silent localhost default.
 const API_URL = resolveApiUrl(process.env.NEXT_PUBLIC_API_URL, IS_PROD);
 // Override for the heatmap PMTiles binary (PRD #391, Phase 1). When set,
-// points at the public heatmap base URL — e.g. the first-party CDN domain
-// https://tiles.chemins-communs.fr/heatmap-display.pmtiles
+// points at the public heatmap base URL — e.g. the first-party path
+// https://chemins-communs.fr/tiles/heatmap-display.pmtiles
 // Leave empty in local dev so the relative `/heatmap-display.pmtiles`
 // path served from the frontend container's static export keeps
 // working.

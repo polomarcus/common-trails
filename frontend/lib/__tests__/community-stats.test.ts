@@ -84,7 +84,7 @@ describe('PROD_HEATMAP_BUCKET', () => {
   // a revert to the raw GCS host fails loudly. The stats fallback candidate + the
   // buildStatsCandidates prod-host pin below both derive from this.
   it('is the first-party tiles.* CDN domain, not the raw GCS host', () => {
-    expect(PROD_HEATMAP_BUCKET).toBe('https://tiles.chemins-communs.fr');
+    expect(PROD_HEATMAP_BUCKET).toBe('https://chemins-communs.fr/tiles');
     expect(PROD_HEATMAP_BUCKET).not.toContain('storage.googleapis.com');
   });
 });

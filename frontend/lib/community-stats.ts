@@ -20,12 +20,12 @@ export interface CommunityStats {
 /**
  * Canonical public prod heatmap base. The authoritative `stats.json` (and
  * `heatmap-display.pmtiles`) are served here, CORS-enabled
- * (`access-control-allow-origin:*`), via the first-party CDN domain fronting
- * the `common-trails-heatmap-prod` bucket (fixes ad-blocker/Firefox blocking of
- * `storage.googleapis.com` + a clean share URL). Used as a deploy-resilient
+ * (`access-control-allow-origin:*`), relayed first-party by the web service
+ * from the `common-trails-heatmap-prod` bucket (ad blockers / Firefox block
+ * `storage.googleapis.com`). Used as a deploy-resilient
  * fallback: see {@link buildStatsCandidates}.
  */
-export const PROD_HEATMAP_BUCKET = 'https://tiles.chemins-communs.fr';
+export const PROD_HEATMAP_BUCKET = 'https://chemins-communs.fr/tiles';
 
 /** Hostname(s) on which the prod-bucket fallback is allowed to fire. */
 const PROD_HOST_RE = /(^|\.)chemins-communs\.fr$/;

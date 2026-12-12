@@ -8,7 +8,7 @@ import { useT } from '@/lib/i18n';
 // Raster XYZ templates — the combined ("all") calque + one per sport. NOT the
 // .json (gpx.studio would read it as vector) and NOT the .pmtiles. The per-sport
 // prefixes mirror the backend build (_CALQUE_SPORTS in build_pmtiles.py).
-const BASE = 'https://tiles.chemins-communs.fr';
+const BASE = 'https://chemins-communs.fr/tiles';
 function tileUrlFor(sport: string): string {
   return sport === 'all'
     ? `${BASE}/raster/{z}/{x}/{y}.png`

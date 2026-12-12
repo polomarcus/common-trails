@@ -846,3 +846,12 @@ async def add_security_headers(request, call_next):
     response = await call_next(request)
     _apply_security_headers(request, response)
     return response
+
+
+# Public heatmap files on first-party URLs (/tiles/<object>, and the whole
+# TILES_HOST): registered LAST so it is outermost — those byte-range / streamed
+# responses must not go through GZip, the app's CORS or the API CSP. See
+# app/api/public_tiles.py (it replaced the paid tiles load balancer).
+from app.api.public_tiles import PublicTilesMiddleware  # noqa: E402
+
+app.add_middleware(PublicTilesMiddleware)
