@@ -33,7 +33,7 @@ interface ExportHeatmapModalProps {
  * on-demand tile computation, NO async build, NO mbtiles/geojson/gpx/kml
  * per-bbox builds anymore. The modal offers exactly three things:
  *
- * - **Calque** — the raster XYZ overlay (`raster/tiles.json`) to drop into
+ * - **Calque** — the road raster XYZ overlay (`raster-road/{z}/{x}/{y}.png`) to drop into
  *   gpx.studio / VisuGPX as a custom map layer (plan a route ON TOP of the
  *   heatmap). One public URL, no download.
  * - **PMTiles** — the single full-region vector-tile archive

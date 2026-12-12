@@ -1,7 +1,7 @@
 """Tests for the public heatmap export endpoints — PRE-COMPUTED artifacts ONLY.
 
 The export surface was reduced to static, pre-built artifacts (2026-07): the
-PMTiles, the raster calque (``raster/tiles.json`` + ``{z}/{x}/{y}.png``), and
+PMTiles, the per-sport raster calques (``raster-<sport>/tiles.json`` + ``{z}/{x}/{y}.png``), and
 the national GeoJSONL. There is NO on-demand geojson/mbtiles/kml/gpx build and
 NO async pipeline anymore, so those tests are gone.
 """
@@ -65,8 +65,16 @@ def test_heatmap_discovery_returns_license_and_precomputed_formats(client):
 
     raster = by_format["raster"]
     assert raster["mime"] == "image/png"
-    assert raster["url"].endswith("/raster/tiles.json")
-    assert raster["template"].endswith("/raster/{z}/{x}/{y}.png")
+    # Only calques the build actually publishes (per sport; the combined
+    # ``raster/`` pyramid is off by default and used to be advertised → 404).
+    from app.jobs.build_pmtiles import _CALQUE_SPORTS, calque_prefix
+
+    assert raster["url"].endswith("/raster-road/tiles.json")
+    assert raster["template"].endswith("/raster-road/{z}/{x}/{y}.png")
+    assert set(raster["sports"]) == set(_CALQUE_SPORTS)
+    for sport, template in raster["sports"].items():
+        assert template.endswith(f"/{calque_prefix(sport)}/{{z}}/{{x}}/{{y}}.png")
+    assert "/raster/" not in str(raster)
 
     gjl = by_format["geojsonl"]
     assert gjl["mime"] == "application/geo+json"
@@ -115,7 +123,7 @@ def test_heatmap_discovery_uses_gcs_bucket_when_set(client):
     )
     # Raster + geojsonl derive from the same bucket.
     assert formats["raster"]["url"] == (
-        "https://storage.googleapis.com/common-trails-heatmap-test/raster/tiles.json"
+        "https://storage.googleapis.com/common-trails-heatmap-test/raster-road/tiles.json"
     )
     assert formats["geojsonl"]["url"] == (
         "https://storage.googleapis.com/common-trails-heatmap-test/heatmap-display.geojsonl.gz"

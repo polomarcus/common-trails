@@ -17,9 +17,10 @@ Three pre-computed artifacts, all published by ``app.jobs.build_pmtiles``:
   ``GET /export/heatmap.pmtiles`` 302s to the canonical GCS URL. A mutable
   alias (always the latest build) plus an immutable per-build pinned snapshot
   advertised via the pointer JSON.
-- **Raster calque** — an XYZ PNG tile pyramid + a TileJSON
-  (``raster/tiles.json`` + ``raster/{z}/{x}/{y}.png``) so gpx.studio / VisuGPX
-  can add the heatmap as a custom overlay ("calque") via one URL, no download.
+- **Raster calques** — one XYZ PNG tile pyramid + TileJSON per sport
+  (``raster-<sport>/{z}/{x}/{y}.png`` + ``raster-<sport>/tiles.json``) so
+  gpx.studio / VisuGPX can add the heatmap as a custom overlay ("calque") via
+  one URL, no download.
 - **GeoJSONL** — the full national newline-delimited-GeoJSON aggregation
   (gzipped) the raw PMTiles render from. ``GET /export/heatmap.geojsonl`` 302s
   to the static GCS object. gpx.studio / QGIS / web tooling.
@@ -104,6 +105,7 @@ class HeatmapFormatPayload:
     mime: str
     url: str | None = None
     template: str | None = None
+    sports: dict[str, str] | None = None
     size_bytes: int | None = None
     note: str | None = None
 
@@ -113,6 +115,8 @@ class HeatmapFormatPayload:
             d["url"] = self.url
         if self.template is not None:
             d["template"] = self.template
+        if self.sports is not None:
+            d["sports"] = self.sports
         if self.size_bytes is not None:
             d["size_bytes"] = self.size_bytes
         if self.note is not None:
@@ -161,14 +165,30 @@ def _canonical_geojsonl_url() -> str:
     return f"{_public_base(_heatmap_bucket())}/{_GEOJSONL_BLOB}"
 
 
-def _raster_tilejson_url() -> str:
-    """Public URL of the raster calque TileJSON (``raster/tiles.json``)."""
-    return f"{_public_base(_heatmap_bucket())}/raster/tiles.json"
+def _calque_base(sport: str | None) -> str:
+    """Public base of one per-sport raster calque (``raster-<sport>``; default
+    road). The build only renders per-sport pyramids by default — the combined
+    ``raster/`` one is off — so only those are advertised."""
+    from app.jobs.build_pmtiles import DEFAULT_CALQUE_SPORT, calque_prefix
+
+    return f"{_public_base(_heatmap_bucket())}/{calque_prefix(sport or DEFAULT_CALQUE_SPORT)}"
 
 
-def _raster_tile_template_url() -> str:
-    """XYZ tile-URL template for the raster calque (``raster/{z}/{x}/{y}.png``)."""
-    return f"{_public_base(_heatmap_bucket())}/raster/{{z}}/{{x}}/{{y}}.png"
+def _raster_tilejson_url(sport: str | None = None) -> str:
+    """Public URL of a raster calque TileJSON (``raster-<sport>/tiles.json``)."""
+    return f"{_calque_base(sport)}/tiles.json"
+
+
+def _raster_tile_template_url(sport: str | None = None) -> str:
+    """XYZ tile-URL template of a raster calque (``raster-<sport>/{z}/{x}/{y}.png``)."""
+    return f"{_calque_base(sport)}/{{z}}/{{x}}/{{y}}.png"
+
+
+def _raster_templates_by_sport() -> dict[str, str]:
+    """XYZ template of every per-sport calque the build publishes."""
+    from app.jobs.build_pmtiles import _CALQUE_SPORTS
+
+    return {sport: _raster_tile_template_url(sport) for sport in _CALQUE_SPORTS}
 
 
 def _pointer_url() -> str | None:
@@ -291,8 +311,9 @@ async def heatmap_discovery() -> dict[str, Any]:
 
     - **pmtiles** — mutable ``url`` + (when the pointer JSON is available)
       an immutable ``pinned_url`` + ``version`` + ``pointer_url``.
-    - **raster** — the calque ``url`` (``raster/tiles.json``) + the XYZ
-      ``template`` (``raster/{z}/{x}/{y}.png``).
+    - **raster** — the per-sport calques: ``url`` / ``template`` of the default
+      one (``raster-road/tiles.json`` / ``raster-road/{z}/{x}/{y}.png``) and
+      ``sports``, the XYZ template of each sport.
     - **geojsonl** — the full national gzipped GeoJSONL ``url``.
     """
     url = _canonical_pmtiles_url()
@@ -330,11 +351,14 @@ async def heatmap_discovery() -> dict[str, Any]:
         format="raster",
         url=_raster_tilejson_url(),
         template=_raster_tile_template_url(),
+        sports=_raster_templates_by_sport(),
         mime="image/png",
         note=(
-            "Pre-rendered raster XYZ tile pyramid (the 'calque'). Add the "
-            "TileJSON url — or the {z}/{x}/{y}.png template — as a custom "
-            "raster overlay in gpx.studio / VisuGPX / QGIS."
+            "Pre-rendered raster XYZ tile pyramids (the 'calques'), one per "
+            "sport: `sports` maps each sport to its {z}/{x}/{y}.png template "
+            "(url/template = road). Add the template as a custom raster "
+            "overlay in gpx.studio / VisuGPX; QGIS / MapLibre can also read "
+            "the TileJSON url."
         ),
     ).as_dict()
 

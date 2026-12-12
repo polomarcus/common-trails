@@ -357,6 +357,15 @@ def _pmtiles_version_id(pmtiles_bytes: bytes | None = None) -> str:
 # backend SSOT config.expand_sport — offroad → mtb+offroad+gravel. The combined
 # all-sports pyramid stays at the bare ``raster/`` prefix (unchanged URL).
 _CALQUE_SPORTS = ("road", "gravel", "mtb", "running", "offroad")
+# The calque the app promotes by default (landing hero, export modal, email).
+DEFAULT_CALQUE_SPORT = "road"
+
+
+def calque_prefix(sport: str) -> str:
+    """Bucket prefix of a per-sport raster calque (``raster-<sport>``). SSOT
+    for the build AND every URL the app advertises (export API, email): the
+    combined ``raster/`` pyramid is off by default and must not be advertised."""
+    return f"raster-{sport}"
 
 # Concurrent GCS PNG uploads per pyramid. The render loop produces thousands of
 # small tiles; serially each one is a full HTTPS round-trip (~50-100 ms) that
@@ -434,7 +443,8 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
     Leaflet/OL client) can add the community heatmap as a custom overlay
     ("calque") via one URL:
 
-    - ``raster/{z}/{x}/{y}.png`` + ``raster/tiles.json`` — ALL sports (unchanged).
+    - ``raster/{z}/{x}/{y}.png`` + ``raster/tiles.json`` — ALL sports, only with
+      ``HEATMAP_RASTER_COMBINED=true`` (off by default: never advertised).
     - ``raster-<sport>/{z}/{x}/{y}.png`` + ``raster-<sport>/tiles.json`` — one per
       sport in ``_CALQUE_SPORTS`` (env ``HEATMAP_RASTER_PER_SPORT``, default on),
       so the overlay can be filtered by sport (there's no way to filter a raster
@@ -570,7 +580,7 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
             per_sport_max = min(per_sport_max, max_zoom)
             for sport in _CALQUE_SPORTS:
                 try:
-                    _render_prefix(f"raster-{sport}", set(expand_sport(sport)), max_z=per_sport_max)
+                    _render_prefix(calque_prefix(sport), set(expand_sport(sport)), max_z=per_sport_max)
                 except Exception:  # pragma: no cover - best-effort per sport
                     log.warning("raster-%s calque failed (best-effort)", sport, exc_info=True)
     except Exception:
