@@ -46,6 +46,10 @@ services:
       # (a parent of /app/tests) so the test's walk-up path resolution finds
       # it. RO so the test container can never mutate the deploy SSOT.
       - ./scripts:/scripts:ro
+      # CD workflow, read-only — lets the deploy-contract tests check the
+      # post-deploy healthchecks (.github/workflows/deploy-gcp.yml). Mounted at
+      # /.github (a parent of /app/tests) for the same walk-up resolution.
+      - ./.github:/.github:ro
 
 volumes:
   pgdata_backend:

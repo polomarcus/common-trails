@@ -14,6 +14,7 @@ IAM policy contains ``allUsers`` until the script removes it (prod today).
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -48,19 +49,25 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _run_deploy(tmp: Path, *, removal_works: bool) -> tuple[subprocess.CompletedProcess, list[list[str]]]:
+def _run_deploy(
+    tmp: Path, *, removal_works: bool = True, worker_exists: bool = True,
+    public_members: str = '"allUsers"',
+) -> tuple[subprocess.CompletedProcess, list[list[str]]]:
     log = tmp / "gcloud.log"
-    removed = tmp / "allusers-removed"
+    removed = tmp / "public-removed"
     stub = tmp / "gcloud"
     remove_line = f'touch "{removed}"' if removal_works else ":"
+    describe_exit = "0" if worker_exists else "1"
     stub.write_text(
         "#!/usr/bin/env bash\n"
         f'{{ echo "{_SEP}"; for a in "$@"; do printf "%s\\n" "$a"; done; }} >> "{log}"\n'
         'case "$*" in *public_access_prevention*) echo enforced ;; esac\n'
-        # The worker's live policy: public until the script removes allUsers.
+        # A fresh project has no worker yet: `describe` fails (NOT_FOUND).
+        f'case "$*" in *"services describe {_WORKER}"*) exit {describe_exit} ;; esac\n'
+        # The worker's live policy: public until the script removes the members.
         f'case "$*" in *"services get-iam-policy {_WORKER}"*)\n'
         f'  if [ -e "{removed}" ]; then echo \'{{"bindings": []}}\';\n'
-        '  else echo \'{"bindings": [{"role": "roles/run.invoker", "members": ["allUsers"]}]}\'; fi ;;\n'
+        f'  else echo \'{{"bindings": [{{"role": "roles/run.invoker", "members": [{public_members}]}}]}}\'; fi ;;\n'
         "esac\n"
         f'case "$*" in *"services remove-iam-policy-binding {_WORKER}"*) {remove_line} ;; esac\n'
         "exit 0\n",
@@ -82,7 +89,7 @@ def _run_deploy(tmp: Path, *, removal_works: bool) -> tuple[subprocess.Completed
 
 @pytest.fixture(scope="module")
 def deploy(tmp_path_factory):
-    proc, calls = _run_deploy(tmp_path_factory.mktemp("deploy-ok"), removal_works=True)
+    proc, calls = _run_deploy(tmp_path_factory.mktemp("deploy-ok"))
     assert proc.returncode == 0, f"deploy-prod.sh failed:\n{proc.stdout}\n{proc.stderr}"
     return calls
 
@@ -117,11 +124,16 @@ def test_web_stays_public(deploy):
 
 
 def test_audiences_are_the_urls_the_tasks_are_signed_for(deploy):
-    """The custom audiences and INTERNAL_*_HANDLER_URL (the token audience the
-    app enqueues with and verifies) come from the same variables."""
+    """The custom audiences are EXACTLY the INTERNAL_*_HANDLER_URL values of the
+    services' env-file (the token audience the app enqueues with and verifies):
+    a handler added there without its audience would be refused by Cloud Run."""
     sh = _DEPLOY_SH.read_text(encoding="utf-8")
-    assert 'INTERNAL_ARTEFACT_HANDLER_URL: "${INTERNAL_ARTEFACT_HANDLER_URL}"' in sh
-    assert 'INTERNAL_MY_HEATMAP_HANDLER_URL: "${INTERNAL_MY_HEATMAP_HANDLER_URL}"' in sh
+    env_handlers = {
+        m.group(1).replace("${WORKER_RUN_URL}", _WORKER_URL)
+        for m in re.finditer(r'^INTERNAL_[A-Z_]+_HANDLER_URL: "([^"]+)"$', sh, re.M)
+    }
+    worker = deploy[_index(deploy, ["run", "deploy", _WORKER])]
+    assert env_handlers == set((_flag(worker, "set-custom-audiences") or "").split(","))
     job_env = [c for c in deploy if c[:3] == ["run", "jobs", "update"] and "INTERNAL_MY_HEATMAP_HANDLER_URL=" in (_flag(c, "update-env-vars") or "")]
     assert job_env, "the ingesting jobs enqueue my-heatmap tasks too"
     for c in job_env:
@@ -147,6 +159,25 @@ def test_deploy_fails_if_the_worker_stays_public(tmp_path):
     proc, _calls = _run_deploy(tmp_path, removal_works=False)
     assert proc.returncode != 0
     assert "still publicly invokable" in proc.stderr
+
+
+def test_all_authenticated_users_is_removed_too(tmp_path):
+    """Any Google account is as public as anyone for our purpose."""
+    proc, calls = _run_deploy(tmp_path, public_members='"allUsers", "allAuthenticatedUsers"')
+    assert proc.returncode == 0, proc.stderr
+    removed = {_flag(c, "member") for c in calls if c[:4] == ["run", "services", "remove-iam-policy-binding", _WORKER]}
+    assert removed == {"allUsers", "allAuthenticatedUsers"}
+
+
+def test_fresh_project_creates_the_worker_then_grants_it(tmp_path):
+    """No worker yet (first deploy / recreated): binding on a missing service
+    would abort the deploy under set -e after the web went out — bind after
+    the worker is created instead."""
+    proc, calls = _run_deploy(tmp_path, worker_exists=False)
+    assert proc.returncode == 0, f"{proc.stdout}\n{proc.stderr}"
+    deploy_at = _index(calls, ["run", "deploy", _WORKER])
+    grants = [i for i, c in enumerate(calls) if c[:4] == ["run", "services", "add-iam-policy-binding", _WORKER]]
+    assert grants and all(i > deploy_at for i in grants)
 
 
 _WORKFLOW = _find(".github/workflows/deploy-gcp.yml")

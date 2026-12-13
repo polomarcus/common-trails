@@ -118,12 +118,11 @@ PUBLIC_URL="https://chemins-communs.fr"
 PROJECT_NUMBER="301616827398"
 RUN_URL="https://${WEB_SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"           # WEB (public)
 WORKER_RUN_URL="https://${WORKER_SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app" # WORKER (heavy /internal/*)
-# The worker's Cloud Tasks handlers. SSOT for the env-file
-# (INTERNAL_*_HANDLER_URL = the OIDC audience the tasks are signed for and the
-# app verifies) AND for the private worker's Cloud Run custom audiences.
-INTERNAL_ARTEFACT_HANDLER_URL="${WORKER_RUN_URL}/internal/artefacts/rebuild"
-INTERNAL_MY_HEATMAP_HANDLER_URL="${WORKER_RUN_URL}/internal/my-heatmap/rebuild"
-WORKER_AUDIENCES="${INTERNAL_ARTEFACT_HANDLER_URL},${INTERNAL_MY_HEATMAP_HANDLER_URL}"
+# The private worker's Cloud Run custom audiences = EXACTLY the
+# INTERNAL_*_HANDLER_URL values of the env-file below (the OIDC audience the
+# tasks are signed for and the app verifies). Pinned equal by
+# test_deploy_worker_private.py — change both together.
+WORKER_AUDIENCES="${WORKER_RUN_URL}/internal/artefacts/rebuild,${WORKER_RUN_URL}/internal/my-heatmap/rebuild"
 # Community heatmap bucket + its first-party CDN origin. Shared by the services'
 # env-file AND the jobs' job_env_for, so the two can never disagree.
 HEATMAP_GCS_BUCKET="common-trails-heatmap-${ENV}"
@@ -252,10 +251,10 @@ GCP_REGION: "${REGION}"
 CLOUD_TASKS_LOCATION: "${REGION}"
 CLOUD_TASKS_INVOKER_SA: "${TASKS_INVOKER_SA}"
 CLOUD_TASKS_ARTEFACT_QUEUE: "common-trails-artefact-rebuild-${ENV}"
-INTERNAL_ARTEFACT_HANDLER_URL: "${INTERNAL_ARTEFACT_HANDLER_URL}"
+INTERNAL_ARTEFACT_HANDLER_URL: "${WORKER_RUN_URL}/internal/artefacts/rebuild"
 # Per-user private "Ma heatmap" rebuilds reuse the artefact-rebuild queue (no
 # new queue to create) with their own handler on the WORKER (tippecanoe).
-INTERNAL_MY_HEATMAP_HANDLER_URL: "${INTERNAL_MY_HEATMAP_HANDLER_URL}"
+INTERNAL_MY_HEATMAP_HANDLER_URL: "${WORKER_RUN_URL}/internal/my-heatmap/rebuild"
 MY_HEATMAP_BUCKET: "${MY_HEATMAP_BUCKET_NAME}"
 MY_HEATMAP_FILES_ENABLED: "${MY_HEATMAP_FILES_ENABLED}"
 MY_HEATMAP_FILES_USERS: "${MY_HEATMAP_FILES_USERS}"
@@ -558,23 +557,33 @@ deploy_service "$WEB_SERVICE" "512Mi" "WEB (public, light)" 1 public  # min=1: w
 # byte on both the enqueue (web) and verify (worker) sides.
 echo "[2/3] Deploying WORKER service (2Gi, scale-to-zero, private) ..."
 # Grant the Cloud Tasks signer run.invoker FIRST (idempotent), so there is no
-# window where the worker is private and the queue's tasks are refused.
-gcloud run services add-iam-policy-binding "$WORKER_SERVICE" \
-  --project="$PROJECT" --region="$REGION" \
-  --member="serviceAccount:${TASKS_INVOKER_SA}" --role="roles/run.invoker" >/dev/null
-echo "   ✓ ${TASKS_INVOKER_SA} → roles/run.invoker on ${WORKER_SERVICE}"
+# window where the worker is private and the queue's tasks are refused. On a
+# fresh project the worker does not exist yet: bind right after its creation.
+grant_tasks_invoker() {
+  gcloud run services add-iam-policy-binding "$WORKER_SERVICE" \
+    --project="$PROJECT" --region="$REGION" \
+    --member="serviceAccount:${TASKS_INVOKER_SA}" --role="roles/run.invoker" >/dev/null
+  echo "   ✓ ${TASKS_INVOKER_SA} → roles/run.invoker on ${WORKER_SERVICE}"
+}
+if gcloud run services describe "$WORKER_SERVICE" --project="$PROJECT" --region="$REGION" \
+     --format="value(metadata.name)" >/dev/null 2>&1; then
+  grant_tasks_invoker
+fi
 deploy_service "$WORKER_SERVICE" "2Gi" "WORKER (heavy /internal/*)" 0 private  # min=0: scale-to-zero (heavy jobs only, no idle cost)
+grant_tasks_invoker  # idempotent; the only grant on a freshly created worker
 # Belt and braces: no public invoker may remain on the worker. (Policy captured
 # first: `gcloud … | grep -q` under pipefail can report a match as a failure.)
 worker_policy="$(gcloud run services get-iam-policy "$WORKER_SERVICE" --project="$PROJECT" --region="$REGION" --format=json)"
-if grep -q '"allUsers"' <<<"$worker_policy"; then
-  gcloud run services remove-iam-policy-binding "$WORKER_SERVICE" \
-    --project="$PROJECT" --region="$REGION" \
-    --member="allUsers" --role="roles/run.invoker" >/dev/null
-  worker_policy="$(gcloud run services get-iam-policy "$WORKER_SERVICE" --project="$PROJECT" --region="$REGION" --format=json)"
-fi
-if grep -q '"allUsers"' <<<"$worker_policy"; then
-  echo "   ✗ ${WORKER_SERVICE} is still publicly invokable (allUsers)" >&2
+for public_member in allUsers allAuthenticatedUsers; do
+  if grep -q "\"${public_member}\"" <<<"$worker_policy"; then
+    gcloud run services remove-iam-policy-binding "$WORKER_SERVICE" \
+      --project="$PROJECT" --region="$REGION" \
+      --member="$public_member" --role="roles/run.invoker" >/dev/null
+  fi
+done
+worker_policy="$(gcloud run services get-iam-policy "$WORKER_SERVICE" --project="$PROJECT" --region="$REGION" --format=json)"
+if grep -qE '"(allUsers|allAuthenticatedUsers)"' <<<"$worker_policy"; then
+  echo "   ✗ ${WORKER_SERVICE} is still publicly invokable (allUsers / allAuthenticatedUsers)" >&2
   exit 1
 fi
 echo "   ✓ ${WORKER_SERVICE} is private (no allUsers invoker)"
@@ -594,7 +603,7 @@ echo "   ✓ ${WORKER_SERVICE} is private (no allUsers invoker)"
 # Per-user "Ma heatmap" rebuild wiring for the INGESTING jobs (same values as
 # the env-file; the allow-list uses ';' — ',' is --update-env-vars' separator).
 # Empty while the flag is OFF: the jobs' env stays exactly as before.
-MY_HEATMAP_JOB_ENV=",GCP_PROJECT=${PROJECT},MY_HEATMAP_FILES_ENABLED=${MY_HEATMAP_FILES_ENABLED},MY_HEATMAP_FILES_USERS=${MY_HEATMAP_FILES_USERS//,/;},MY_HEATMAP_BUCKET=${MY_HEATMAP_BUCKET_NAME},CLOUD_TASKS_ARTEFACT_QUEUE=common-trails-artefact-rebuild-${ENV},CLOUD_TASKS_LOCATION=${REGION},CLOUD_TASKS_INVOKER_SA=${TASKS_INVOKER_SA},INTERNAL_MY_HEATMAP_HANDLER_URL=${INTERNAL_MY_HEATMAP_HANDLER_URL}"
+MY_HEATMAP_JOB_ENV=",GCP_PROJECT=${PROJECT},MY_HEATMAP_FILES_ENABLED=${MY_HEATMAP_FILES_ENABLED},MY_HEATMAP_FILES_USERS=${MY_HEATMAP_FILES_USERS//,/;},MY_HEATMAP_BUCKET=${MY_HEATMAP_BUCKET_NAME},CLOUD_TASKS_ARTEFACT_QUEUE=common-trails-artefact-rebuild-${ENV},CLOUD_TASKS_LOCATION=${REGION},CLOUD_TASKS_INVOKER_SA=${TASKS_INVOKER_SA},INTERNAL_MY_HEATMAP_HANDLER_URL=${WORKER_RUN_URL}/internal/my-heatmap/rebuild"
 [[ "${MY_HEATMAP_FILES_ENABLED}" == "true" ]] || MY_HEATMAP_JOB_ENV=""
 job_env_for() {
   case "$1" in
@@ -799,12 +808,11 @@ if [[ "$sync_failures" -gt 0 ]]; then
 fi
 echo "DEPLOY COMPLETE — ${WEB_SERVICE} (512Mi) + ${WORKER_SERVICE} (2Gi) + all jobs on ${IMAGE_TAG}."
 echo "Verify web:    curl -fsS ${PUBLIC_URL}/healthz            (expect 200)"
-echo "Verify worker: curl -fsS ${WORKER_RUN_URL}/healthz        (expect 200 — worker is public but only Cloud Tasks POST /internal/*)"
+echo "Verify worker: curl -s -o /dev/null -w '%{http_code}' ${WORKER_RUN_URL}/readyz   (expect 403 — the worker is PRIVATE)"
 echo
-echo "OIDC audience: NO queue-level or IAM change is needed. The task's OIDC"
-echo "  audience is set per-task by the WEB from INTERNAL_*_HANDLER_URL (now the"
-echo "  WORKER url), and the WORKER verifies against the SAME env var — they move"
-echo "  together. Both services are --allow-unauthenticated, so the tasks-invoker"
-echo "  SA needs no run.invoker on the SERVICES (app-layer verify_oidc_token is the"
-echo "  gate). It DOES need run.invoker on the scheduled JOBS (asserted above)."
+echo "OIDC audience: the task's OIDC audience is set per-task by the WEB from"
+echo "  INTERNAL_*_HANDLER_URL (the WORKER url), the WORKER's Cloud Run IAM accepts"
+echo "  it as a custom audience (WORKER_AUDIENCES), and the app verifies it against"
+echo "  the SAME env var. The tasks-invoker SA holds run.invoker on the WORKER and"
+echo "  on the scheduled JOBS (both asserted above)."
 echo "  Post-deploy end-to-end check: docs/prod-deploy.md §8 'Microservice split'."
