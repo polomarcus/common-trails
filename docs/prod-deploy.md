@@ -207,10 +207,22 @@ env var). Because both sides read one value, they can never drift apart.
 token signed for one host hitting a service that expected another. Here the
 task audience is set *per task* by the web from `INTERNAL_*_HANDLER_URL` and
 verified by the worker against the *same* env var — there is **no queue-level
-audience to change**. Both services are `--allow-unauthenticated` (identical to
-the pre-split single service), so the app-layer `verify_oidc_token` (signature +
-`aud` + signer email) is the gate and the tasks-invoker SA needs **no**
-`run.invoker` binding. The only hard requirement is that `WORKER_RUN_URL` in
+audience to change**.
+
+**The worker is private (since 2026-12).** The web is `--allow-unauthenticated`
+(it is the site); the worker is `--no-allow-unauthenticated`, so Cloud Run's own
+IAM refuses any caller without `roles/run.invoker` before our code runs. Two
+callers have it: the tasks-invoker SA (bound by `deploy-prod.sh` *before* the
+worker deploy) and the deployer SA (`run.admin`, used by the CD healthcheck with
+an ID token; the CD also asserts an anonymous request gets **403**). Cloud Tasks
+signs its token for the full handler URL (path included), so `deploy-prod.sh`
+declares those URLs as the worker's **custom audiences** (`WORKER_AUDIENCES`,
+same variables as `INTERNAL_*_HANDLER_URL`). The app-layer `verify_oidc_token`
+(signature + `aud` + signer email) stays as a second lock. Rollback if tasks
+are ever refused: `gcloud run services add-iam-policy-binding
+common-trails-worker-prod --region=europe-west1 --member=allUsers
+--role=roles/run.invoker` (Cloud Tasks retries the refused tasks). The only
+hard requirement is that `WORKER_RUN_URL` in
 `deploy-prod.sh` equals the worker's real `.run.app` URL — it is derived from
 the project number (`{service}-301616827398.europe-west1.run.app`), the same
 deterministic form the live web URL already uses.
