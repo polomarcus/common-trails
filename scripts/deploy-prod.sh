@@ -118,6 +118,11 @@ PUBLIC_URL="https://chemins-communs.fr"
 PROJECT_NUMBER="301616827398"
 RUN_URL="https://${WEB_SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"           # WEB (public)
 WORKER_RUN_URL="https://${WORKER_SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app" # WORKER (heavy /internal/*)
+# The private worker's Cloud Run custom audiences = EXACTLY the
+# INTERNAL_*_HANDLER_URL values of the env-file below (the OIDC audience the
+# tasks are signed for and the app verifies). Pinned equal by
+# test_deploy_worker_private.py — change both together.
+WORKER_AUDIENCES="${WORKER_RUN_URL}/internal/artefacts/rebuild,${WORKER_RUN_URL}/internal/my-heatmap/rebuild"
 # Community heatmap bucket + its first-party CDN origin. Shared by the services'
 # env-file AND the jobs' job_env_for, so the two can never disagree.
 HEATMAP_GCS_BUCKET="common-trails-heatmap-${ENV}"
@@ -491,23 +496,33 @@ fi
 # old 60s ceiling 504'd — 2026-05-18 incident), same image/env/secrets/SQL/
 # volume. The ONLY per-service difference is --memory (arg $2).
 #
-# Both stay --allow-unauthenticated (identical to the pre-split single service):
-# the /internal/* handlers are guarded at the APP layer by verify_oidc_token
-# (audience + signer-email checks), NOT by Cloud Run IAM. This keeps the exact
-# security posture prod runs today — the split only changes the host the token
-# audience is bound to. (Hardening the worker to --no-allow-unauthenticated +
-# run.invoker for the tasks-invoker SA is a compatible follow-up: the audience
-# is already the worker url, so Cloud Run IAM would accept the same token.)
-deploy_service() {  # $1 = service name, $2 = memory (e.g. 512Mi | 2Gi), $3 = human label, $4 = min-instances (default 0)
-  local svc="$1" mem="$2" label="$3" min="${4:-0}"
-  echo "→ Deploying ${label} ${svc} (memory=${mem}) → ${IMAGE} ..."
+# Access ($5):
+#   • public  — the WEB: --allow-unauthenticated (it IS the site).
+#   • private — the WORKER: --no-allow-unauthenticated. Only callers holding
+#     roles/run.invoker on it get through Cloud Run's own IAM check, BEFORE our
+#     code runs: the tasks-invoker SA (Cloud Tasks, bound in step 2) and the
+#     deployer (run.admin, for the CD healthcheck). The app-layer
+#     verify_oidc_token (audience + signer) stays as a second lock.
+#     Cloud Tasks signs its OIDC token for the FULL handler URL (path included,
+#     cloud_tasks.py) — Cloud Run only documents the service URL as a default
+#     audience, so those exact handler URLs are declared as CUSTOM AUDIENCES
+#     (WORKER_AUDIENCES). Nothing changes in the tokens or in the verifier.
+deploy_service() {  # $1 = service name, $2 = memory (e.g. 512Mi | 2Gi), $3 = human label, $4 = min-instances (default 0), $5 = public|private
+  local svc="$1" mem="$2" label="$3" min="${4:-0}" access="${5:-public}"
+  local access_flags=()
+  if [[ "$access" == "private" ]]; then
+    access_flags=(--no-allow-unauthenticated "--set-custom-audiences=${WORKER_AUDIENCES}")
+  else
+    access_flags=(--allow-unauthenticated)
+  fi
+  echo "→ Deploying ${label} ${svc} (memory=${mem}, ${access}) → ${IMAGE} ..."
   gcloud run deploy "$svc" \
     --project="$PROJECT" \
     --region="$REGION" \
     --image="$IMAGE" \
     --platform=managed \
     --service-account="$API_SA" \
-    --allow-unauthenticated \
+    "${access_flags[@]}" \
     --execution-environment=gen2 \
     --cpu=1 \
     --memory="$mem" \
@@ -533,15 +548,45 @@ deploy_service() {  # $1 = service name, $2 = memory (e.g. 512Mi | 2Gi), $3 = hu
 # #455) + the cold-start ingest-pending-archives JOB. See the PR audit for the
 # residual inline export-build path (a future worker candidate).
 echo "[1/3] Deploying WEB service (512Mi) ..."
-deploy_service "$WEB_SERVICE" "512Mi" "WEB (public, light)" 1  # min=1: warm (kills the ~43s cold-start on a cheap 512Mi instance)
+deploy_service "$WEB_SERVICE" "512Mi" "WEB (public, light)" 1 public  # min=1: warm (kills the ~43s cold-start on a cheap 512Mi instance)
 
 # ── 2. Deploy the WORKER (heavy /internal/*, 2Gi, scale-to-zero) service ─────
 # Same image + env; only the memory differs. Cloud Tasks (heat / artefact
 # queues) POST here — the INTERNAL_*_HANDLER_URL vars in the env-file
 # already point at this service's url, so the OIDC audience matches byte-for-
 # byte on both the enqueue (web) and verify (worker) sides.
-echo "[2/3] Deploying WORKER service (2Gi, scale-to-zero) ..."
-deploy_service "$WORKER_SERVICE" "2Gi" "WORKER (heavy /internal/*)" 0  # min=0: scale-to-zero (heavy jobs only, no idle cost)
+echo "[2/3] Deploying WORKER service (2Gi, scale-to-zero, private) ..."
+# Grant the Cloud Tasks signer run.invoker FIRST (idempotent), so there is no
+# window where the worker is private and the queue's tasks are refused. On a
+# fresh project the worker does not exist yet: bind right after its creation.
+grant_tasks_invoker() {
+  gcloud run services add-iam-policy-binding "$WORKER_SERVICE" \
+    --project="$PROJECT" --region="$REGION" \
+    --member="serviceAccount:${TASKS_INVOKER_SA}" --role="roles/run.invoker" >/dev/null
+  echo "   ✓ ${TASKS_INVOKER_SA} → roles/run.invoker on ${WORKER_SERVICE}"
+}
+if gcloud run services describe "$WORKER_SERVICE" --project="$PROJECT" --region="$REGION" \
+     --format="value(metadata.name)" >/dev/null 2>&1; then
+  grant_tasks_invoker
+fi
+deploy_service "$WORKER_SERVICE" "2Gi" "WORKER (heavy /internal/*)" 0 private  # min=0: scale-to-zero (heavy jobs only, no idle cost)
+grant_tasks_invoker  # idempotent; the only grant on a freshly created worker
+# Belt and braces: no public invoker may remain on the worker. (Policy captured
+# first: `gcloud … | grep -q` under pipefail can report a match as a failure.)
+worker_policy="$(gcloud run services get-iam-policy "$WORKER_SERVICE" --project="$PROJECT" --region="$REGION" --format=json)"
+for public_member in allUsers allAuthenticatedUsers; do
+  if grep -q "\"${public_member}\"" <<<"$worker_policy"; then
+    gcloud run services remove-iam-policy-binding "$WORKER_SERVICE" \
+      --project="$PROJECT" --region="$REGION" \
+      --member="$public_member" --role="roles/run.invoker" >/dev/null
+  fi
+done
+worker_policy="$(gcloud run services get-iam-policy "$WORKER_SERVICE" --project="$PROJECT" --region="$REGION" --format=json)"
+if grep -qE '"(allUsers|allAuthenticatedUsers)"' <<<"$worker_policy"; then
+  echo "   ✗ ${WORKER_SERVICE} is still publicly invokable (allUsers / allAuthenticatedUsers)" >&2
+  exit 1
+fi
+echo "   ✓ ${WORKER_SERVICE} is private (no allUsers invoker)"
 
 # ── Per-job load-bearing env assertion (audit gap #6) ────────────────────────
 # A Cloud Run JOB runs the same api image as the services but carries its OWN
@@ -763,12 +808,11 @@ if [[ "$sync_failures" -gt 0 ]]; then
 fi
 echo "DEPLOY COMPLETE — ${WEB_SERVICE} (512Mi) + ${WORKER_SERVICE} (2Gi) + all jobs on ${IMAGE_TAG}."
 echo "Verify web:    curl -fsS ${PUBLIC_URL}/healthz            (expect 200)"
-echo "Verify worker: curl -fsS ${WORKER_RUN_URL}/healthz        (expect 200 — worker is public but only Cloud Tasks POST /internal/*)"
+echo "Verify worker: curl -s -o /dev/null -w '%{http_code}' ${WORKER_RUN_URL}/readyz   (expect 403 — the worker is PRIVATE)"
 echo
-echo "OIDC audience: NO queue-level or IAM change is needed. The task's OIDC"
-echo "  audience is set per-task by the WEB from INTERNAL_*_HANDLER_URL (now the"
-echo "  WORKER url), and the WORKER verifies against the SAME env var — they move"
-echo "  together. Both services are --allow-unauthenticated, so the tasks-invoker"
-echo "  SA needs no run.invoker on the SERVICES (app-layer verify_oidc_token is the"
-echo "  gate). It DOES need run.invoker on the scheduled JOBS (asserted above)."
+echo "OIDC audience: the task's OIDC audience is set per-task by the WEB from"
+echo "  INTERNAL_*_HANDLER_URL (the WORKER url), the WORKER's Cloud Run IAM accepts"
+echo "  it as a custom audience (WORKER_AUDIENCES), and the app verifies it against"
+echo "  the SAME env var. The tasks-invoker SA holds run.invoker on the WORKER and"
+echo "  on the scheduled JOBS (both asserted above)."
 echo "  Post-deploy end-to-end check: docs/prod-deploy.md §8 'Microservice split'."

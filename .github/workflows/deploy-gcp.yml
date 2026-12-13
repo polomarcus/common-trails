@@ -157,10 +157,28 @@ jobs:
       # MEANINGFUL "worker booted AND can reach the DB" signal, exactly what
       # the /internal/* handlers need. Retry loop tolerates the
       # ~40s scale-to-zero cold start (worker /readyz measured ~6.5s warm).
+      # The worker is PRIVATE (Cloud Run IAM): the check authenticates with an
+      # ID token of the deployer SA (run.admin ⊃ run.routes.invoke), and an
+      # anonymous request must be refused (403) — red the CD if it is public.
       - name: Post-deploy healthcheck (worker)
+        env:
+          WORKER_URL: https://common-trails-worker-prod-301616827398.europe-west1.run.app
         run: |
+          # An IAM change "may take a few moments to take effect": retry
+          # until the anonymous request is refused.
+          for i in $(seq 1 24); do
+            anon=$(curl -s -o /dev/null -w "%{http_code}" "$WORKER_URL/readyz" || echo 000)
+            [ "$anon" = "403" ] && break
+            echo "attempt $i: anonymous /readyz → $anon (waiting for 403)"; sleep 5
+          done
+          if [ "$anon" != "403" ]; then
+            echo "worker is NOT private: anonymous /readyz answered $anon (expected 403)"; exit 1
+          fi
+          echo "worker private OK (anonymous → 403)"
+          token=$(gcloud auth print-identity-token --audiences="$WORKER_URL")
+          echo "::add-mask::$token"
           for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" https://common-trails-worker-prod-301616827398.europe-west1.run.app/readyz || echo 000)
+            code=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $token" "$WORKER_URL/readyz" || echo 000)
             if [ "$code" = "200" ]; then echo "worker ready OK ($code)"; exit 0; fi
             echo "attempt $i: $code — retrying"; sleep 5
           done
@@ -171,7 +189,7 @@ jobs:
           echo "=== DEPLOYMENT COMPLETE ==="
           echo "Image tag : ${IMAGE_TAG}"
           echo "Web       : common-trails-api-prod    (512Mi, public)"
-          echo "Worker    : common-trails-worker-prod (2Gi, scale-to-zero, /internal/*)"
+          echo "Worker    : common-trails-worker-prod (2Gi, scale-to-zero, private, /internal/*)"
           echo "Jobs      : all synced to this image"
           echo "URL       : https://chemins-communs.fr"
           echo "==========================="
