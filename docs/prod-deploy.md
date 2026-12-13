@@ -220,13 +220,13 @@ declares those URLs as the worker's **custom audiences** (`WORKER_AUDIENCES`,
 same variables as `INTERNAL_*_HANDLER_URL`). The app-layer `verify_oidc_token`
 (signature + `aud` + signer email) stays as a second lock.
 
-*Rollback if tasks are ever refused (403 in the worker request logs):* **revert
+*Rollback if tasks are ever refused (401 or 403 on `/internal/*` in the worker request logs):* **revert
 the PR** that made the worker private — the next deploy runs the old
 `--allow-unauthenticated` and restores `allUsers` (the leftover custom audiences
 and invoker binding are harmless). Stop-gap while the revert deploys:
 `gcloud run services add-iam-policy-binding common-trails-worker-prod
 --region=europe-west1 --member=allUsers --role=roles/run.invoker` — it only
-lasts until the next deploy, which removes it again (and the CD reds on it).
+lasts until the next deploy, which removes it again.
 Refused tasks are NOT replayed for long: the artefact queue gives up after 3
 attempts (60–600 s backoff). They are caught up by the next upload, the weekly
 backstop rebuild, or (for "Ma heatmap") the user's next visit.
@@ -243,7 +243,7 @@ deterministic form the live web URL already uses.
 curl -fsS https://chemins-communs.fr/healthz                                        # web  → 200
 W=https://common-trails-worker-prod-301616827398.europe-west1.run.app
 curl -s -o /dev/null -w '%{http_code}\n' "$W/readyz"                      # worker, anonymous → 403 (private)
-curl -fsS -H "Authorization: Bearer $(gcloud auth print-identity-token --audiences=$W)" "$W/readyz"  # → 200 (needs run.invoker)
+curl -fsS -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$W/readyz"  # → 200 (your account needs run.invoker; --audiences only works for a service account)
 
 # 2. The Cloud Tasks handlers land on the WORKER, not the web.
 #    Upload a file, wait ~5 min, then:
@@ -257,9 +257,11 @@ gcloud run services logs read common-trails-api-prod    --region=europe-west1 --
 #    (docs/runbooks/heatmap-rebuild.md §1 and §4):
 gcloud run jobs executions list --job=common-trails-build-pmtiles-prod --region=europe-west1 --limit=3
 
-# 4. No 401/403 on the worker's /internal/* — 403 = refused by Cloud Run IAM
-#    (missing run.invoker or audience not in the custom audiences), 401 = refused
-#    by the app's verify_oidc_token (audience / signer mismatch):
+# 4. No 401/403 on the worker's /internal/*. 403 = Cloud Run IAM: the caller
+#    lacks run.invoker. 401 WITHOUT an app log line "OIDC verification failed" =
+#    Cloud Run refused the token itself (audience not the service URL nor a
+#    custom audience — check WORKER_AUDIENCES). 401 WITH that line = the app's
+#    verify_oidc_token (audience / signer mismatch with INTERNAL_*_HANDLER_URL):
 gcloud run services logs read common-trails-worker-prod --region=europe-west1 --limit=100 | grep -i 'OIDC\|401\|403' || echo "no OIDC/401/403 — good"
 ```
 
