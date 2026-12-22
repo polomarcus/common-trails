@@ -158,7 +158,6 @@ export default function ExportHeatmapModal({ onClose, returnFocusTo }: ExportHea
           <p style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.6)', lineHeight: 1.55, margin: '0 0 18px' }}>
             {t('exportGate.subtitle')}
           </p>
-          {calqueBox}
           <div
             style={{
               background: 'rgba(46,204,113,0.06)',
@@ -177,6 +176,9 @@ export default function ExportHeatmapModal({ onClose, returnFocusTo }: ExportHea
               </>
             } />
           </div>
+          {/* After the login form, so keyboard focus still lands on the email
+              field first (useModalFocus focuses the first focusable). */}
+          <div style={{ marginTop: 16 }}>{calqueBox}</div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
             <button
               type="button"

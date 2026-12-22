@@ -376,5 +376,7 @@ def test_export_discovery_and_redirects_are_readable_cross_origin(client):
 
 def test_open_cors_stays_off_the_authenticated_api(client):
     """Only ``/export/heatmap*`` is opened — not the rest of the API."""
-    r = client.get("/readyz", headers={"Origin": "https://planner.example"})
-    assert r.headers.get("access-control-allow-origin") != "*"
+    origin = {"Origin": "https://planner.example"}
+    for path in ("/readyz", "/export", "/exporter/heatmap", "/export/heatmapx"):
+        r = client.get(path, headers=origin)
+        assert "access-control-allow-origin" not in r.headers, path
