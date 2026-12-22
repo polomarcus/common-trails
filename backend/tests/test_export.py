@@ -351,3 +351,30 @@ def test_cleanup_export_requests_deletes_expired_rows():
         assert dead is None
     finally:
         db.close()
+
+
+# ── CORS: the export is public ODbL data, readable from any website ──────────
+
+
+def test_export_discovery_and_redirects_are_readable_cross_origin(client):
+    """The integration doc tells third-party pages to ``fetch`` the discovery
+    endpoint: it must answer ``Access-Control-Allow-Origin: *`` (never with
+    credentials) to a foreign origin, like the tiles it points at."""
+    origin = {"Origin": "https://planner.example"}
+    for path in ("/export/heatmap", "/export/heatmap.pmtiles", "/export/heatmap.geojsonl"):
+        r = client.get(path, headers=origin, follow_redirects=False)
+        assert r.status_code in (200, 302), path
+        assert r.headers["access-control-allow-origin"] == "*", path
+        assert "access-control-allow-credentials" not in r.headers, path
+    pre = client.options(
+        "/export/heatmap",
+        headers={**origin, "Access-Control-Request-Method": "GET"},
+    )
+    assert pre.status_code == 204
+    assert pre.headers["access-control-allow-origin"] == "*"
+
+
+def test_open_cors_stays_off_the_authenticated_api(client):
+    """Only ``/export/heatmap*`` is opened — not the rest of the API."""
+    r = client.get("/readyz", headers={"Origin": "https://planner.example"})
+    assert r.headers.get("access-control-allow-origin") != "*"

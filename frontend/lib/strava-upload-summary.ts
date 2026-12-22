@@ -28,3 +28,25 @@ export function buildUploadSummary(c: UploadCounts, t: Translate): string {
   const heatNote = c.imported > 0 ? t('strava.heatNote') : '';
   return parts.join(' · ') + heatNote;
 }
+
+/** The per-file reasons `/imports/files` returns in `errors` (strings only). */
+export function importReasons(errors: unknown): string[] {
+  return Array.isArray(errors)
+    ? errors.filter((e): e is string => typeof e === 'string' && e.trim() !== '')
+    : [];
+}
+
+/**
+ * One line per uploaded file that was SKIPPED (duplicate, out-of-scope sport,
+ * no sport…) with the reason the server gave — a skip is not an error, but the
+ * rider must learn why a ride is not on the map. `null` when nothing was
+ * skipped or the server gave no reason.
+ */
+export function skippedFileNote(
+  fileName: string,
+  data: { skipped?: number; failed?: number; errors?: unknown } | null,
+): string | null {
+  if (!data || (data.skipped ?? 0) <= 0 || (data.failed ?? 0) > 0) return null;
+  const reasons = importReasons(data.errors);
+  return reasons.length ? `${fileName} — ${reasons.join(' ; ')}` : null;
+}

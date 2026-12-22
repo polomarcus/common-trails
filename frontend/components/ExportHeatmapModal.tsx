@@ -42,7 +42,8 @@ interface ExportHeatmapModalProps {
  *   (`/export/heatmap.geojsonl` → 302 to the static GCS object).
  *
  * The bulk export is the ONE members-only affordance (the MAP itself stays
- * public); anonymous visitors get a login CTA instead of the download links.
+ * public); anonymous visitors get the calque URL (public anyway) and a login
+ * CTA instead of the download links.
  */
 export default function ExportHeatmapModal({ onClose, returnFocusTo }: ExportHeatmapModalProps) {
   const { t } = useI18n();
@@ -82,6 +83,45 @@ export default function ExportHeatmapModal({ onClose, returnFocusTo }: ExportHea
   const pmtilesUrl = `${API_URL}/export/heatmap.pmtiles`;
   const geojsonlUrl = `${API_URL}/export/heatmap.geojsonl`;
 
+  // The calque (overlay) box: ONE public tiles URL, already shown without login
+  // on the home page and /calque — so it is offered to anonymous visitors too.
+  // Only the bulk downloads below stay members-only.
+  const calqueBox = (
+    <div style={{ border: '1px solid #d8e6df', background: '#f4faf7', borderRadius: 8, padding: '12px 14px', margin: '0 0 16px' }}>
+      <div style={{ fontSize: 13, fontWeight: 600, margin: '0 0 4px' }}>
+        {t('export.calque.title')}
+      </div>
+      <p style={{ fontSize: 12.5, color: '#555', lineHeight: 1.5, margin: '0 0 8px' }}>
+        {t('export.calque.bodyBefore')}
+        <strong>{t('export.calque.bodyStrong')}</strong>
+        {t('export.calque.bodyAfter')}
+      </p>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'stretch' }}>
+        <code style={{ flex: 1, fontSize: 11, background: '#fff', border: '1px solid #cfe0d8', borderRadius: 6, padding: '7px 9px', wordBreak: 'break-all', color: '#2d6a4f' }}>
+          {calqueTileUrl}
+        </code>
+        <button
+          type="button"
+          onClick={copyCalqueUrl}
+          data-testid="calque-copy-url"
+          style={{ flexShrink: 0, fontSize: 12, fontWeight: 600, padding: '0 12px', borderRadius: 6, border: 'none', background: '#2d6a4f', color: '#fff', cursor: 'pointer' }}
+        >
+          {calqueCopied ? t('export.calque.copied') : t('export.calque.copy')}
+        </button>
+      </div>
+      {/* Prominent entry to the full step-by-step tutorial (with per-sport
+          calques) — Paul: "il faut bien indiquer dans l'UI comment exporter
+          vers gpx.studio". */}
+      <Link
+        href="/calque"
+        data-testid="calque-tutorial-link"
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: 12.5, fontWeight: 700, color: '#1a4731', textDecoration: 'none' }}
+      >
+        <span aria-hidden="true">🗺️</span> {t('export.calque.tutorialCta')} →
+      </Link>
+    </div>
+  );
+
   // Anonymous visitor → the community EXPORT is members-only. Show a login CTA
   // instead of the export form (the MAP itself stays public — this gates only
   // the bulk ODbL data download). Reuses the passwordless EmailLoginForm.
@@ -118,6 +158,7 @@ export default function ExportHeatmapModal({ onClose, returnFocusTo }: ExportHea
           <p style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.6)', lineHeight: 1.55, margin: '0 0 18px' }}>
             {t('exportGate.subtitle')}
           </p>
+          {calqueBox}
           <div
             style={{
               background: 'rgba(46,204,113,0.06)',
@@ -194,41 +235,7 @@ export default function ExportHeatmapModal({ onClose, returnFocusTo }: ExportHea
           {t('export.intro')}
         </p>
 
-        {/* Use-as-a-calque (overlay) in gpx.studio / VisuGPX — the "plan a route
-            ON TOP of the heatmap" path. One public URL, no download. */}
-        <div style={{ border: '1px solid #d8e6df', background: '#f4faf7', borderRadius: 8, padding: '12px 14px', margin: '0 0 16px' }}>
-          <div style={{ fontSize: 13, fontWeight: 600, margin: '0 0 4px' }}>
-            {t('export.calque.title')}
-          </div>
-          <p style={{ fontSize: 12.5, color: '#555', lineHeight: 1.5, margin: '0 0 8px' }}>
-            {t('export.calque.bodyBefore')}
-            <strong>{t('export.calque.bodyStrong')}</strong>
-            {t('export.calque.bodyAfter')}
-          </p>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'stretch' }}>
-            <code style={{ flex: 1, fontSize: 11, background: '#fff', border: '1px solid #cfe0d8', borderRadius: 6, padding: '7px 9px', wordBreak: 'break-all', color: '#2d6a4f' }}>
-              {calqueTileUrl}
-            </code>
-            <button
-              type="button"
-              onClick={copyCalqueUrl}
-              data-testid="calque-copy-url"
-              style={{ flexShrink: 0, fontSize: 12, fontWeight: 600, padding: '0 12px', borderRadius: 6, border: 'none', background: '#2d6a4f', color: '#fff', cursor: 'pointer' }}
-            >
-              {calqueCopied ? t('export.calque.copied') : t('export.calque.copy')}
-            </button>
-          </div>
-          {/* Prominent entry to the full step-by-step tutorial (with per-sport
-              calques) — Paul: "il faut bien indiquer dans l'UI comment exporter
-              vers gpx.studio". */}
-          <Link
-            href="/calque"
-            data-testid="calque-tutorial-link"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: 12.5, fontWeight: 700, color: '#1a4731', textDecoration: 'none' }}
-          >
-            <span aria-hidden="true">🗺️</span> {t('export.calque.tutorialCta')} →
-          </Link>
-        </div>
+        {calqueBox}
 
         {/* Static, pre-computed downloads. */}
         <fieldset style={{ border: '1px solid #e5e5e5', borderRadius: 6, padding: '10px 12px', margin: '0 0 16px' }}>

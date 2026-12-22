@@ -38,7 +38,7 @@ import Link from 'next/link';
 import { API_URL } from '@/lib/api-client';
 import { getToken } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
-import { buildUploadSummary } from '@/lib/strava-upload-summary';
+import { buildUploadSummary, importReasons, skippedFileNote } from '@/lib/strava-upload-summary';
 import { countUndeclaredSport, partitionUpload } from '@/lib/upload-route';
 import { markArchivePending } from '@/lib/archive-pending';
 import { archiveErrorKey, checkArchiveSize, uploadArchive } from '@/lib/strava-archive-upload';
@@ -93,6 +93,8 @@ export default function ContributionDropzone() {
   const canPick = !busy;
   const canPickFiles = canPick && sport !== null;
   const [ignoredMsg, setIgnoredMsg] = useState<string | null>(null);
+  // Why the server skipped some uploaded files (one line per file).
+  const [skippedMsg, setSkippedMsg] = useState<string | null>(null);
   // Upload awaiting the pre-send sport recap confirmation.
   const [pending, setPending] = useState<
     | { kind: 'archive'; file: File }
@@ -164,6 +166,8 @@ export default function ContributionDropzone() {
     // Collect a human reason per rejected file so the user learns WHY (too
     // large, parse error, …) instead of a bare "N failed" count.
     const failures: string[] = [];
+    const skips: string[] = [];
+    setSkippedMsg(null);
     // ODbL consent audit trail (gap #7): the first request carries the exact
     // consent wording + version; the backend records ONE contribution_consents
     // row and returns its id, which every subsequent request reuses.
@@ -199,11 +203,13 @@ export default function ContributionDropzone() {
           const refused = data?.failed ?? 0;
           if (refused > 0) {
             failed += refused;
-            const reasons = Array.isArray(data?.errors)
-              ? (data!.errors as unknown[]).filter((e): e is string => typeof e === 'string')
-              : [];
+            const reasons = importReasons(data?.errors);
             failures.push(`${files[i].name} — ${reasons.length ? reasons.join(' ; ') : t('strava.archive.failed')}`);
           }
+          // A skipped file (duplicate, out-of-scope sport…) is not an error,
+          // but say why: the reason came back and used to be dropped.
+          const skipNote = skippedFileNote(files[i].name, data);
+          if (skipNote) skips.push(skipNote);
         } else {
           failed++;
           failures.push(`${files[i].name} — ${describeApiError(data?.detail, resp.status)}`);
@@ -218,6 +224,7 @@ export default function ContributionDropzone() {
     // Surface the actual per-file reasons (too large, parse error, …) so a
     // failed upload is never a silent "N failed" with no explanation.
     if (failures.length) setErrMsg(failures.join('\n'));
+    if (skips.length) setSkippedMsg(skips.join('\n'));
     setFilesBusy(false);
   };
 
@@ -277,6 +284,7 @@ export default function ContributionDropzone() {
     setFilesMsg(null);
     setErrMsg(null);
     setIgnoredMsg(null);
+    setSkippedMsg(null);
   };
 
   const blockStyle = (kind: 'archive' | 'files'): CSSProperties => ({
@@ -587,6 +595,12 @@ export default function ContributionDropzone() {
       {ignoredMsg && (
         <p data-testid="upload-ignored-files" style={{ color: '#fcd34d', fontSize: 12, margin: '10px 0 0', fontWeight: 500 }}>
           ⚠ {ignoredMsg}
+        </p>
+      )}
+
+      {skippedMsg && (
+        <p data-testid="upload-skipped-reasons" style={{ color: '#fcd34d', fontSize: 12, margin: '10px 0 0', fontWeight: 500, whiteSpace: 'pre-line' }}>
+          {t('strava.skippedReasons')}{'\n'}{skippedMsg}
         </p>
       )}
 

@@ -30,8 +30,7 @@ integration recipe.
 
 ## Raster overlay ("calque") — the easy path (gpx.studio / VisuGPX)
 
-The heatmap is published as a **pre-rendered raster XYZ tile pyramid** on public
-GCS, so any map tool can add it as a custom overlay layer via **one URL** — no
+The heatmap is published as a **pre-rendered raster XYZ tile pyramid**, so any map tool can add it as a custom overlay layer via **one URL** — no
 download, no GPX import.
 
 One raster calque **per sport** — `<sport>` is one of `road`, `gravel`, `mtb`,
@@ -41,13 +40,13 @@ endpoint lists every sport's template under `sports`).
 **Raw XYZ template** (what gpx.studio / VisuGPX / Leaflet want):
 
 ```
-https://storage.googleapis.com/common-trails-heatmap-prod/raster-<sport>/{z}/{x}/{y}.png
+https://chemins-communs.fr/tiles/raster-<sport>/{z}/{x}/{y}.png
 ```
 
 **TileJSON** (QGIS / MapLibre — gpx.studio would read it as a vector source):
 
 ```
-https://storage.googleapis.com/common-trails-heatmap-prod/raster-<sport>/tiles.json
+https://chemins-communs.fr/tiles/raster-<sport>/tiles.json
 ```
 
 Transparent 256px PNGs, zoom 6–12 (over-zoom above 12: set the layer's max
@@ -58,7 +57,7 @@ published (404 = nothing ridden there).
   template → type **raster**, max zoom **12**, use as **overlay**, set
   opacity. The heatmap draws on top of your basemap; plan your route over it.
 - **VisuGPX** → *Fonds de carte* → add a custom tile layer with the XYZ template.
-- **Leaflet:** `L.tileLayer('https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png', {maxNativeZoom: 12, opacity: 0.7, attribution: '© CHEMINS COMMUNS — ODbL 1.0'}).addTo(map)`
+- **Leaflet:** `L.tileLayer('https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png', {maxNativeZoom: 12, opacity: 0.7, attribution: '© CHEMINS COMMUNS — ODbL 1.0'}).addTo(map)`
 - **OpenLayers / MapLibre:** add an XYZ raster source with the same template.
 
 Attribution (ODbL) is required — the string above.
@@ -82,27 +81,27 @@ curl https://chemins-communs.fr/export/heatmap
     {
       "format": "pmtiles",
       "mime": "application/vnd.pmtiles",
-      "url": "https://storage.googleapis.com/common-trails-heatmap-prod/heatmap-display.pmtiles",
+      "url": "https://chemins-communs.fr/tiles/heatmap-display.pmtiles",
       "note": "All sports, full region. Use with MapLibre / pmtiles.js."
     },
     {
       "format": "raster",
       "mime": "image/png",
-      "url": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/tiles.json",
-      "template": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png",
+      "url": "https://chemins-communs.fr/tiles/raster-road/tiles.json",
+      "template": "https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png",
       "sports": {
-        "road": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png",
-        "gravel": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-gravel/{z}/{x}/{y}.png",
-        "mtb": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-mtb/{z}/{x}/{y}.png",
-        "running": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-running/{z}/{x}/{y}.png",
-        "offroad": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-offroad/{z}/{x}/{y}.png"
+        "road": "https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png",
+        "gravel": "https://chemins-communs.fr/tiles/raster-gravel/{z}/{x}/{y}.png",
+        "mtb": "https://chemins-communs.fr/tiles/raster-mtb/{z}/{x}/{y}.png",
+        "running": "https://chemins-communs.fr/tiles/raster-running/{z}/{x}/{y}.png",
+        "offroad": "https://chemins-communs.fr/tiles/raster-offroad/{z}/{x}/{y}.png"
       },
       "note": "Pre-rendered raster XYZ tile pyramids (the 'calques'), one per sport: ..."
     },
     {
       "format": "geojsonl",
       "mime": "application/geo+json",
-      "url": "https://storage.googleapis.com/common-trails-heatmap-prod/heatmap-display.geojsonl.gz",
+      "url": "https://chemins-communs.fr/tiles/heatmap-display.geojsonl.gz",
       "note": "Full-region newline-delimited GeoJSON (gzipped), one LineString per aggregated way. Static pre-built artifact."
     }
   ]
@@ -112,9 +111,11 @@ curl https://chemins-communs.fr/export/heatmap
 **Everything is a pre-computed static artifact.** There is no on-demand tile
 build, no per-request bbox query, no async job — a rebuild (event-driven, after new contributions) is the
 single source of truth, so a deleted trace propagates out on the next build.
-Every `url` points at a public Google Cloud Storage object (CDN-backed, no
-auth); those exact paths could change as we evolve the pipeline, so **fetch the
-discovery endpoint at integration time rather than hard-coding the GCS path**
+Every `url` is public (no auth, `access-control-allow-origin: *`) and served
+from `https://chemins-communs.fr/tiles/`, which relays the public bucket (large
+downloads answer a 302 to the storage object). Those exact paths could change as
+we evolve the pipeline, so **fetch the discovery endpoint at integration time
+rather than hard-coding a path** — it is readable from any origin
 (the snippet in Recipe 1 below does this).
 
 The two file downloads also have stable redirect endpoints that 302 to the
@@ -244,7 +245,7 @@ versioned path:
 GET /export/heatmap            # discovery
 # response includes:
 {
-  "pinned_url": "https://storage.googleapis.com/common-trails-heatmap-prod/heatmap-display-v{N}.pmtiles",
+  "pinned_url": "https://chemins-communs.fr/tiles/heatmap-display-v{N}.pmtiles",
   "version": "v18493-a7c2e1f0",
   "captured_at": "2026-06-11T03:00:00Z",
   "edge_count": 1923847

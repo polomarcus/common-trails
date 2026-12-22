@@ -17,12 +17,13 @@ function tileUrlFor(sport: string): string {
 // The calque export is PER SPORT (no "Tous" — the all-sports blend is dominated
 // by the majority sport and isn't a useful planning overlay; the all-sports view
 // lives on the landing page's hero instead). Chips mirror the map/home sports.
-const SPORTS: { key: string; emoji: string; label: string }[] = [
-  { key: 'road', emoji: '🚴', label: 'Route' },
-  { key: 'gravel', emoji: '🪨', label: 'Gravel' },
-  { key: 'mtb', emoji: '⛰️', label: 'VTT' },
-  { key: 'offroad', emoji: '🌿', label: 'Off-road' },
-  { key: 'running', emoji: '🏃', label: 'Course' },
+// Labels come from the shared `sport.*` keys (translated), not hard-coded French.
+const SPORTS: { key: string; emoji: string }[] = [
+  { key: 'road', emoji: '🚴' },
+  { key: 'gravel', emoji: '🪨' },
+  { key: 'mtb', emoji: '⛰️' },
+  { key: 'offroad', emoji: '🌿' },
+  { key: 'running', emoji: '🏃' },
 ];
 
 const GREEN = '#2d6a4f';
@@ -103,6 +104,7 @@ export default function CalquePage() {
 // ── Sport picker — swaps the calque URL between the combined + per-sport rasters ──
 
 function SportPicker({ sport, setSport }: { sport: string; setSport: (s: string) => void }) {
+  const t = useT();
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
       {SPORTS.map((s) => {
@@ -120,7 +122,7 @@ function SportPicker({ sport, setSport }: { sport: string; setSport: (s: string)
               display: 'inline-flex', alignItems: 'center', gap: 6, transition: 'all .12s',
             }}
           >
-            <span aria-hidden="true">{s.emoji}</span> {s.label}
+            <span aria-hidden="true">{s.emoji}</span> {t(`sport.${s.key}`)}
           </button>
         );
       })}

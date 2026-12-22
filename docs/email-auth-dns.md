@@ -7,11 +7,10 @@
 > rotation). The code default remains Resend's test sender
 > `onboarding@resend.dev` when `EMAIL_FROM` is unset.
 
-Phase 1 magic-link login is wired and deployed-ready, but **no email will
-deliver to real users** until the sending domain `chemins-communs.fr` is
-verified in Resend. Until then, `EMAIL_FROM` uses Resend's shared test sender
-`onboarding@resend.dev`, which **only delivers to the Resend account owner's
-address** — perfect for your own smoke test, useless for a friend.
+Before the domain was verified, `EMAIL_FROM` had to use Resend's shared test
+sender `onboarding@resend.dev`, which **only delivers to the Resend account
+owner's address** — fine for a smoke test, useless for anyone else. That is
+still what happens in an environment where `EMAIL_FROM` is unset.
 
 ## What's already done (code side)
 
