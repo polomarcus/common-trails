@@ -344,7 +344,7 @@ class PublicTilesMiddleware:
                 computed = await run_in_threadpool(
                     calque_tiles.resolve, name, store,
                     lambda n, fresh=fresh: _cached_meta(store, bucket, n, fresh=fresh),
-                    base_url,
+                    base_url, _header(scope, b"if-none-match"),
                 )
                 break
             except Exception:  # noqa: BLE001 — storage hiccup: a clean 502, logged
@@ -361,7 +361,7 @@ class PublicTilesMiddleware:
             if computed.status == 200 and inm and computed.etag in [t.strip() for t in inm.split(",")]:
                 await self._respond(send, 304, headers)
                 return True
-        if computed.status != 204:
+        if computed.status not in (204, 304):
             headers.append((b"content-type", computed.content_type.encode("latin-1")))
             headers.append((b"content-length", str(len(computed.body)).encode()))
         if computed.content_encoding:

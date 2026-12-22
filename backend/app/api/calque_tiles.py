@@ -31,6 +31,8 @@ import gzip
 import json
 import os
 import re
+import struct
+import zlib
 from dataclasses import dataclass
 
 from app.services import mvt_raster, pmtiles_reader
@@ -161,8 +163,14 @@ def vector_tiles_url(base_url: str) -> str:
 # ── Raster above the pyramid ─────────────────────────────────────────────────
 
 # Decoded deep vector tiles: one z15 tile feeds up to 4^5 raster tiles and a
-# map view asks for a dozen of them at once.
-_decoded = pmtiles_reader._LRU(48)
+# map view asks for a dozen of them at once. Only tiles that are small once
+# stored are kept (a decoded tile is many times its stored size, and the web
+# instance is small); empty ones are not worth a slot.
+_decoded = pmtiles_reader._LRU(24)
+_CACHEABLE_STORED_BYTES = 64 * 1024
+# Part of the raster ETag: bump when the drawing changes, or a client would
+# revalidate an old-look tile as "not modified" until the next build.
+_RASTER_LOOK = 1
 _transparent_png: bytes | None = None
 
 
@@ -206,7 +214,7 @@ def _in_grid(z: int, x: int, y: int) -> bool:
     return 0 <= x < (1 << z) and 0 <= y < (1 << z)
 
 
-def resolve(name: str, store, meta_of, base_url: str) -> Computed | None:
+def resolve(name: str, store, meta_of, base_url: str, if_none_match: str = "") -> Computed | None:
     """Answer ``name`` if it is one of the computed URLs, else ``None`` (the
     relay then serves the bucket object of that name, as before).
 
@@ -236,7 +244,7 @@ def resolve(name: str, store, meta_of, base_url: str) -> Computed | None:
             return None  # a tile of the pyramid: a plain bucket object
         if z > RASTER_OVERZOOM_MAX or not _in_grid(z, x, y):
             return _NOT_FOUND
-        return _overzoom_raster(store, meta_of, calque, z, x, y)
+        return _overzoom_raster(store, meta_of, calque, z, x, y, if_none_match)
     return None
 
 
@@ -264,7 +272,9 @@ def _vector_tile(store, meta_of, z: int, x: int, y: int) -> Computed:
     )
 
 
-def _overzoom_raster(store, meta_of, calque: str, z: int, x: int, y: int) -> Computed:
+def _overzoom_raster(
+    store, meta_of, calque: str, z: int, x: int, y: int, if_none_match: str = "",
+) -> Computed:
     from app.jobs.build_pmtiles import calque_sport_filter
 
     name = _pmtiles_name()
@@ -272,6 +282,9 @@ def _overzoom_raster(store, meta_of, calque: str, z: int, x: int, y: int) -> Com
     if meta is None:
         return _NOT_FOUND
     cache_key = f"{name}@{meta.generation}"
+    etag = f'"{meta.generation}-{_RASTER_LOOK}-{calque}-{z}-{x}-{y}"'
+    if if_none_match and etag in [t.strip() for t in if_none_match.split(",")]:
+        return Computed(304, cache_control=TILE_CACHE, etag=etag)  # before any drawing
 
     def read(start, end):
         return store.read(name, start, end, meta.generation)
@@ -283,11 +296,15 @@ def _overzoom_raster(store, meta_of, calque: str, z: int, x: int, y: int) -> Com
         decoded = _decoded.get((cache_key, src_z, sx, sy))
         if decoded is None:
             header, data = pmtiles_reader.get_tile(cache_key, read, src_z, sx, sy)
+            stored = len(data or b"")
             if data and header.tile_compression == 2:
                 data = gzip.decompress(data)
             decoded = mvt_raster.decode_features(data, SOURCE_LAYER) if data else (4096, [])
-            _decoded.put((cache_key, src_z, sx, sy), decoded)
-    except pmtiles_reader.PMTilesError:
+            if 0 < stored <= _CACHEABLE_STORED_BYTES:
+                _decoded.put((cache_key, src_z, sx, sy), decoded)
+    except (pmtiles_reader.PMTilesError, IndexError, ValueError, EOFError,
+            struct.error, zlib.error, gzip.BadGzipFile):
+        # An unreadable archive or tile: not a storage hiccup, nothing to retry.
         return _NOT_FOUND
     extent, features = decoded
     png = render_overzoom(
@@ -295,8 +312,7 @@ def _overzoom_raster(store, meta_of, calque: str, z: int, x: int, y: int) -> Com
     )
     # Nothing ridden there: a transparent tile, not a 404 — the planner asked
     # for a zoom we said we serve.
-    return Computed(200, png or _transparent(), "image/png", TILE_CACHE,
-                    f'"{meta.generation}-{calque}-{z}-{x}-{y}"')
+    return Computed(200, png or _transparent(), "image/png", TILE_CACHE, etag)
 
 
 def public_base_url(scheme: str, host: str, on_tiles_host: bool) -> str:

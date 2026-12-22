@@ -391,11 +391,15 @@ def calque_max_zoom() -> int:
     ``HEATMAP_RASTER_PER_SPORT_MAX_ZOOM``, default 14). Read by the build and by
     the export discovery; each calque's ``tiles.json`` carries the value its
     last build really used."""
-    try:
-        return int(os.environ.get(
-            "HEATMAP_RASTER_PER_SPORT_MAX_ZOOM", str(DEFAULT_CALQUE_MAX_ZOOM)))
-    except ValueError:
-        return DEFAULT_CALQUE_MAX_ZOOM
+    def _env_int(name: str) -> int:
+        try:
+            return int(os.environ.get(name, str(DEFAULT_CALQUE_MAX_ZOOM)))
+        except ValueError:
+            return DEFAULT_CALQUE_MAX_ZOOM
+
+    # Never above the pyramids' global cap: the build clamps to it, and the web
+    # service must agree on where the pre-rendered tiles stop.
+    return min(_env_int("HEATMAP_RASTER_PER_SPORT_MAX_ZOOM"), _env_int("HEATMAP_RASTER_MAX_ZOOM"))
 
 # Concurrent GCS PNG uploads per pyramid. The render loop produces thousands of
 # small tiles; serially each one is a full HTTPS round-trip (~50-100 ms) that

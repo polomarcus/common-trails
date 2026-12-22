@@ -288,6 +288,10 @@ def test_raster_above_the_pyramid_is_drawn_from_the_deepest_vector_tile(relay):
     alphas = [img.getpixel((128, y))[3] for y in range(256)]
     assert max(alphas[118:138]) > 100 and max(alphas[:100] + alphas[160:]) == 0
 
+    # A client that already has it: 304, without reading or drawing anything.
+    again = relay.get("/tiles/raster-bike/16/33464/23920.png", headers={"if-none-match": r.headers["etag"]})
+    assert again.status_code == 304 and again.content == b""
+
     # The bottom-left quarter holds only the RUNNING line: nothing on the bike
     # calque, the line on the running one.
     bike = _rgba(relay.get("/tiles/raster-bike/16/33464/23921.png").content)
@@ -307,6 +311,38 @@ def test_raster_overzoom_bounds(relay):
     assert relay.get("/tiles/raster-bike/21/1/1.png").status_code == 404
     assert relay.get("/tiles/raster-nope/16/1/1.png").status_code == 404
     assert relay.get("/tiles/raster-bike/16/99999999/1.png").status_code == 404
+
+
+def test_unreadable_vector_tile_is_a_404_not_a_502(relay, monkeypatch):
+    class _Header:
+        max_zoom = 15
+        tile_compression = 2
+
+    monkeypatch.setattr(pmtiles_reader, "get_tile", lambda *_a: (_Header, b"not gzip at all"))
+    assert relay.get("/tiles/raster-bike/16/33464/23920.png").status_code == 404
+    for cut in (1, 4):  # truncated mid-varint, then mid-double
+        monkeypatch.setattr(pmtiles_reader, "get_tile",
+                            lambda *_a, cut=cut: (_Header, gzip.compress(TILE[:-cut])))
+        assert relay.get("/tiles/raster-bike/16/33464/23920.png").status_code == 404
+
+
+def test_only_small_non_empty_vector_tiles_are_kept_in_memory(relay, monkeypatch):
+    relay.get("/tiles/raster-bike/17/5/5.png")  # empty
+    assert len(ct._decoded._d) == 0
+    relay.get("/tiles/raster-bike/16/33464/23920.png")
+    assert len(ct._decoded._d) == 1
+    ct._decoded.clear()
+    monkeypatch.setattr(ct, "_CACHEABLE_STORED_BYTES", 1)  # "a big tile"
+    relay.get("/tiles/raster-bike/16/33464/23920.png")
+    assert len(ct._decoded._d) == 0
+
+
+def test_web_and_build_agree_on_the_pyramids_top_zoom(monkeypatch):
+    import app.jobs.build_pmtiles as bp
+
+    monkeypatch.delenv("HEATMAP_RASTER_PER_SPORT_MAX_ZOOM", raising=False)
+    monkeypatch.setenv("HEATMAP_RASTER_MAX_ZOOM", "12")
+    assert bp.calque_max_zoom() == 12 == ct.raster_native_max_zoom()
 
 
 def test_discovery_advertises_the_styles(relay):
