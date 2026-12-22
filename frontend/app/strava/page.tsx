@@ -221,21 +221,6 @@ export default function StravaPage() {
                  the "go further" option right under it. ── */}
           <QuickExportGuide />
 
-          {/* ── How to get your whole history — Strava / Garmin archives, still
-                 near the top (Paul, 2026-08-09: "droit au but"). */}
-          <div style={{ marginBottom: 20 }}>
-            <p data-testid="full-history-title" style={{ color: 'rgba(255,255,255,0.8)', fontSize: 13, fontWeight: 700, margin: '0 0 2px' }}>
-              {t('strava.fullHistoryTitle')}
-            </p>
-            <p style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12, lineHeight: 1.5, margin: '0 0 4px' }}>
-              {t('strava.fullHistorySub')}
-            </p>
-            <StravaHelpDetails>
-              <StravaArchiveImport />
-            </StravaHelpDetails>
-            <GarminHelpDetails />
-          </div>
-
           {/* ── 3-step flow strip — the how-to at a glance ── */}
           <ol data-testid="strava-flow-strip" style={{
             listStyle: 'none', margin: '0 0 24px', padding: 0,
@@ -314,6 +299,22 @@ export default function StravaPage() {
               <ContributionDropzone />
             </section>
           )}
+          {/* ── "Go further": the whole history — Strava / Garmin archives.
+                 BELOW the dropzone, so the quick guide's "drop them just
+                 below" is literally true and the two-minute path stays one
+                 screen. The dropzone's archive block links here (#strava-help). */}
+          <div style={{ marginTop: 20 }}>
+            <p data-testid="full-history-title" style={{ color: 'rgba(255,255,255,0.8)', fontSize: 13, fontWeight: 700, margin: '0 0 2px' }}>
+              {t('strava.fullHistoryTitle')}
+            </p>
+            <p style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12, lineHeight: 1.5, margin: '0 0 4px' }}>
+              {t('strava.fullHistorySub')}
+            </p>
+            <StravaHelpDetails>
+              <StravaArchiveImport />
+            </StravaHelpDetails>
+            <GarminHelpDetails />
+          </div>
         </div>
 
         {/* Footer */}

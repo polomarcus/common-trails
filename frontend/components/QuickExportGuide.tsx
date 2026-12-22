@@ -73,13 +73,15 @@ export default function QuickExportGuide() {
         })}
       </div>
 
-      <ol
-        role="tabpanel"
-        data-testid="quick-export-steps"
-        style={{ margin: 0, paddingLeft: 20, color: 'rgba(255,255,255,0.78)', fontSize: 12.5, lineHeight: 1.6 }}
-      >
-        {steps.map((s, i) => <li key={i}>{s}</li>)}
-      </ol>
+      {/* The panel is a wrapper, so the <ol> keeps its list semantics. */}
+      <div role="tabpanel" aria-label={t(`strava.quick.${platform}.name`)}>
+        <ol
+          data-testid="quick-export-steps"
+          style={{ margin: 0, paddingLeft: 20, color: 'rgba(255,255,255,0.78)', fontSize: 12.5, lineHeight: 1.6 }}
+        >
+          {steps.map((s, i) => <li key={i}>{s}</li>)}
+        </ol>
+      </div>
     </section>
   );
 }

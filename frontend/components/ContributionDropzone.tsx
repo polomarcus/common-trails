@@ -7,13 +7,15 @@
  * avoir l'extrait) / et un bloc dépôt manuel de trace GPX, avec un système
  * pour laisser l'utilisateur dire que c'est VTT/Gravel etc".
  *
+ * (Rendered files-first: block B comes before block A on the page.)
+ *
  *   - **Block A — Strava archive (.zip)**: signed-URL init → PUT straight to
  *     storage → complete (`uploadArchive`), GB-safe, never touches the
  *     ~32–50 MB Cloud Run cap. NO sport question — the archive's
  *     `activities.csv` / each file's own sport is authoritative; a chip the
  *     user EXPLICITLY picked is only a last resort for files with none (no
  *     pick → those are skipped server-side). Carries a link that opens the collapsed "get your archive"
- *     how-to further down the page.
+ *     how-to below the dropzone.
  *   - **Block B — loose GPX / FIT**: streamed through `/imports/files`. The
  *     sport chips live HERE — the user states what the traces are
  *     (VTT/Gravel/…) because loose files carry no reliable sport signal.
