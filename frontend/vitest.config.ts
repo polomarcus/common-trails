@@ -51,6 +51,7 @@ export default defineConfig({
       'lib/__tests__/maplibre-loader.test.ts',
       'lib/__tests__/heatmap-unavailable.test.tsx',
       'lib/__tests__/export-modal-focus.test.tsx',
+      'lib/__tests__/quick-export-guide.test.tsx',
       'lib/__tests__/notification-toasts-auth.test.tsx',
       'lib/__tests__/selected-activity-sport.test.tsx',
       'lib/__tests__/selected-activity-undated.test.tsx',

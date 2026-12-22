@@ -374,6 +374,14 @@ export default function ContributionDropzone() {
         @keyframes ct-hero-indeterminate { 0% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
       `}</style>
 
+      {/* Logged out: say so BEFORE the visitor picks files, instead of
+          refusing them afterwards. The pickers stay live (dispatch re-checks). */}
+      {!getToken() && (
+        <p data-testid="dropzone-login-note" style={{ color: '#fcd34d', fontSize: 12, fontWeight: 600, lineHeight: 1.5, margin: '0 0 10px' }}>
+          {t('strava.loggedOutNote')}
+        </p>
+      )}
+
       <div style={{ fontSize: 28, marginBottom: 4 }} aria-hidden="true">📥</div>
       <p style={{ color: '#fff', fontSize: 16, fontWeight: 700, margin: '0 0 2px' }}>
         {t('strava.depositTitle')}
@@ -395,40 +403,8 @@ export default function ContributionDropzone() {
       {/* ── The two intent blocks — stacked on mobile, side-by-side when it fits ── */}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'stretch' }}>
 
-        {/* Block A — Strava archive (.zip). No sport question: activities.csv governs. */}
-        <div data-testid="archive-block" {...dropHandlers('archive')} style={blockStyle('archive')}>
-          <div style={{ fontSize: 22, lineHeight: 1 }} aria-hidden="true">📦</div>
-          <p style={{ color: '#fff', fontSize: 13.5, fontWeight: 700, margin: 0 }}>
-            {t('strava.blockArchiveTitle')}
-          </p>
-          <p style={{ color: 'rgba(255,255,255,0.45)', fontSize: 11, lineHeight: 1.45, margin: 0 }}>
-            {t('strava.sportFromArchive')}
-          </p>
-          <label style={pickButtonStyle}>
-            <input
-              type="file"
-              accept=".zip"
-              disabled={!canPick}
-              style={{ display: 'none' }}
-              onChange={async (e) => { await dispatch(e.target.files); e.target.value = ''; }}
-            />
-            {t('strava.chooseArchive')}
-          </label>
-          <p data-testid="archive-max-size" style={{ color: 'rgba(255,255,255,0.4)', fontSize: 10.5, margin: 0 }}>
-            {t('strava.archive.maxSize')}
-          </p>
-          <a
-            role="button"
-            tabIndex={0}
-            data-testid="dropzone-strava-help-link"
-            onClick={openStravaHelp}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStravaHelp(); } }}
-            style={{ color: '#fc8c4c', textDecoration: 'underline', cursor: 'pointer', fontSize: 11 }}
-          >
-            {t('strava.archiveHelpLink')}
-          </a>
-        </div>
-
+        {/* Files first: a few GPX/FIT is the two-minute path; the archive
+            (hours to days to obtain) is the second block. */}
         {/* Block B — loose GPX / FIT. The user states the sport HERE (chips). */}
         <div data-testid="files-block" {...dropHandlers('files')} style={blockStyle('files')}>
           <div style={{ fontSize: 22, lineHeight: 1 }} aria-hidden="true">🛰️</div>
@@ -489,6 +465,40 @@ export default function ContributionDropzone() {
           <p style={{ color: 'rgba(255,255,255,0.25)', fontSize: 10, margin: 0 }}>
             {t('strava.compatible')}
           </p>
+        </div>
+
+        {/* Block A — Strava archive (.zip). No sport question: activities.csv governs. */}
+        <div data-testid="archive-block" {...dropHandlers('archive')} style={blockStyle('archive')}>
+          <div style={{ fontSize: 22, lineHeight: 1 }} aria-hidden="true">📦</div>
+          <p style={{ color: '#fff', fontSize: 13.5, fontWeight: 700, margin: 0 }}>
+            {t('strava.blockArchiveTitle')}
+          </p>
+          <p style={{ color: 'rgba(255,255,255,0.45)', fontSize: 11, lineHeight: 1.45, margin: 0 }}>
+            {t('strava.sportFromArchive')}
+          </p>
+          <label style={pickButtonStyle}>
+            <input
+              type="file"
+              accept=".zip"
+              disabled={!canPick}
+              style={{ display: 'none' }}
+              onChange={async (e) => { await dispatch(e.target.files); e.target.value = ''; }}
+            />
+            {t('strava.chooseArchive')}
+          </label>
+          <p data-testid="archive-max-size" style={{ color: 'rgba(255,255,255,0.4)', fontSize: 10.5, margin: 0 }}>
+            {t('strava.archive.maxSize')}
+          </p>
+          <a
+            role="button"
+            tabIndex={0}
+            data-testid="dropzone-strava-help-link"
+            onClick={openStravaHelp}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStravaHelp(); } }}
+            style={{ color: '#fc8c4c', textDecoration: 'underline', cursor: 'pointer', fontSize: 11 }}
+          >
+            {t('strava.archiveHelpLink')}
+          </a>
         </div>
       </div>
 
