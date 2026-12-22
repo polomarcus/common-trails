@@ -38,7 +38,7 @@ import Link from 'next/link';
 import { API_URL } from '@/lib/api-client';
 import { getToken } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
-import { buildUploadSummary, importReasons, skippedFileNote } from '@/lib/strava-upload-summary';
+import { buildUploadSummary, failedFileNote, skippedFileNote } from '@/lib/strava-upload-summary';
 import { countUndeclaredSport, partitionUpload } from '@/lib/upload-route';
 import { markArchivePending } from '@/lib/archive-pending';
 import { archiveErrorKey, checkArchiveSize, uploadArchive } from '@/lib/strava-archive-upload';
@@ -191,24 +191,24 @@ export default function ContributionDropzone() {
           method: 'POST', credentials: 'include', body: formData,
         });
         let data: {
-          imported?: number; skipped?: number; failed?: number; errors?: unknown;
+          imported?: number; skipped?: number; failed?: number; errors?: unknown; reasons?: unknown;
           consent_id?: string; detail?: unknown;
         } | null = null;
         try { data = await resp.json(); } catch { /* error bodies may not be JSON */ }
         if (resp.ok) {
           imported += data?.imported ?? 0; skipped += data?.skipped ?? 0;
           if (data?.consent_id) consentId = data.consent_id;
-          // A 202 can still carry per-file refusals (a trace too dense for the
-          // upload, an unreadable member of a zip): count and show them.
-          const refused = data?.failed ?? 0;
-          if (refused > 0) {
-            failed += refused;
-            const reasons = importReasons(data?.errors);
-            failures.push(`${files[i].name} — ${reasons.length ? reasons.join(' ; ') : t('strava.archive.failed')}`);
+          // A 202 can still carry a refusal (a file that does not parse, a
+          // trace too dense): show it, translated, and count it — the server
+          // counts neither `skipped` nor `failed` for a file it could not read.
+          const refusal = failedFileNote(files[i].name, data, t, t('strava.archive.failed'));
+          if (refusal) {
+            failed += Math.max(1, data?.failed ?? 0);
+            failures.push(refusal);
           }
-          // A skipped file (duplicate, out-of-scope sport…) is not an error,
-          // but say why: the reason came back and used to be dropped.
-          const skipNote = skippedFileNote(files[i].name, data);
+          // A skipped file (already imported, out-of-scope sport…) is not an
+          // error, but say why.
+          const skipNote = skippedFileNote(files[i].name, data, t);
           if (skipNote) skips.push(skipNote);
         } else {
           failed++;

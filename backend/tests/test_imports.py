@@ -517,3 +517,43 @@ class TestActivityDatePropagation:
         assert r2.json()["status"] == "already_exists", (
             f"cross-provider dedup must skip second upload, got {r2.json()}"
         )
+
+
+class TestImportReasons:
+    """``/imports/files`` says WHY a file was not imported, as a stable code the
+    UI translates (the rider used to get a bare "1 ignorée")."""
+
+    def _post(self, client, auth_headers, name: str, body: bytes, sport: str = "road"):
+        resp = client.post(
+            "/imports/files",
+            headers=auth_headers,
+            files={"file": (name, body, "application/gpx+xml")},
+            data={"sport": sport, "contribute_heatmap": "false"},
+        )
+        assert resp.status_code == 202, resp.text
+        return resp.json()
+
+    def test_duplicate_upload_reports_duplicate(self, client, auth_headers):
+        start = dt.datetime(2024, 3, 2, 9, 0, tzinfo=dt.UTC)
+        body = _make_gpx_bytes("Reason dup", start_time=start, lat0=44.21, lon0=3.37)
+        first = self._post(client, auth_headers, "dup.gpx", body)
+        assert first["imported"] == 1 and first["reasons"] == []
+        second = self._post(client, auth_headers, "dup.gpx", body)
+        assert second["skipped"] == 1
+        assert second["reasons"] == [{"file": "dup.gpx", "code": "duplicate"}]
+
+    def test_out_of_scope_type_reports_file_name_not_question_mark(self, client, auth_headers):
+        yoga = b"""<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="test"><trk><name>y</name><type>yoga</type><trkseg>
+<trkpt lat="45.5" lon="4.5"><ele>200</ele></trkpt>
+<trkpt lat="45.501" lon="4.501"><ele>200</ele></trkpt>
+</trkseg></trk></gpx>"""
+        body = self._post(client, auth_headers, "yoga.gpx", yoga)
+        assert body["skipped"] == 1
+        assert body["reasons"] == [{"file": "yoga.gpx", "code": "out_of_scope"}]
+        assert not any(e.startswith("?") for e in body["errors"]), body["errors"]
+
+    def test_unreadable_file_reports_unreadable(self, client, auth_headers):
+        body = self._post(client, auth_headers, "bad.gpx", b"<gpx><trk><unclosed></gpx>")
+        assert body["imported"] == 0
+        assert body["reasons"] == [{"file": "bad.gpx", "code": "unreadable"}]
