@@ -20,6 +20,13 @@ Une seule image Docker (`backend/`, export statique Next.js intégré dans
 | Bucket `common-trails-heatmap-prod` | — | PMTiles, pointeur, raster, GeoJSONL ; relayé par le service web sur `https://chemins-communs.fr/tiles` (et `tiles.chemins-communs.fr` pour les anciens liens) ; au-delà de 16 Mio (téléchargement complet), redirection 302 vers `storage.googleapis.com` |
 | Bucket uploads (`UPLOADS_BUCKET`) | — | Archives `.zip` envoyées par URL signée |
 
+Le service web refuse les fichiers pièges (`/.env`, `/.git/…`, `*.php`…) et bloque
+15 minutes (429, liste en mémoire) toute IP qui en demande trois différents :
+`backend/app/scan_guard.py`.
+`GET /routes` renvoie des tracés simplifiés (environ 5 m, sans altitude) depuis un cache
+mémoire recalculé dès qu'un itinéraire public change ; le tracé complet reste sur
+`GET /routes/{id}` et dans l'export GPX.
+
 En dev, `docker-compose.yml` lance `db` (5487), `backend` (8787) et `frontend`
 (3787, export statique servi par `frontend/serve.py`).
 

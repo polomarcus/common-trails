@@ -20,17 +20,21 @@ Endpoints:
   GET    /routes/{id}/tags            list tags
   GET    /routes/{id}/gpx             export GPX
 """
+import gzip
 import json
+import threading
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel
-from sqlalchemy import func, or_
-from sqlalchemy.orm import Session
+from pydantic import BaseModel, TypeAdapter
+from shapely.geometry import LineString
+from sqlalchemy import func, or_, text
+from sqlalchemy.orm import Query, Session
 from starlette.requests import Request
 
 from app.api.auth import AuthenticatedUser, get_current_user, get_current_user_optional
@@ -346,16 +350,122 @@ async def create_route(
     return _route_to_out(route, db)
 
 
+# ── Route list ────────────────────────────────────────────────────────────────
+
+# The list feeds the overview lines of the map panel: ~5 m of simplification is
+# invisible there. Full traces were 99 % of a 12 MB response. GET /routes/{id}
+# and the GPX export keep the complete geometry, elevation included.
+_LIST_SIMPLIFY_DEG = 0.00005
+
+
+def _light_geometry(geometry_geojson: str | None) -> str | None:
+    """2D, simplified, 5-decimal LineString. Any other shape is left as is."""
+    if not geometry_geojson:
+        return geometry_geojson
+    try:
+        geom = json.loads(geometry_geojson)
+        if geom["type"] != "LineString":
+            return geometry_geojson
+        line = LineString([point[:2] for point in geom["coordinates"]])
+        simplified = line.simplify(_LIST_SIMPLIFY_DEG, preserve_topology=False)
+        coordinates = [[round(x, 5), round(y, 5)] for x, y in simplified.coords]
+    except Exception:  # malformed stored geometry: the list must still answer
+        return geometry_geojson
+    return json.dumps({"type": "LineString", "coordinates": coordinates}, separators=(",", ":"))
+
+
+def _routes_to_list_out(routes: list[Route], db: Session) -> list[RouteOut]:
+    """Serialize many routes with two grouped queries (never one per route)."""
+    fork_counts: dict[str, int] = {
+        parent_id: count
+        for parent_id, count in db.query(Route.forked_from_id, func.count(Route.id))
+        .filter(Route.forked_from_id.isnot(None), Route.deleted_at.is_(None))
+        .group_by(Route.forked_from_id)
+    }
+    version_ids = [r.current_version_id for r in routes if not r.geometry_geojson and r.current_version_id]
+    version_geometries: dict[str, str | None] = {}
+    if version_ids:
+        version_geometries = {
+            version_id: geometry
+            for version_id, geometry in db.query(RouteVersion.id, RouteVersion.geometry_geojson)
+            .filter(RouteVersion.id.in_(version_ids))
+        }
+    results: list[RouteOut] = []
+    for r in routes:
+        out = _route_to_out(r)
+        out.fork_count = fork_counts.get(r.id, 0)
+        geometry = r.geometry_geojson or version_geometries.get(r.current_version_id)
+        out.center = out.center or _compute_center(geometry)
+        out.geometry_geojson = _light_geometry(geometry)
+        results.append(out)
+    return results
+
+
+@dataclass(frozen=True)
+class _PublicList:
+    fingerprint: tuple[int, int]
+    body: bytes
+    gzipped: bytes
+
+
+_ROUTE_LIST = TypeAdapter(list[RouteOut])
+_public_list: _PublicList | None = None
+_public_list_lock = threading.Lock()
+
+
+def _routes_fingerprint(db: Session) -> tuple[int, int]:
+    """Changes whenever a listed route, or a fork counted in the list, changes.
+
+    ``xmin`` is the transaction that last wrote the row, so a route made private
+    or deleted leaves the cached list at once, whoever wrote it (API, CLI, SQL).
+    Private routes and drafts do not count: autosaving one rebuilds nothing.
+    """
+    listed, forks = db.execute(text("""
+        SELECT coalesce(sum(hashtext(id::text || xmin::text)) FILTER (
+                   WHERE visibility = 'public' AND status <> 'draft' AND deleted_at IS NULL), 0),
+               coalesce(sum(hashtext(id::text || forked_from_id::text)) FILTER (
+                   WHERE deleted_at IS NULL), 0)
+        FROM routes
+    """)).one()
+    return int(listed), int(forks)
+
+
+def _get_public_list(db: Session) -> _PublicList:
+    global _public_list
+    # Authentication already checked a connection out. Give it back before
+    # waiting: requests queued on the lock must not drain the small pool.
+    db.rollback()
+    with _public_list_lock:  # concurrent misses build it once
+        # Read BEFORE the rows: a write in between only causes one more rebuild.
+        fingerprint = _routes_fingerprint(db)
+        if _public_list is None or _public_list.fingerprint != fingerprint:
+            routes = _public_routes_query(db).all()
+            body = _ROUTE_LIST.dump_json(_routes_to_list_out(routes, db))
+            _public_list = _PublicList(fingerprint, body, gzip.compress(body, 6))
+        return _public_list
+
+
+def _public_routes_query(db: Session) -> Query:
+    return db.query(Route).filter(
+        Route.visibility == "public",
+        Route.status != "draft",
+        Route.deleted_at.is_(None),
+    )
+
+
+# Plain ``def``: runs in the threadpool, so building the list does not freeze
+# the event loop of the single web instance.
 @router.get("/routes", response_model=list[RouteOut])
-@limiter.limit("60/minute")
-async def list_routes(
+@limiter.limit("20/minute")
+def list_routes(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
     sport: str | None = None,
     visibility: str = "public",
     search: str | None = None,
-) -> list[RouteOut]:
+) -> Any:
+    """List routes, with SIMPLIFIED 2D geometries (complete one: GET /routes/{id})."""
     # H6: only public routes are listed for everyone. "private" and "unlisted"
     # require auth and list the caller's OWN routes only (an unlisted route is
     # reachable by its link, never enumerable).
@@ -370,36 +480,21 @@ async def list_routes(
             Route.status != "draft",
             Route.deleted_at.is_(None),
         )
+    elif not sport and not search:
+        cached = _get_public_list(db)
+        headers = {"Vary": "Accept-Encoding"}
+        if "gzip" in request.headers.get("accept-encoding", "").lower():
+            # Already compressed: GZipMiddleware leaves it alone.
+            return Response(cached.gzipped, media_type="application/json",
+                            headers={**headers, "Content-Encoding": "gzip"})
+        return Response(cached.body, media_type="application/json", headers=headers)
     else:
-        q = db.query(Route).filter(
-            Route.visibility == "public",
-            Route.status != "draft",
-            Route.deleted_at.is_(None),
-        )
+        q = _public_routes_query(db)
     if sport:
         q = q.filter(Route.sport == sport)
     if search:
         q = q.filter(Route.name.ilike(f"%{search}%"))
-    results: list[RouteOut] = []
-    for r in q.all():
-        out = _route_to_out(r, db)
-        if not out.geometry_geojson and r.current_version_id:
-            version = db.query(RouteVersion).filter(
-                RouteVersion.id == r.current_version_id
-            ).first()
-            if version:
-                out.geometry_geojson = version.geometry_geojson
-                if not out.center and version.geometry_geojson:
-                    try:
-                        import json as _json
-                        coords = _json.loads(version.geometry_geojson).get("coordinates", [])
-                        if coords:
-                            mid = coords[len(coords) // 2]
-                            out.center = [mid[0], mid[1]]
-                    except Exception:
-                        pass
-        results.append(out)
-    return results
+    return _routes_to_list_out(q.all(), db)
 
 
 @router.get("/routes/batch", response_model=list[RouteOut])
