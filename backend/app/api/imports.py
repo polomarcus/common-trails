@@ -13,7 +13,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from app.api.auth import AuthenticatedUser, get_current_user
+from app.api.auth import AuthenticatedUser, get_current_user, get_uploading_user
 from app.config import VALID_SPORTS
 from app.rate_limit import limiter, user_or_ip_key
 from app.services import gpx as gpx_service
@@ -124,7 +124,7 @@ _ARCHIVE_IN_FLIGHT = frozenset({"uploaded", "processing", "done"})
 @limiter.limit(_upload_rate_limit, key_func=user_or_ip_key)
 async def import_files(
     request: Request,
-    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    current_user: Annotated[AuthenticatedUser, Depends(get_uploading_user)],
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     # The user's EXPLICIT sport for a loose .gpx/.fit (the UI requires one).

@@ -14,14 +14,15 @@ For prod with max_instances >= 2:
 
 A synchronous checkout made on the event loop must never wait for a connection
 that only the event loop can give back: the whole server would freeze until
-the pool timeout. Hence ``request_slots``: requests queue for a slot without
-blocking the loop, and there are fewer slots than connections (the overflow is
-left to code that opens its own short ``SessionLocal()``).
+the pool timeout. Hence the slots: whatever keeps a connection across an
+``await`` queues for one without blocking the loop, and there are fewer slots
+than connections (the rest is for code opening its own short ``SessionLocal()``).
 """
 import asyncio
 import os
 from collections.abc import AsyncGenerator
 
+from fastapi import HTTPException
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -47,8 +48,10 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
-# Held by whatever keeps a connection across an ``await`` (see module docstring).
+# See module docstring. Responses that read the database while the client
+# downloads have their own slots: slow clients must not starve the other requests.
 request_slots = asyncio.Semaphore(_POOL_SIZE)
+stream_slots = asyncio.Semaphore(max(1, _MAX_OVERFLOW - 1))
 
 
 async def get_db() -> AsyncGenerator[Session]:
@@ -56,14 +59,20 @@ async def get_db() -> AsyncGenerator[Session]:
 
     Always ``Depends(get_db, scope="function")``: the connection and the slot
     are given back before the response is sent, not after a slow client has
-    read it.
+    read it. 503 when no slot frees up within the pool timeout.
     """
-    async with request_slots:
+    try:
+        await asyncio.wait_for(request_slots.acquire(), _POOL_TIMEOUT)
+    except TimeoutError as exc:
+        raise HTTPException(503, "Service occupé, réessayez.", headers={"Retry-After": "10"}) from exc
+    try:
         db = SessionLocal()
         try:
             yield db
         finally:
             db.close()
+    finally:
+        request_slots.release()
 
 
 def check_db_connection() -> bool:

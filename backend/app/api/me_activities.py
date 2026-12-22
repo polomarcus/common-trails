@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import iterate_in_threadpool
 
 from app.api.auth import AuthenticatedUser, get_current_user
-from app.db.session import get_db, request_slots
+from app.db.session import get_db, stream_slots
 from app.services.activity_deletion import delete_user_activity
 from app.services.activity_sport import (
     change_activities_sport,
@@ -300,10 +300,15 @@ async def me_activities(
 
     async def _body_with_slot() -> AsyncIterator[bytes]:
         # The rows are read while the client downloads: the connection is held
-        # across awaits, so it counts as a request slot like any other.
-        async with request_slots:
-            async for chunk in iterate_in_threadpool(_iter_body()):
-                yield chunk
+        # across awaits, so it needs a slot, and goes back with it (an aborted
+        # download would otherwise keep it until the garbage collector runs).
+        async with stream_slots:
+            body = _iter_body()
+            try:
+                async for chunk in iterate_in_threadpool(body):
+                    yield chunk
+            finally:
+                body.close()
 
     return StreamingResponse(
         _body_with_slot(),

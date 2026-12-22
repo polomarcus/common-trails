@@ -6,6 +6,7 @@ import logging
 import os
 import secrets
 import uuid
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from urllib.parse import quote
@@ -428,6 +429,16 @@ async def get_current_user_optional(
         return await get_current_user(request, token, db)
     except HTTPException:
         return None
+
+
+async def get_uploading_user(
+    request: Request,
+    token: Annotated[str | None, Depends(oauth2_scheme_optional)],
+) -> AuthenticatedUser:
+    """``get_current_user`` for long uploads: its session ends before the handler
+    starts, instead of being held during the whole parsing and ingestion."""
+    async with asynccontextmanager(get_db)() as db:
+        return await get_current_user(request, token, db)
 
 
 def _password_auth_test_only() -> None:
