@@ -513,7 +513,8 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
     is gated on a real build (features>0) so a transient empty corpus never wipes
     a calque. A tile whose bytes are already in the bucket (same MD5 — the render
     is deterministic) is NOT re-uploaded: between two builds most tiles do not
-    change, which saves the upload time and the per-object write cost.
+    change, which saves the upload time and the per-object write cost. A tile
+    with no known MD5 is always uploaded.
     """
     if os.environ.get("HEATMAP_RASTER_PYRAMID", "false").strip().lower() != "true":
         return
@@ -567,8 +568,8 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
             ``max_z`` caps this prefix's top zoom (per-sport calques render to a
             LOWER zoom than the combined one — see the caller)."""
 
-            # What the prefix holds BEFORE this build: name → MD5. Drives both
-            # the unchanged-tile skip and the stale purge below (one listing).
+            # What the prefix holds BEFORE this build: name → MD5, for the
+            # unchanged-tile skip only (the purge re-lists, see below).
             existing: dict[str, str | None] = {
                 blob.name: blob.md5_hash
                 for blob in bucket.list_blobs(prefix=f"{prefix}/")
@@ -612,10 +613,13 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
                 # this build, so its old PNG would linger publicly forever. Delete
                 # every .png under the prefix NOT written this run (tiles.json kept).
                 # ``prefix + "/"`` so ``raster/`` never lists ``raster-road/``.
-                for name in existing:
-                    if name not in written_keys:
+                # Listed NOW, not from ``existing``: an overlapping older build
+                # may have uploaded a tile of a since-deleted trace while this
+                # one was rendering, and it must not outlive this purge.
+                for blob in bucket.list_blobs(prefix=f"{prefix}/"):
+                    if blob.name.endswith(".png") and blob.name not in written_keys:
                         try:
-                            bucket.blob(name).delete()
+                            blob.delete()
                             purged += 1
                         except Exception:  # pragma: no cover - best-effort per-tile
                             pass

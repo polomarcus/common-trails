@@ -365,3 +365,10 @@ def test_discovery_raster_maxzoom_follows_the_build_env(client, monkeypatch):
     raster = next(f for f in client.get("/export/heatmap").json()["formats"]
                   if f["format"] == "raster")
     assert raster["maxzoom"] == 13
+    # A malformed value falls back to the default instead of a 500.
+    monkeypatch.setenv("HEATMAP_RASTER_MAX_ZOOM", "abc")
+    monkeypatch.setenv("HEATMAP_RASTER_MIN_ZOOM", "")
+    resp = client.get("/export/heatmap")
+    assert resp.status_code == 200
+    raster = next(f for f in resp.json()["formats"] if f["format"] == "raster")
+    assert (raster["minzoom"], raster["maxzoom"]) == (6, 13)

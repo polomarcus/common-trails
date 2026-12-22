@@ -181,6 +181,37 @@ def test_rebuild_skips_unchanged_tiles_and_purges_stale_ones(bucket, tmp_path):
     assert bucket.objects[road_tile] != first[road_tile]
 
 
+def test_purge_removes_a_tile_another_build_uploaded_meanwhile(bucket, tmp_path, monkeypatch):
+    """Builds can overlap. A tile an OLDER build uploads while this one renders
+    (a ride deleted in between) is not in this build's first listing: the purge
+    must list again, or that tile stays public until the next build."""
+    late = "raster-bike/14/1/1.png"
+    real = bp._render_and_upload_pyramid
+
+    def _render_then_race(parsed, **kwargs):
+        out = real(parsed, **kwargs)
+        if kwargs["prefix"] == "raster-bike":
+            bucket.objects[late] = b"tile of a deleted ride"
+        return out
+
+    monkeypatch.setattr(bp, "_render_and_upload_pyramid", _render_then_race)
+    bp._build_and_upload_raster_pyramid(_corpus(tmp_path))
+    assert late in bucket.deleted and late not in bucket.objects
+
+
+def test_tile_with_no_known_md5_is_uploaded(bucket, tmp_path, monkeypatch):
+    bp._build_and_upload_raster_pyramid(_corpus(tmp_path))
+    monkeypatch.setattr(_Blob, "md5_hash", None)
+    bucket.uploads.clear()
+    bp._build_and_upload_raster_pyramid(_corpus(tmp_path))
+    assert _tile_at("raster-bike", *_ROAD[0], 14) in bucket.uploads
+
+
+def test_md5_matches_the_form_gcs_reports():
+    # GCS ``md5Hash`` = base64 of the raw MD5 digest (documented example).
+    assert bp._png_md5_b64(b"hello world") == "XrY7u+Ae7tCTyyK7j1rNww=="
+
+
 def test_threaded_render_matches_serial(tmp_path):
     parsed = pyr.parse_heat_edges(_corpus(tmp_path))
 

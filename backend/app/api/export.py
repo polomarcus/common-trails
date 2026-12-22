@@ -204,8 +204,14 @@ def _raster_zoom_range() -> tuple[int, int]:
     from app.jobs.build_pmtiles import calque_max_zoom
     from app.services.heatmap_raster_pyramid import DEFAULT_MAX_ZOOM, DEFAULT_MIN_ZOOM
 
-    min_zoom = int(os.environ.get("HEATMAP_RASTER_MIN_ZOOM", str(DEFAULT_MIN_ZOOM)))
-    max_zoom = int(os.environ.get("HEATMAP_RASTER_MAX_ZOOM", str(DEFAULT_MAX_ZOOM)))
+    def _env_int(name: str, default: int) -> int:
+        try:
+            return int(os.environ.get(name, str(default)))
+        except ValueError:  # a malformed value must not 500 the discovery
+            return default
+
+    min_zoom = _env_int("HEATMAP_RASTER_MIN_ZOOM", DEFAULT_MIN_ZOOM)
+    max_zoom = _env_int("HEATMAP_RASTER_MAX_ZOOM", DEFAULT_MAX_ZOOM)
     return min_zoom, min(calque_max_zoom(), max_zoom)
 
 
