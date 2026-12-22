@@ -5,7 +5,7 @@ import threading
 import pytest
 from sqlalchemy import event, text
 
-from app.db.session import engine
+from app.db import session as db_session
 
 # 200 points on a straight line, with elevation: simplifies to its two ends.
 LINE = json.dumps({
@@ -27,8 +27,11 @@ def _public(client, **headers) -> dict[str, dict]:
     return {r["id"]: r for r in resp.json()}
 
 
+# Always through the module: test_db_pool_config reloads it, which replaces the
+# engine the app uses.
 @pytest.fixture
 def statements():
+    engine = db_session.engine
     seen: list[str] = []
 
     def record(conn, cursor, statement, *args):
@@ -85,9 +88,9 @@ def test_private_draft_does_not_rebuild_the_list(client, auth_headers, statement
 def test_waiting_for_the_list_holds_no_connection(client, auth_headers):
     """Queued requests of logged-in users must not drain the connection pool."""
     from app.api import routes
-    from app.db.session import SessionLocal
 
-    db = SessionLocal()
+    engine = db_session.engine
+    db = db_session.SessionLocal()
     db.execute(text("SELECT 1"))  # what authentication does
     before = engine.pool.checkedout()
     with routes._public_list_lock:
@@ -106,7 +109,7 @@ def test_query_count_does_not_grow_with_routes(client, auth_headers, statements)
         _create(client, auth_headers)
     statements.clear()
     assert len(client.get("/routes?sport=road").json()) >= 5
-    assert len(statements) <= 3
+    assert 1 <= len(statements) <= 3
 
 
 def test_same_content_with_and_without_gzip(client, auth_headers):
