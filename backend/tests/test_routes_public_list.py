@@ -109,7 +109,7 @@ def test_query_count_does_not_grow_with_routes(client, auth_headers, statements)
         _create(client, auth_headers)
     statements.clear()
     assert len(client.get("/routes?sport=road").json()) >= 5
-    assert 1 <= len(statements) <= 3
+    assert 1 <= len(statements) <= 4  # fingerprint, forks, versions, routes
 
 
 def test_same_content_with_and_without_gzip(client, auth_headers):
@@ -128,3 +128,20 @@ def test_malformed_stored_geometry_does_not_break_the_list():
     for raw in ("not json", '{"type":"LineString","coordinates":[]}', '{"type":"LineString","coordinates":[[1,2]]}'):
         assert _light_geometry(raw) in (raw, '{"type":"LineString","coordinates":[]}')
     assert _light_geometry(None) is None
+
+
+def test_filtered_list_comes_from_the_cached_one(client, auth_headers, statements):
+    road = _create(client, auth_headers, name="Tour du LAC")["id"]
+    gravel = _create(client, auth_headers, name="Crête", sport="gravel")["id"]
+    _public(client)
+
+    def ids(query: str) -> set[str]:
+        resp = client.get(f"/routes?{query}")
+        assert resp.status_code == 200
+        return {r["id"] for r in resp.json()}
+
+    statements.clear()
+    assert road in ids("sport=road") and gravel not in ids("sport=road")
+    assert road in ids("search=du lac") and gravel not in ids("search=du lac")
+    assert ids("sport=gravel&search=du lac") == set()
+    assert not any("geometry" in statement for statement in statements)

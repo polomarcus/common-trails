@@ -27,6 +27,7 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.api.auth import AuthenticatedUser, get_current_user, get_current_user_optional
+from app.api.routes import check_annotation_allowed
 from app.db.models import Route, RouteAnnotation, RouteCollection, RouteCollectionItem
 from app.db.session import get_db
 
@@ -83,7 +84,7 @@ class AnnotationCreate(BaseModel):
     text: str | None = Field(default=None, max_length=1000)
     lat: float
     lon: float
-    route_id: str | None = None
+    route_id: uuid.UUID | None = None
 
 
 class AnnotationUpdate(BaseModel):
@@ -363,6 +364,11 @@ async def create_annotation(
     db: Annotated[Session, Depends(get_db)],
 ) -> dict:
     c = _get_collection_or_404(db, collection_id, current_user.user_id)
+    if body.route_id:
+        route = db.query(Route).filter(Route.id == str(body.route_id), Route.deleted_at.is_(None)).first()
+        if not route or (route.visibility == "private" and route.owner_id != current_user.user_id):
+            raise HTTPException(404, "Route not found")
+        check_annotation_allowed(db, route, current_user.user_id)
     # Enforce limit
     ann_count = db.query(func.count(RouteAnnotation.id)).filter(
         RouteAnnotation.collection_id == c.id,
@@ -372,7 +378,7 @@ async def create_annotation(
     ann = RouteAnnotation(
         id=str(uuid.uuid4()),
         collection_id=c.id,
-        route_id=body.route_id,
+        route_id=str(body.route_id) if body.route_id else None,
         author_id=current_user.user_id,
         icon=body.icon,
         text=body.text,
