@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import sentry_sdk
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from slowapi.errors import RateLimitExceeded
@@ -709,6 +709,7 @@ from app.api.me_heatmap import internal_router as internal_my_heatmap_router
 from app.api.me_heatmap import router as me_heatmap_router
 from app.api.me_stats import router as me_stats_router
 from app.api.notifications import router as notifications_router
+from app.api.path_ids import reject_malformed_path_ids
 from app.api.routes import router as routes_router
 from app.api.share import router as share_router
 from app.api.shared_heatmap import SharedHeatmapCORSMiddleware
@@ -721,6 +722,8 @@ app = FastAPI(
     description="Open source cycling map — route, gravel, VTT, off-road.",
     version="0.1.0",
     lifespan=lifespan,
+    # Every route: a path id that is not a UUID is a 404, not a DB DataError.
+    dependencies=[Depends(reject_malformed_path_ids)],
 )
 
 app.state.limiter = limiter
@@ -855,3 +858,9 @@ async def add_security_headers(request, call_next):
 from app.api.public_tiles import PublicTilesMiddleware  # noqa: E402
 
 app.add_middleware(PublicTilesMiddleware)
+
+# Added after everything else = outermost: a vulnerability scanner is refused
+# before the tiles relay, routing or the database.
+from app.scan_guard import ScanGuardMiddleware  # noqa: E402
+
+app.add_middleware(ScanGuardMiddleware)

@@ -16,6 +16,7 @@ os.environ.setdefault(
     "postgresql://postgres:postgres@db:5432/common_trails",
 )
 
+from app import scan_guard  # noqa: E402
 from app.main import app  # noqa: E402
 from app.rate_limit import limiter  # noqa: E402
 
@@ -33,6 +34,7 @@ def client() -> TestClient:
 def _reset_rate_limiter_and_cookies(client):
     """Ensure rate limiter is disabled and cookies are cleared before each test."""
     limiter.enabled = False
+    scan_guard.reset()
     client.cookies.clear()
     yield
     limiter.enabled = False

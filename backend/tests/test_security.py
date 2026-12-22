@@ -58,15 +58,18 @@ class TestSecurityHeaders:
         """Registered after register_frontend → wraps every other middleware,
         including the static-export page short-circuit (frontend_html_priority),
         which answers browser navigations without calling the inner stack.
-        Only the public tiles relay sits outside it: it answers /tiles/… and
-        the legacy tiles host itself, with its own headers (no GZip, CORS *),
-        and passes everything else straight through."""
+        Only two sit outside it, each setting its own headers: the scan guard
+        (refuses blocked clients everywhere, tiles included), then the public
+        tiles relay, which answers /tiles/… and the legacy tiles host itself
+        (no GZip, CORS *) and passes everything else straight through."""
         import app.main as main
         from app.api.public_tiles import PublicTilesMiddleware
+        from app.scan_guard import ScanGuardMiddleware
 
         stack = main.app.user_middleware
-        assert stack[0].cls is PublicTilesMiddleware
-        assert getattr(stack[1].kwargs.get("dispatch"), "__name__", "") == "add_security_headers"
+        assert stack[0].cls is ScanGuardMiddleware
+        assert stack[1].cls is PublicTilesMiddleware
+        assert getattr(stack[2].kwargs.get("dispatch"), "__name__", "") == "add_security_headers"
 
     def test_rate_limit_disabled_in_tests(self, client):
         """With limiter disabled, no 429 even after many requests."""

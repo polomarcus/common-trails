@@ -121,7 +121,7 @@ def test_if_none_match_answers_304_without_reading(client, store):
 
 
 @pytest.mark.parametrize("path", [
-    "/tiles/missing.json", "/tiles/", "/tiles", "/tiles/../etc/passwd",
+    "/tiles/missing.json", "/tiles/", "/tiles", "/tiles/../etc/hosts",
     "/tiles/a//b", "/tiles/.hidden", "/tiles/raster-road/../x",
 ])
 def test_missing_or_invalid_objects_are_404(client, store, path):
