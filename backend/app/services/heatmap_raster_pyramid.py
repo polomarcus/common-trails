@@ -12,9 +12,9 @@ NOT the dead ``heat_edges`` substrate. Reuses the Pillow rasteriser in
 
 Cost discipline (the load-bearing design choice): render ONLY the tiles a trace
 actually crosses, with the pyramid bbox derived from the DATA — NEVER the full
-``HEATMAP_RAW_BBOX`` rectangle (Europe z6-14 = ~5.3 M tiles). Popularity is
-bucketed on ``pass_count`` (not ``user_count``, which is ~1 everywhere at K=1 →
-a flat monochrome map).
+``HEATMAP_RAW_BBOX`` rectangle (Europe z6-14 = ~5.3 M tiles). Lines take the
+site's look (thin, one hue, light = rare → dark = frequent) from each feature's
+``heat_score``.
 """
 from __future__ import annotations
 
@@ -170,6 +170,9 @@ class ParsedFeature(NamedTuple):
     coords: tuple[tuple[float, float], ...]  # simplified (lon, lat) run
     pop: int  # pass_count fallback user_count fallback 1
     bounds: tuple[float, float, float, float]  # min_lon, min_lat, max_lon, max_lat
+    # The build's 0..1 popularity score (what the site colours by); None when
+    # the feature carries none → the renderer falls back on ``pop``.
+    heat: float | None = None
 
 
 def parse_heat_edges(geojsonl_path: str) -> list[ParsedFeature]:
@@ -215,12 +218,14 @@ def parse_heat_edges(geojsonl_path: str) -> list[ParsedFeature]:
                     pts = [(c[0], c[1]) for c in simp]
             except Exception:  # pragma: no cover - defensive; keep the raw pts
                 pass
-        # Bucket on pass_count (busy corridors burn brighter); user_count is ~1
-        # everywhere at K=1. render_tile_png buckets via HeatEdge.user_count, so
-        # feed pass_count there.
+        # Popularity = the build's heat_score (read below), like the site. The
+        # count is only the fallback for a feature without one: pass_count
+        # then (user_count is ~1 everywhere at K=1).
         pop = int(props.get("pass_count") or props.get("user_count") or 1)
+        heat_raw = props.get("heat_score")
+        heat = float(heat_raw) if isinstance(heat_raw, (int, float)) else None
         features.append(ParsedFeature(
-            sport=sport, coords=tuple(pts), pop=pop,
+            sport=sport, coords=tuple(pts), pop=pop, heat=heat,
             bounds=(f_min_lon, f_min_lat, f_max_lon, f_max_lat),
         ))
     return features
@@ -271,7 +276,8 @@ def render_pyramid_from_parsed(
         min_lat, max_lat = min(min_lat, f_min_lat), max(max_lat, f_max_lat)
         if len(pf.coords) < 2:
             continue  # degenerate feature: bounds-only, never rendered
-        edges.append(HeatEdge(coords=pf.coords, user_count=pf.pop, sport=pf.sport))
+        edges.append(HeatEdge(coords=pf.coords, user_count=pf.pop, sport=pf.sport,
+                              heat_score=pf.heat))
 
     stats = {"features": len(edges), "tiles": 0, "by_zoom": {}, "bounds": None}
     if not edges:

@@ -1,6 +1,7 @@
-// The raster "calques" (XYZ overlays for gpx.studio / VisuGPX) the build
-// publishes — mirrors the backend SSOT in build_pmtiles.py (_CALQUE_SPORTS,
-// calque_prefix, DEFAULT_CALQUE_SPORT, DEFAULT_CALQUE_MAX_ZOOM).
+// The "calques" — the community heatmap as an overlay for route planners
+// (gpx.studio, VisuGPX…). Mirrors the backend SSOT: build_pmtiles.py
+// (_CALQUE_SPORTS, calque_prefix, DEFAULT_CALQUE_SPORT) and
+// app/api/calque_tiles.py (the style / vector / deep-zoom URLs).
 
 export const CALQUE_BASE = 'https://chemins-communs.fr/tiles';
 
@@ -11,12 +12,21 @@ export type CalqueKey = (typeof CALQUE_KEYS)[number];
 
 export const DEFAULT_CALQUE: CalqueKey = 'bike';
 
-// Deepest zoom the tiles exist at — the "Max zoom" to enter in gpx.studio.
-// z14 is where a route gets traced; above it the planner upscales the tile.
-export const CALQUE_MAX_ZOOM = 14;
+/** MapLibre style of a calque — what gpx.studio takes in its "URL(s)" field
+ * ("WMTS, WMS or MapLibre style JSON"). Drawn as vector: thin lines, sharp at
+ * every zoom, nothing to set but the layer type. */
+export function calqueStyleUrl(calque: CalqueKey = DEFAULT_CALQUE): string {
+  return `${CALQUE_BASE}/calque/${calque}/style.json`;
+}
 
-/** XYZ tile template of a calque — NOT tiles.json (gpx.studio would read it as
- * a vector source and show nothing) and NOT the .pmtiles. */
+/** Raster XYZ tile template of a calque — for every tool that only takes
+ * `{z}/{x}/{y}.png` tiles (VisuGPX, Leaflet, OsmAnd…). Served at every zoom
+ * (pre-rendered up to 14, drawn on request above), so no "max zoom" to set. */
 export function calqueTileUrl(calque: CalqueKey = DEFAULT_CALQUE): string {
   return `${CALQUE_BASE}/raster-${calque}/{z}/{x}/{y}.png`;
+}
+
+/** One line of VisuGPX's "Cartes supplémentaires" box: `title;url`. */
+export function calqueVisuGpxLine(calque: CalqueKey = DEFAULT_CALQUE): string {
+  return `Chemins Communs;${calqueTileUrl(calque)}`;
 }

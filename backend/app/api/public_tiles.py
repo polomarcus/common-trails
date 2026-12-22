@@ -267,6 +267,8 @@ class PublicTilesMiddleware:
             await self._respond(send, 404, base + [(b"content-type", b"text/plain")], b"Not found")
             return
         store = (self._store_factory or get_store)(bucket)
+        if await self._serve_computed(scope, name, store, bucket, base, method, send):
+            return
         try:
             meta = await self._meta(store, bucket, name)
         except Exception:  # noqa: BLE001 — storage hiccup: a clean 502, logged
@@ -321,6 +323,51 @@ class PublicTilesMiddleware:
             await send({"type": "http.response.body", "body": b"", "more_body": False})
             return
         await self._stream(store, name, meta, first, start, end, receive, send)
+
+    async def _serve_computed(self, scope, name, store, bucket, base, method, send) -> bool:
+        """Answer a URL that is computed, not stored (the calque style, its
+        vector tiles, raster tiles above the pyramid's top zoom — see
+        ``app/api/calque_tiles.py``). False → ``name`` is a plain bucket object."""
+        from app.api import calque_tiles
+
+        th = tiles_host()
+        host = _header(scope, b"host").strip()
+        base_url = calque_tiles.public_base_url(
+            "https" if _https(scope) else "http", host,
+            bool(th) and host.split(":")[0].lower() == th,
+        )
+        computed = None
+        # Second pass with fresh metadata: a rebuild may have replaced the
+        # object since its metadata was cached (that generation is gone).
+        for fresh in (False, True):
+            try:
+                computed = await run_in_threadpool(
+                    calque_tiles.resolve, name, store,
+                    lambda n, fresh=fresh: _cached_meta(store, bucket, n, fresh=fresh),
+                    base_url,
+                )
+                break
+            except Exception:  # noqa: BLE001 — storage hiccup: a clean 502, logged
+                if fresh:
+                    log.warning("public tiles: computed read failed for %s", name, exc_info=True)
+                    await self._respond(send, 502, base + [(b"content-type", b"text/plain")], b"Bad gateway")
+                    return True
+        if computed is None:
+            return False
+        headers = base + [(b"cache-control", computed.cache_control.encode("latin-1"))]
+        if computed.etag:
+            headers.append((b"etag", computed.etag.encode("latin-1")))
+            inm = _header(scope, b"if-none-match")
+            if computed.status == 200 and inm and computed.etag in [t.strip() for t in inm.split(",")]:
+                await self._respond(send, 304, headers)
+                return True
+        if computed.status != 204:
+            headers.append((b"content-type", computed.content_type.encode("latin-1")))
+            headers.append((b"content-length", str(len(computed.body)).encode()))
+        if computed.content_encoding:
+            headers.append((b"content-encoding", computed.content_encoding.encode("latin-1")))
+        await self._respond(send, computed.status, headers, b"" if method == "HEAD" else computed.body)
+        return True
 
     async def _after_failed_first_read(self, scope, name, receive, send, store, bucket, meta, retried) -> None:
         """Nothing sent yet. If a rebuild replaced the object since its

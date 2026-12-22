@@ -271,7 +271,7 @@ def render_archive_done_email(
         calque_body = (
             "You can display the community heatmap as an overlay in "
             "<strong>gpx.studio</strong> or <strong>VisuGPX</strong> and plan your route on top of it — "
-            "add a custom map layer with this tile URL (all cycling, max zoom 14; one overlay per sport on "
+            "add a custom map layer with this tile URL (all cycling; step-by-step and one overlay per sport on "
             f'<a href="{calque_page}" style="color:#2d6a4f">chemins-communs.fr/calque</a>):'
         )
     else:
@@ -322,8 +322,8 @@ def render_archive_done_email(
         calque_body = (
             "Tu peux afficher la heatmap communautaire en calque dans "
             "<strong>gpx.studio</strong> ou <strong>VisuGPX</strong> et tracer ton itinéraire par-dessus — "
-            "ajoute une couche de carte personnalisée avec cette URL de tuiles (tous les vélos, zoom max 14 ; "
-            f'un calque par sport est sur <a href="{calque_page}" style="color:#2d6a4f">chemins-communs.fr/calque</a>) :'
+            "ajoute une couche de carte personnalisée avec cette URL de tuiles (tous les vélos ; "
+            f'le pas-à-pas et un calque par sport sont sur <a href="{calque_page}" style="color:#2d6a4f">chemins-communs.fr/calque</a>) :'
         )
 
     items = "".join(f'<li style="margin:0 0 4px">{li}</li>' for li in lines)

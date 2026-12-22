@@ -107,6 +107,8 @@ class HeatmapFormatPayload:
     url: str | None = None
     template: str | None = None
     sports: dict[str, str] | None = None
+    style: str | None = None
+    styles: dict[str, str] | None = None
     minzoom: int | None = None
     maxzoom: int | None = None
     size_bytes: int | None = None
@@ -120,6 +122,10 @@ class HeatmapFormatPayload:
             d["template"] = self.template
         if self.sports is not None:
             d["sports"] = self.sports
+        if self.style is not None:
+            d["style"] = self.style
+        if self.styles is not None:
+            d["styles"] = self.styles
         if self.minzoom is not None:
             d["minzoom"] = self.minzoom
         if self.maxzoom is not None:
@@ -181,6 +187,12 @@ def _calque_base(sport: str | None) -> str:
     return f"{_public_base(_heatmap_bucket())}/{calque_prefix(sport or DEFAULT_CALQUE_SPORT)}"
 
 
+def _default_calque() -> str:
+    from app.jobs.build_pmtiles import DEFAULT_CALQUE_SPORT
+
+    return DEFAULT_CALQUE_SPORT
+
+
 def _raster_tilejson_url(sport: str | None = None) -> str:
     """Public URL of a raster calque TileJSON (``raster-<sport>/tiles.json``)."""
     return f"{_calque_base(sport)}/tiles.json"
@@ -196,6 +208,16 @@ def _raster_templates_by_sport() -> dict[str, str]:
     from app.jobs.build_pmtiles import _CALQUE_SPORTS
 
     return {sport: _raster_tile_template_url(sport) for sport in _CALQUE_SPORTS}
+
+
+def _calque_styles() -> dict[str, str]:
+    """MapLibre style URL of every calque (vector lines, any zoom — what
+    gpx.studio takes as a custom overlay). Served by ``app/api/calque_tiles``."""
+    from app.api.calque_tiles import style_url
+    from app.jobs.build_pmtiles import _CALQUE_SPORTS
+
+    base = _public_base(_heatmap_bucket())
+    return {calque: style_url(base, calque) for calque in _CALQUE_SPORTS}
 
 
 def _raster_zoom_range() -> tuple[int, int]:
@@ -338,7 +360,8 @@ async def heatmap_discovery() -> dict[str, Any]:
     - **raster** — the calques: ``url`` / ``template`` of the default one, all
       cycling sports (``raster-bike/tiles.json`` /
       ``raster-bike/{z}/{x}/{y}.png``), ``sports``, the XYZ template of each
-      calque, and their ``minzoom`` / ``maxzoom``.
+      calque, their ``minzoom`` / ``maxzoom``, and ``style`` / ``styles``, the
+      same calques as MapLibre styles (``calque/<name>/style.json``).
     - **geojsonl** — the full national gzipped GeoJSONL ``url``.
     """
     url = _canonical_pmtiles_url()
@@ -378,6 +401,8 @@ async def heatmap_discovery() -> dict[str, Any]:
         url=_raster_tilejson_url(),
         template=_raster_tile_template_url(),
         sports=_raster_templates_by_sport(),
+        style=_calque_styles()[_default_calque()],
+        styles=_calque_styles(),
         minzoom=raster_min_zoom,
         maxzoom=raster_max_zoom,
         mime="image/png",
@@ -385,10 +410,12 @@ async def heatmap_discovery() -> dict[str, Any]:
             "Pre-rendered raster XYZ tile pyramids (the 'calques'): `sports` "
             "maps each calque to its {z}/{x}/{y}.png template — `bike` is every "
             "cycling sport in one overlay (url/template = bike), the others are "
-            "one sport each. Tiles exist from minzoom to maxzoom (set maxzoom as "
-            "the layer's max / native zoom). Add the template as a custom raster "
-            "overlay in gpx.studio / VisuGPX; QGIS / MapLibre can also read "
-            "the TileJSON url."
+            "one sport each. Tiles are pre-rendered from minzoom to maxzoom and "
+            "drawn on request above it (up to z20), so no max zoom is needed. "
+            "Add the template as a custom raster overlay in VisuGPX / Leaflet / "
+            "OsmAnd; QGIS can read the TileJSON url. `style` / `styles` are the "
+            "same calques as MapLibre styles (thin vector lines, sharp at any "
+            "zoom): paste one as a custom overlay in gpx.studio."
         ),
     ).as_dict()
 

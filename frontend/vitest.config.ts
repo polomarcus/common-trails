@@ -57,6 +57,7 @@ export default defineConfig({
       'lib/__tests__/default-sport-notice.test.tsx',
       'lib/__tests__/heatmap-appearance.test.tsx',
       'lib/__tests__/topnav-account-link.test.tsx',
+      'lib/__tests__/calque-page.test.tsx',
     ],
     environment: 'node',
     globals: false,

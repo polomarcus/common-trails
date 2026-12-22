@@ -318,7 +318,6 @@ def test_done_email_promotes_the_gpxstudio_visugpx_calque():
         assert "VisuGPX" in html
         # Default (HEATMAP_PUBLIC_BASE_URL unset) = the raw GCS host.
         assert "storage.googleapis.com/common-trails-heatmap-prod/raster-bike/{z}/{x}/{y}.png" in html
-        assert "14" in html  # the max zoom to enter in the planner
         assert "/raster/" not in html and "tiles.json" not in html
         assert 'href="https://chemins-communs.fr/calque"' in html
 

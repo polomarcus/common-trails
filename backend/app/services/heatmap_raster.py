@@ -61,51 +61,55 @@ DEFAULT_ZOOM_MAX = 13
 # OruxMaps assume by default.
 TILE_PX = 256
 
-# PNG palette for popularity buckets.
+# ── Look: the site's own (thin lines, one hue) ───────────────────────────────
 #
-# NOTE: this palette intentionally DOES NOT match the in-app MapLibre
-# style at `frontend/lib/init-map-layers.ts:219-258`, which is a
-# continuous dark-plum → hot-pink → orange interpolation driven by
-# `heat_score` (a continuous value that combines pass_count + activity
-# recency). The raster export uses discrete buckets on `user_count`
-# because:
-#   - MBTiles consumers (Alpine Quest, OruxMaps raster, Locus raster,
-#     Gaia GPS) typically render with a simpler color model than
-#     MapLibre's data-driven expressions.
-#   - Discrete buckets reproduce well in PNG without anti-aliasing
-#     artefacts from continuous interpolation.
-#   - `user_count` is a more intuitive privacy/popularity axis for
-#     raster users than `heat_score` (which combines pass_count and
-#     activity recency).
-# If a user reports "my export doesn't look like the website",
-# point them at this docstring. Aligning the two palettes is tracked
-# as Phase 2.6.
-#
-# Bucket 0 is reserved for "edges below K-anonymity" — never written.
-# RGBA so consuming apps can render the heatmap as a semi-transparent
-# overlay on top of their own base map (the dominant use case).
-_BUCKET_RGBA: tuple[tuple[int, int, int, int], ...] = (
-    (0, 0, 0, 0),            # 0 — never used (privacy floor)
-    (40, 180, 80, 200),      # 1 — green (1-2 users)
-    (220, 200, 60, 215),     # 2 — yellow (3-5)
-    (240, 150, 50, 225),     # 3 — orange (6-15)
-    (235, 70, 70, 235),      # 4 — red (16-50)
-    (220, 50, 220, 245),     # 5 — magenta (51+)
-)
+# The tiles are an OVERLAY drawn on someone else's basemap (gpx.studio,
+# VisuGPX): thin, semi-transparent lines, light pink = rare → burgundy =
+# frequent, exactly the read of the site's map. The three ramps below MIRROR
+# ``frontend/lib/community-heatmap-layers.ts`` (HEAT_RAMP_STOPS,
+# LINE_OPACITY_RAMP, LINE_WIDTH_RAMP) — ``tests/test_calque_style_ssot.py``
+# fails when they drift. They replaced a five-colour green → magenta palette
+# with 1-5 px opaque lines, which hid the road underneath and turned into
+# solid blocks once a planner over-zoomed the tile.
 
-# Line widths per popularity bucket, in pixels. Wider for popular
-# segments so they pop above quieter ones (line-sort-key equivalent).
-_BUCKET_WIDTH: tuple[int, ...] = (0, 1, 2, 3, 4, 5)
+# heat_score → colour.
+HEAT_RAMP_STOPS: tuple[tuple[float, str], ...] = (
+    (0.2, "#f5b3cf"), (0.4, "#e0619e"), (0.6, "#c2185b"),
+    (0.75, "#8e0f4a"), (0.9, "#5c0a33"),
+)
+# The heat_score positions every width / opacity ramp is defined on.
+SCORE_STOPS: tuple[float, ...] = (0.2, 0.45, 0.65, 0.85)
+# heat_score → opacity (no zoom dependence).
+LINE_OPACITY_STOPS: tuple[float, ...] = (0.5, 0.75, 0.9, 1.0)
+# zoom → line width in px at each of SCORE_STOPS (exponential base 1.5 in zoom).
+LINE_WIDTH_STOPS: tuple[tuple[int, tuple[float, ...]], ...] = (
+    (8, (0.4, 0.55, 0.8, 1.2)),
+    (10, (0.5, 0.7, 1.0, 1.5)),
+    (13, (0.9, 1.3, 1.9, 2.8)),
+    (16, (1.6, 2.3, 3.4, 4.6)),
+    (18, (2.2, 3.2, 4.6, 6.0)),
+)
+LINE_WIDTH_ZOOM_BASE = 1.5
+
+# Lines are drawn this many times larger, then downscaled: Pillow's line is
+# not anti-aliased, and a hairline needs sub-pixel widths.
+_SUPERSAMPLE = 2
+_PALETTE_COLOURS = 64
+# The tiles sit on a FULL-COLOUR basemap someone else chose (the site greys its
+# own): a busy corridor is a bundle of traces that would otherwise be a solid
+# band over the road and its name. Applied on top of the site's opacity ramp.
+_OVERLAY_OPACITY = 0.8
+# Thinnest line drawn, in tile px: below ~0.75 px a lone trace vanishes on a
+# busy basemap (the site can go to 0.4 px because its own basemap is greyed).
+_MIN_WIDTH_PX = 0.75
+
+# Features without a ``heat_score`` (old artefacts, tests): the score a count
+# stands for — 1-2 → rarest … 51+ → most frequent.
+_SCORE_FOR_BUCKET: tuple[float, ...] = (0.0, 0.2, 0.4, 0.6, 0.75, 0.9)
 
 
 def _bucket_for(user_count: int) -> int:
-    """Map ``user_count`` → popularity bucket 1..5.
-
-    Same thresholds as the matview ``heat_edges_display.bucket`` CASE
-    (see ``docs/heatmap-pipeline.md`` § 2). Returns 0 for ``< 1`` so
-    the caller can skip; should never happen if the source query has
-    a ``user_count >= K`` filter, but defensive.
-    """
+    """Map a count → popularity bucket 1..5 (0 for ``< 1``: nothing to draw)."""
     if user_count < 1:
         return 0
     if user_count <= 2:
@@ -117,6 +121,51 @@ def _bucket_for(user_count: int) -> int:
     if user_count <= 50:
         return 4
     return 5
+
+
+def _lerp_stops(x: float, xs: tuple[float, ...], ys: tuple[float, ...]) -> float:
+    """Piecewise-linear interpolation, clamped at both ends."""
+    if x <= xs[0]:
+        return ys[0]
+    for i in range(1, len(xs)):
+        if x <= xs[i]:
+            t = (x - xs[i - 1]) / (xs[i] - xs[i - 1])
+            return ys[i - 1] + t * (ys[i] - ys[i - 1])
+    return ys[-1]
+
+
+def _hex_rgb(colour: str) -> tuple[int, int, int]:
+    return int(colour[1:3], 16), int(colour[3:5], 16), int(colour[5:7], 16)
+
+
+_RAMP_X = tuple(pos for pos, _ in HEAT_RAMP_STOPS)
+_RAMP_RGB = tuple(_hex_rgb(colour) for _, colour in HEAT_RAMP_STOPS)
+
+
+def line_rgba(score: float) -> tuple[int, int, int, int]:
+    """Colour + opacity of a line of that ``heat_score``."""
+    rgb = tuple(
+        round(_lerp_stops(score, _RAMP_X, tuple(c[i] for c in _RAMP_RGB)))
+        for i in range(3)
+    )
+    alpha = round(255 * _lerp_stops(score, SCORE_STOPS, LINE_OPACITY_STOPS))
+    return rgb[0], rgb[1], rgb[2], alpha
+
+
+def line_width_px(zoom: float, score: float) -> float:
+    """Width in tile px of a line of that ``heat_score`` at ``zoom`` (MapLibre
+    ``["interpolate", ["exponential", 1.5], ["zoom"], …]`` semantics)."""
+    stops = LINE_WIDTH_STOPS
+    if zoom <= stops[0][0]:
+        return _lerp_stops(score, SCORE_STOPS, stops[0][1])
+    for (z0, w0), (z1, w1) in zip(stops, stops[1:], strict=False):
+        if zoom <= z1:
+            base = LINE_WIDTH_ZOOM_BASE
+            t = (base ** (zoom - z0) - 1) / (base ** (z1 - z0) - 1)
+            lo = _lerp_stops(score, SCORE_STOPS, w0)
+            hi = _lerp_stops(score, SCORE_STOPS, w1)
+            return lo + t * (hi - lo)
+    return _lerp_stops(score, SCORE_STOPS, stops[-1][1])
 
 
 # ── Web Mercator math ────────────────────────────────────────────────────────
@@ -180,6 +229,15 @@ class HeatEdge:
     coords: tuple[tuple[float, float], ...]  # ((lon, lat), ...)
     user_count: int
     sport: str = "all"
+    # The build's popularity score (0..1) — what the site colours by. ``None``
+    # → derived from ``user_count`` (see ``score``).
+    heat_score: float | None = None
+
+    @property
+    def score(self) -> float:
+        if self.heat_score is not None:
+            return self.heat_score
+        return _SCORE_FOR_BUCKET[_bucket_for(self.user_count)]
 
     @classmethod
     def from_edge_dict(cls, edge: dict) -> HeatEdge:
@@ -249,49 +307,59 @@ def render_tile_png(
     """Render a single ``(z, x, y)`` tile as PNG bytes.
 
     Returns ``None`` if no edge falls inside the tile — empty tiles
-    are skipped at write time to keep the MBTiles small.
+    are skipped at write time.
 
-    Lines are drawn ordered by ``bucket`` (low to high) so popular
-    edges paint on top of quiet ones. Same line-sort-key semantics as
-    the in-app MapLibre style.
+    Thin anti-aliased lines in the site's hue on a transparent background;
+    colour, opacity and width follow each edge's popularity score. Rare lines
+    are drawn first, so a frequent corridor paints on top of quiet ones.
     """
-    img = Image.new("RGBA", (TILE_PX, TILE_PX), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    any_drawn = False
-
-    # Bucketed pass: draw quiet edges first, popular last.
-    bucketed: list[tuple[int, list[tuple[float, float]]]] = []
+    scored: list[tuple[float, list[tuple[float, float]]]] = []
     for edge in edges:
+        if edge.user_count < 1:
+            continue
         projected = _project_edge_to_tile(edge, tile_x, tile_y, zoom)
         if projected is None:
             continue
         if not _edge_bbox_intersects_tile(projected):
             continue
-        b = _bucket_for(edge.user_count)
-        if b == 0:
-            continue
-        bucketed.append((b, projected))
+        scored.append((edge.score, projected))
+    return draw_lines_png(scored, zoom)
 
-    if not bucketed:
+
+def draw_lines_png(
+    lines: list[tuple[float, list[tuple[float, float]]]], zoom: int,
+) -> bytes | None:
+    """PNG tile of ``[(heat_score, [(x, y), …] in tile px), …]`` in the site's
+    look for that ``zoom`` — ``None`` when there is nothing to draw. Shared by
+    the build's pyramid and the on-demand tiles above its top zoom
+    (``app/api/calque_tiles.py``), so both look the same."""
+    if not lines:
         return None
-
-    bucketed.sort(key=lambda t: t[0])
-    for bucket, pts in bucketed:
+    ss = _SUPERSAMPLE
+    size = TILE_PX * ss
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    for score, pts in sorted(lines, key=lambda t: t[0]):
         if len(pts) < 2:
             continue
-        color = _BUCKET_RGBA[bucket]
-        width = _BUCKET_WIDTH[bucket]
-        # ImageDraw.line accepts a flat list of (x, y) tuples + a
-        # joint/curve style. ``joint='curve'`` smooths polyline corners
-        # without explicit per-segment math.
-        draw.line(pts, fill=color, width=width, joint="curve")
-        any_drawn = True
+        width = max(_MIN_WIDTH_PX, line_width_px(zoom, score))
+        r, g, b, a = line_rgba(score)
+        draw.line(
+            [(x * ss, y * ss) for x, y in pts],
+            fill=(r, g, b, round(a * _OVERLAY_OPACITY)),
+            width=max(1, round(width * ss)), joint="curve",
+        )
 
-    if not any_drawn:
-        return None
-
+    # Downscale with premultiplied alpha ("RGBa"): a plain RGBA resize would
+    # blend the line colour with the transparent pixels' black → dark fringes.
+    img = img.convert("RGBa").resize((TILE_PX, TILE_PX), Image.Resampling.LANCZOS).convert("RGBA")
+    # A tile is one hue at a few opacities: a 64-colour palette (alpha kept) is
+    # indistinguishable from true colour, 3x smaller (~1.5 KB) and 6x faster to
+    # encode than an "optimised" RGBA PNG — measured on 600 real z14 tiles.
+    img = img.quantize(_PALETTE_COLOURS, method=Image.Quantize.FASTOCTREE,
+                       dither=Image.Dither.NONE)
     buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
+    img.save(buf, format="PNG", compress_level=6)
     return buf.getvalue()
 
 

@@ -28,52 +28,67 @@ data is yours under ODbL. If GPX Studio (or any other tool) wants to
 ship this as a toggleable layer in their app, this page is the
 integration recipe.
 
-## Raster overlay ("calque") — the easy path (gpx.studio / VisuGPX)
+## Overlay ("calque") — the easy path (gpx.studio / VisuGPX)
 
-The heatmap is published as a **pre-rendered raster XYZ tile pyramid** on public
-GCS, so any map tool can add it as a custom overlay layer via **one URL** — no
-download, no GPX import.
+The heatmap can be added to any map tool as a custom overlay layer via **one
+URL** — no download, no GPX import. Step-by-step for riders:
+<https://chemins-communs.fr/calque>.
 
-`<sport>` is one of:
+`<calque>` is one of:
 
 - `bike` — **every cycling sport in one overlay** (road + gravel + MTB +
   off-road). The default: a route planner adds one layer, not three.
 - `road`, `gravel`, `mtb`, `offroad` (= gravel + MTB + unspecified off-road),
   `running` — one sport each.
 
-There is no cycling + running blend. The discovery endpoint lists every
-template under `sports`. In `bike`, popularity is still counted per sport: a
-track shared by road and gravel riders shows the busier of the two, not the sum.
+There is no cycling + running blend. In `bike`, popularity is still counted per
+sport: a track shared by road and gravel riders shows the busier of the two,
+not the sum.
 
-**Raw XYZ template** (what gpx.studio / VisuGPX / Leaflet want):
+Both forms draw the site's own look: thin lines, one hue, pale pink = rare →
+burgundy = frequent (the ramps of `frontend/lib/community-heatmap-layers.ts`,
+mirrored in `backend/app/services/heatmap_raster.py`; a test keeps them equal).
 
-```
-https://storage.googleapis.com/common-trails-heatmap-prod/raster-<sport>/{z}/{x}/{y}.png
-```
-
-**TileJSON** (QGIS / MapLibre — gpx.studio would read it as a vector source):
+**MapLibre style** — vector lines, sharp at every zoom (gpx.studio, MapLibre):
 
 ```
-https://storage.googleapis.com/common-trails-heatmap-prod/raster-<sport>/tiles.json
+https://chemins-communs.fr/tiles/calque/<calque>/style.json
 ```
 
-Transparent 256px PNGs, zoom 6–14 (over-zoom above 14: set the layer's max
-native zoom to 14 — `maxzoom` in the discovery endpoint and in each
-`tiles.json`), `access-control-allow-origin: *`. Empty tiles are not
-published (404 = nothing ridden there). z14 (~9.5 m per pixel) is the zoom a
-route is traced at; traces are simplified to ~11 m, so deeper tiles would add
-no detail.
+One `line` layer over a vector source
+(`https://chemins-communs.fr/tiles/calque/vector/{z}/{x}/{y}.pbf`, read out of
+the published PMTiles), filtered to the calque's sports. No background layer.
 
-- **gpx.studio** → map layer settings → *Add custom layer* → paste the XYZ
-  template → type **raster**, max zoom **14**, use as **overlay**, set
-  opacity. The heatmap draws on top of your basemap; plan your route over it.
-- **VisuGPX** → *Fonds de carte* → add a custom tile layer with the XYZ template.
-- **Leaflet:** `L.tileLayer('https://storage.googleapis.com/common-trails-heatmap-prod/raster-bike/{z}/{x}/{y}.png', {maxNativeZoom: 14, opacity: 0.7, attribution: '© CHEMINS COMMUNS — ODbL 1.0'}).addTo(map)`
-- **OpenLayers / MapLibre:** add an XYZ raster source with the same template.
+**Raster XYZ template** — for tools that only take PNG tiles (VisuGPX, Leaflet,
+OpenLayers, OsmAnd, Locus):
+
+```
+https://chemins-communs.fr/tiles/raster-<calque>/{z}/{x}/{y}.png
+```
+
+Transparent 256px PNGs, `access-control-allow-origin: *`. Zoom 6–14 are
+pre-rendered files (a tile nobody rode is a 404); zoom 15–20 are drawn on
+request from the z15 vector tile, with the same renderer (an empty one is a
+transparent tile). So a tool with no "max zoom" setting keeps showing the
+overlay when zooming in, and none needs to be set.
+
+**TileJSON** of the pre-rendered pyramid (QGIS):
+
+```
+https://chemins-communs.fr/tiles/raster-<calque>/tiles.json
+```
+
+- **gpx.studio** → *Settings* → *Map layers...* → *Custom layers* → paste the
+  **style.json** URL in *URL(s)*, layer type **Overlay**, *Create layer*. (The
+  PNG template works too, as a raster overlay.)
+- **VisuGPX** → *Cartes* icon → cog → *Cartes supplémentaires* → one line
+  `Chemins Communs;<PNG template>`.
+- **Leaflet:** `L.tileLayer('https://chemins-communs.fr/tiles/raster-bike/{z}/{x}/{y}.png', {maxZoom: 20, attribution: '© CHEMINS COMMUNS — ODbL 1.0'}).addTo(map)`
+- **MapLibre:** fetch the style and add its source + layer to your map.
 
 Attribution (ODbL) is required — the string above.
 
-### What the calques cost to build (measured 2026-12-22)
+### What the calques cost (measured 2026-12-22)
 
 On the published corpus (90,645 line features), tiles a trace actually crosses:
 
@@ -86,12 +101,21 @@ On the published corpus (90,645 line features), tiles a trace actually crosses:
 | `running` | 787 | 583 | 1,248 | 2,618 |
 | `gravel` | 123 | 123 | 252 | 498 |
 
-About 97,000 tiles of ~0.9 KB (≈ 85 MB in the bucket). The tile count roughly
-doubles per zoom level (lines, not areas). Most of a tile's cost is its PNG
-encode, so the build rasterises on 2 threads, and a tile whose bytes are
-already in the bucket is not uploaded again. Knobs:
-`HEATMAP_RASTER_PER_SPORT_MAX_ZOOM` (default 14), `HEATMAP_RASTER_RENDER_WORKERS`
-(default 2), `HEATMAP_RASTER_UPLOAD_WORKERS` (default 16).
+About 97,000 pre-rendered tiles of ~1.6 KB (≈ 160 MB in the bucket). The tile
+count roughly doubles per zoom level (lines, not areas) — z15 alone would add
+~125,000 more (measured) and z16 about twice that again, which is why those
+zooms are drawn on request instead. A
+tile is rendered in ~3 ms (2x supersampled, 64-colour palette PNG); the build
+rasterises on 2 threads, and a tile whose bytes are already in the bucket is
+not uploaded again. Knobs: `HEATMAP_RASTER_PER_SPORT_MAX_ZOOM` (default 14),
+`HEATMAP_RASTER_RENDER_WORKERS` (default 2), `HEATMAP_RASTER_UPLOAD_WORKERS`
+(default 16).
+
+What the web service computes (`backend/app/api/calque_tiles.py`, one instance):
+a vector tile is one byte-range read of the PMTiles, like the site's own map;
+a z15+ raster tile adds a decode + draw of a small z15 vector tile (tens of
+ms), cached one hour by the client. The heavy low-zoom raster tiles never go
+through it.
 
 ## Discovery endpoint — start here
 
@@ -122,6 +146,8 @@ curl https://chemins-communs.fr/export/heatmap
       "template": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-bike/{z}/{x}/{y}.png",
       "minzoom": 6,
       "maxzoom": 14,
+      "style": "https://chemins-communs.fr/tiles/calque/bike/style.json",
+      "styles": { "bike": "https://chemins-communs.fr/tiles/calque/bike/style.json", "road": "…" },
       "sports": {
         "bike": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-bike/{z}/{x}/{y}.png",
         "road": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png",

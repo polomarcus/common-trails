@@ -141,8 +141,10 @@ frontend: cdn-cache.ts resolves pointer → pmtiles:// source `community-trails`
     (an older build never overwrites a newer pointer) → mutable
     `heatmap-display.pmtiles` (only if the pointer is still ours) → prune old
     snapshots (GDPR: a deleted trace must not survive). Then geojsonl(.gz) + per-sport
-    geojsonl, raster pyramid (`HEATMAP_RASTER_PYRAMID`, the gpx.studio "calque",
-    `/calque` page), `stats.json` (home banner) and a `heatmap_metrics` row
+    geojsonl, raster pyramids (`HEATMAP_RASTER_PYRAMID`: the "calques" `raster-bike/`
+    + one per sport, z6–14, site look — `/calque` page; the MapLibre style, its
+    vector tiles and the z15+ raster tiles are computed by the web service,
+    `app/api/calque_tiles.py`), `stats.json` (home banner) and a `heatmap_metrics` row
     (`/admin` freshness). Empty corpus → tippecanoe skipped, published tiles untouched.
 
 Env knobs that change the render (all read at build time, defaults in code):
