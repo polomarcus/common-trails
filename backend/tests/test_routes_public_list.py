@@ -143,5 +143,6 @@ def test_filtered_list_comes_from_the_cached_one(client, auth_headers, statement
     statements.clear()
     assert road in ids("sport=road") and gravel not in ids("sport=road")
     assert road in ids("search=du lac") and gravel not in ids("search=du lac")
-    assert ids("sport=gravel&search=du lac") == set()
+    # Not an empty set: the started app also holds demo routes.
+    assert not {road, gravel} & ids("sport=gravel&search=du lac")
     assert not any("geometry" in statement for statement in statements)
