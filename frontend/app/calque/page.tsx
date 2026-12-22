@@ -4,20 +4,17 @@ import { useState } from 'react';
 import Link from 'next/link';
 import TopNav from '@/components/TopNav';
 import { useT } from '@/lib/i18n';
+import { CALQUE_MAX_ZOOM, DEFAULT_CALQUE, calqueTileUrl, type CalqueKey } from '@/lib/calque';
 
-// Raster XYZ templates — one per sport. NOT the .json (gpx.studio would read it
-// as vector) and NOT the .pmtiles. The per-sport prefixes mirror the backend
-// build (_CALQUE_SPORTS / calque_prefix in build_pmtiles.py); the combined
-// `raster/` pyramid is not built.
-const BASE = 'https://chemins-communs.fr/tiles';
-function tileUrlFor(sport: string): string {
-  return `${BASE}/raster-${sport}/{z}/{x}/{y}.png`;
-}
-
-// The calque export is PER SPORT (no "Tous" — the all-sports blend is dominated
-// by the majority sport and isn't a useful planning overlay; the all-sports view
-// lives on the landing page's hero instead). Chips mirror the map/home sports.
-const SPORTS: { key: string; emoji: string; label: string }[] = [
+// Raster XYZ templates (lib/calque.ts) — NOT the .json (gpx.studio would read it
+// as vector) and NOT the .pmtiles.
+//
+// No all-sports "Tous": blending cycling and running isn't a useful planning
+// overlay. "Vélo" (bike) is the default instead — every CYCLING sport in one
+// layer, so a planner adds one overlay rather than three; the per-sport ones
+// stay for who wants only gravel, only MTB… Chips mirror the map/home sports.
+const SPORTS: { key: CalqueKey; emoji: string; label: string }[] = [
+  { key: 'bike', emoji: '🚲', label: 'Vélo' },
   { key: 'road', emoji: '🚴', label: 'Route' },
   { key: 'gravel', emoji: '🪨', label: 'Gravel' },
   { key: 'mtb', emoji: '⛰️', label: 'VTT' },
@@ -31,8 +28,8 @@ const INK = '#444';
 
 export default function CalquePage() {
   const t = useT();
-  const [sport, setSport] = useState('road');
-  const tileUrl = tileUrlFor(sport);
+  const [sport, setSport] = useState<CalqueKey>(DEFAULT_CALQUE);
+  const tileUrl = calqueTileUrl(sport);
   return (
     <div style={{ minHeight: '100vh', background: '#f5f5f0' }}>
       <TopNav breadcrumbs={[{ label: t('calque.breadcrumb') }]} />
@@ -67,8 +64,8 @@ export default function CalquePage() {
         <Callout tone="danger" title={t('calque.trap1Title')}>
           <P>{t('calque.trap1Text')}</P>
           <UrlPicker
-            ok={['…/raster-road/{z}/{x}/{y}.png']}
-            ko={['…/raster-road/tiles.json', '….pmtiles']}
+            ok={[`…/raster-${sport}/{z}/{x}/{y}.png`]}
+            ko={[`…/raster-${sport}/tiles.json`, '….pmtiles']}
           />
         </Callout>
         <Callout tone="warn" title={t('calque.trap2Title')}>
@@ -100,9 +97,9 @@ export default function CalquePage() {
   );
 }
 
-// ── Sport picker — swaps the calque URL between the combined + per-sport rasters ──
+// ── Sport picker — swaps the calque URL between the bike + per-sport rasters ──
 
-function SportPicker({ sport, setSport }: { sport: string; setSport: (s: string) => void }) {
+function SportPicker({ sport, setSport }: { sport: CalqueKey; setSport: (s: CalqueKey) => void }) {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
       {SPORTS.map((s) => {
@@ -113,6 +110,7 @@ function SportPicker({ sport, setSport }: { sport: string; setSport: (s: string)
             type="button"
             onClick={() => setSport(s.key)}
             aria-pressed={on}
+            data-testid={`calque-sport-${s.key}`}
             style={{
               cursor: 'pointer', border: `1px solid ${on ? DEEP : '#d8ddd8'}`, borderRadius: 999,
               padding: '7px 14px', fontSize: 13.5, fontWeight: on ? 700 : 500,
@@ -189,7 +187,7 @@ function SettingsPanel({ t, url }: { t: (k: string) => string; url: string }) {
       <div style={{ padding: '4px 13px 12px' }}>
         <Field label={t('calque.fieldName')} value="Chemins Communs" />
         <Field label={t('calque.fieldUrl')} mono value={url} />
-        <Field label={t('calque.fieldZoom')} mono value="12" />
+        <Field label={t('calque.fieldZoom')} mono value={String(CALQUE_MAX_ZOOM)} />
         <Field label={t('calque.fieldType')} selected value={t('calque.valType')} />
       </div>
     </div>

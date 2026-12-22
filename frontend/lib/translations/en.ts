@@ -17,7 +17,7 @@ const en: Translations = {
   'nav.menuAriaLabel': 'Navigation menu',
   'nav.privacy': 'Privacy',
   'nav.support': 'Support',
-  'nav.overlay': 'Export the per-sport heatmap (overlay)',
+  'nav.overlay': 'Export the heatmap as an overlay',
 
   // ── Members-only community EXPORT gate (2026-07 posture) ───────────────────
   // The community MAP is public (anyone can view the heatmap); only the bulk
@@ -30,8 +30,8 @@ const en: Translations = {
   // ── Community heatmap EXPORT modal (formats, bbox, async, ODbL) ────────────
   'export.title': 'Export the community layer (heatmap)',
   'export.intro': 'Download the community layer (every trace shared by contributors). Data published under the ODbL 1.0 licence — attribution and share-alike required. Use in a closed product without share-alike: a separate commercial licence is available, contact us.',
-  'export.calque.title': '🗺️ The PER-SPORT heatmap as an overlay (gpx.studio / VisuGPX)',
-  'export.calque.bodyBefore': 'Show ONE sport\'s heatmap (road, gravel, MTB, running…) underneath and draw on top — URL below is Road, other sports in the guide. In gpx.studio or VisuGPX, add a ',
+  'export.calque.title': '🗺️ The heatmap as an overlay (gpx.studio / VisuGPX)',
+  'export.calque.bodyBefore': 'Show the heatmap underneath and draw on top. The URL below covers all cycling (road, gravel, MTB); one overlay per sport is in the guide. In gpx.studio or VisuGPX, add a ',
   'export.calque.bodyStrong': 'custom map layer',
   'export.calque.bodyAfter': ' (raster / XYZ type) with this tiles URL:',
   'export.calque.copy': 'Copy',
@@ -85,6 +85,7 @@ const en: Translations = {
   'route.variantsHint': 'Toggle a variant to overlay it on the map',
 
   // ── Sports ───────────────────────────────────────────────────────────────────
+  'sport.bike': 'Cycling',
   'sport.road': 'Road',
   'sport.gravel': 'Gravel',
   'sport.mtb': 'MTB',
@@ -176,8 +177,8 @@ const en: Translations = {
   'home.step2.garmin': 'Garmin',
   'home.step3.title': 'Build real routes',
   'home.step3.desc': "Never built a route before? Follow the brightest trails: the heatmap gives you a clean GPX, ready for gpx.studio, VisuGPX or your GPS device.",
-  "home.calque.title": "🗺️ Use the per-sport heatmap as an overlay",
-  "home.calque.intro": "Show the heatmap underneath in gpx.studio and draw your route on top. 30 seconds: Settings → Map Layers → Custom layers, and paste this URL:",
+  "home.calque.title": "🗺️ Use the heatmap as an overlay",
+  "home.calque.intro": "Show the heatmap underneath in gpx.studio and draw your route on top. 30 seconds: Settings → Map Layers → Custom layers, and paste this URL (all cycling, max zoom 14):",
   "home.calque.copy": "Copy",
   "home.calque.copied": "✓ Copied",
   "home.calque.tutorialCta": "Step-by-step guide + per-sport overlay",
@@ -995,8 +996,8 @@ const en: Translations = {
 
   // ── Overlay / heatmap in gpx.studio ───────────────────────────────────────
   'calque.breadcrumb': 'Heatmap as an overlay',
-  'calque.title': 'The per-sport heatmap as a gpx.studio overlay',
-  'calque.intro': "Overlay ONE sport's community heatmap (road, gravel, MTB, off-road, running) on your favourite planner as a transparent layer. Pick the sport, copy the URL: three settings, thirty seconds.",
+  'calque.title': 'The heatmap as a gpx.studio overlay',
+  'calque.intro': "Overlay the community heatmap on your favourite planner as a transparent layer. “Cycling” puts road, gravel and MTB in a single overlay; you can also show one sport only. Copy the URL: three settings, thirty seconds.",
   'calque.urlLabel': 'The overlay address',
   'calque.copy': 'Copy',
   'calque.copied': 'Copied ✓',
@@ -1025,7 +1026,7 @@ const en: Translations = {
   'calque.whyTitle': 'Why an overlay?',
   'calque.whyText': "The heatmap isn't a full map: it's a layer of traces meant to sit on top of your preferred basemap (OpenStreetMap, satellite, IGN…). Same idea as Strava's “Heatmap” overlay.",
   'calque.noteZoomT': 'Zoom',
-  'calque.noteZoom': "Data up to zoom level 12. Above that, gpx.studio upscales the last tile — that's expected.",
+  'calque.noteZoom': "Tiles up to zoom level 14, where you trace a route: set 14 as max zoom. Above that, gpx.studio upscales the last tile — that's expected.",
   'calque.noteCoverageT': 'Coverage',
   'calque.noteCoverage': 'Mainland France. The overlay grows denser as the community contributes its traces.',
   'calque.noteAppsT': 'Other apps',

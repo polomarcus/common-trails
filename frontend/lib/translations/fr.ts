@@ -17,7 +17,7 @@ const fr: Translations = {
   'nav.menuAriaLabel': 'Menu de navigation',
   'nav.privacy': 'Confidentialité',
   'nav.support': 'Support',
-  'nav.overlay': 'Exporter la heatmap par sport (calque)',
+  'nav.overlay': 'Exporter la heatmap en calque',
 
   // ── Members-only community EXPORT gate (2026-07 posture) ───────────────────
   // The community MAP is public (anyone can view the heatmap); only the bulk
@@ -30,8 +30,8 @@ const fr: Translations = {
   // ── Community heatmap EXPORT modal (formats, bbox, async, ODbL) ────────────
   'export.title': 'Exporter le fond communautaire (heatmap)',
   'export.intro': "Télécharge la couche communautaire (toutes les traces partagées par les contributeurs). Données publiées sous licence ODbL 1.0 — attribution et partage à l'identique requis. Usage dans un produit fermé sans partage à l'identique : licence commerciale séparée, contacte-nous.",
-  'export.calque.title': '🗺️ La heatmap PAR SPORT en calque (gpx.studio / VisuGPX)',
-  'export.calque.bodyBefore': 'Affiche la heatmap d\'UN sport (route, gravel, VTT, course…) en fond et trace par-dessus — URL ci-dessous pour Route, les autres sports sur le tuto. Dans gpx.studio ou VisuGPX, ajoute une ',
+  'export.calque.title': '🗺️ La heatmap en calque (gpx.studio / VisuGPX)',
+  'export.calque.bodyBefore': 'Affiche la heatmap en fond et trace par-dessus. L\'URL ci-dessous réunit tous les vélos (route, gravel, VTT) ; un calque par sport est sur le tuto. Dans gpx.studio ou VisuGPX, ajoute une ',
   'export.calque.bodyStrong': 'couche de carte personnalisée',
   'export.calque.bodyAfter': ' (type raster / XYZ) avec cette URL de tuiles :',
   'export.calque.copy': 'Copier',
@@ -85,6 +85,7 @@ const fr: Translations = {
   'route.variantsHint': 'Active une variante pour la superposer sur la carte',
 
   // ── Sports ───────────────────────────────────────────────────────────────────
+  'sport.bike': 'Vélo',
   'sport.road': 'Route',
   'sport.gravel': 'Gravel',
   'sport.mtb': 'VTT',
@@ -176,8 +177,8 @@ const fr: Translations = {
   'home.step2.garmin': 'Garmin',
   'home.step3.title': 'Trace de vrais parcours',
   'home.step3.desc': "Jamais tracé de parcours ? Suis les chemins les plus lumineux : la heatmap te donne un GPX propre, prêt pour gpx.studio, VisuGPX ou ton GPS.",
-  "home.calque.title": "🗺️ Utilise la heatmap par sport comme calque",
-  "home.calque.intro": "Affiche la heatmap en fond dans gpx.studio et trace ton itinéraire par-dessus. 30 secondes : Settings → Map Layers → Custom layers, et colle cette URL :",
+  "home.calque.title": "🗺️ Utilise la heatmap comme calque",
+  "home.calque.intro": "Affiche la heatmap en fond dans gpx.studio et trace ton itinéraire par-dessus. 30 secondes : Settings → Map Layers → Custom layers, et colle cette URL (tous les vélos, zoom max 14) :",
   "home.calque.copy": "Copier",
   "home.calque.copied": "✓ Copié",
   "home.calque.tutorialCta": "Tuto pas-à-pas + calque par sport",
@@ -996,8 +997,8 @@ const fr: Translations = {
 
   // ── Calque / heatmap dans gpx.studio ──────────────────────────────────────
   'calque.breadcrumb': 'La heatmap en calque',
-  'calque.title': 'La heatmap par sport, en calque dans gpx.studio',
-  'calque.intro': "Superpose la heatmap communautaire D'UN SPORT (route, gravel, VTT, off-road, course) sur ta carte préférée, en calque transparent, pour préparer tes sorties. Choisis le sport, copie l'URL : trois réglages, trente secondes.",
+  'calque.title': 'La heatmap en calque dans gpx.studio',
+  'calque.intro': "Superpose la heatmap communautaire sur ta carte préférée, en calque transparent, pour préparer tes sorties. « Vélo » réunit route, gravel et VTT dans un seul calque ; tu peux aussi n'afficher qu'un sport. Copie l'URL : trois réglages, trente secondes.",
   'calque.urlLabel': "L'adresse du calque",
   'calque.copy': 'Copier',
   'calque.copied': 'Copié ✓',
@@ -1026,7 +1027,7 @@ const fr: Translations = {
   'calque.whyTitle': 'Pourquoi en calque ?',
   'calque.whyText': "La heatmap n'est pas une carte complète : c'est une couche de traces à poser au-dessus de ton fond préféré (OpenStreetMap, satellite, IGN…). C'est la même logique que le calque « Heatmap » de Strava.",
   'calque.noteZoomT': 'Zoom',
-  'calque.noteZoom': "Données jusqu'au niveau 12. Au-delà, gpx.studio agrandit la dernière tuile — c'est normal.",
+  'calque.noteZoom': "Tuiles jusqu'au niveau 14, celui où l'on trace un itinéraire : mets 14 en zoom max. Au-delà, gpx.studio agrandit la dernière tuile — c'est normal.",
   'calque.noteCoverageT': 'Couverture',
   'calque.noteCoverage': 'France métropolitaine. Le calque se densifie à mesure que la communauté contribue ses traces.',
   'calque.noteAppsT': 'Autres applis',

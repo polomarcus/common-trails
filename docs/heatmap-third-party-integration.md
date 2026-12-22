@@ -34,9 +34,16 @@ The heatmap is published as a **pre-rendered raster XYZ tile pyramid** on public
 GCS, so any map tool can add it as a custom overlay layer via **one URL** — no
 download, no GPX import.
 
-One raster calque **per sport** — `<sport>` is one of `road`, `gravel`, `mtb`,
-`running`, `offroad` (there is no combined all-sports raster; the discovery
-endpoint lists every sport's template under `sports`).
+`<sport>` is one of:
+
+- `bike` — **every cycling sport in one overlay** (road + gravel + MTB +
+  off-road). The default: a route planner adds one layer, not three.
+- `road`, `gravel`, `mtb`, `offroad` (= gravel + MTB + unspecified off-road),
+  `running` — one sport each.
+
+There is no cycling + running blend. The discovery endpoint lists every
+template under `sports`. In `bike`, popularity is still counted per sport: a
+track shared by road and gravel riders shows the busier of the two, not the sum.
 
 **Raw XYZ template** (what gpx.studio / VisuGPX / Leaflet want):
 
@@ -50,18 +57,41 @@ https://storage.googleapis.com/common-trails-heatmap-prod/raster-<sport>/{z}/{x}
 https://storage.googleapis.com/common-trails-heatmap-prod/raster-<sport>/tiles.json
 ```
 
-Transparent 256px PNGs, zoom 6–12 (over-zoom above 12: set the layer's max
-native zoom to 12), `access-control-allow-origin: *`. Empty tiles are not
-published (404 = nothing ridden there).
+Transparent 256px PNGs, zoom 6–14 (over-zoom above 14: set the layer's max
+native zoom to 14 — `maxzoom` in the discovery endpoint and in each
+`tiles.json`), `access-control-allow-origin: *`. Empty tiles are not
+published (404 = nothing ridden there). z14 (~9.5 m per pixel) is the zoom a
+route is traced at; traces are simplified to ~11 m, so deeper tiles would add
+no detail.
 
 - **gpx.studio** → map layer settings → *Add custom layer* → paste the XYZ
-  template → type **raster**, max zoom **12**, use as **overlay**, set
+  template → type **raster**, max zoom **14**, use as **overlay**, set
   opacity. The heatmap draws on top of your basemap; plan your route over it.
 - **VisuGPX** → *Fonds de carte* → add a custom tile layer with the XYZ template.
-- **Leaflet:** `L.tileLayer('https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png', {maxNativeZoom: 12, opacity: 0.7, attribution: '© CHEMINS COMMUNS — ODbL 1.0'}).addTo(map)`
+- **Leaflet:** `L.tileLayer('https://storage.googleapis.com/common-trails-heatmap-prod/raster-bike/{z}/{x}/{y}.png', {maxNativeZoom: 14, opacity: 0.7, attribution: '© CHEMINS COMMUNS — ODbL 1.0'}).addTo(map)`
 - **OpenLayers / MapLibre:** add an XYZ raster source with the same template.
 
 Attribution (ODbL) is required — the string above.
+
+### What the calques cost to build (measured 2026-12-22)
+
+On the published corpus (90,645 line features), tiles a trace actually crosses:
+
+| calque | z6–12 | z13 | z14 | total z6–14 |
+|---|---:|---:|---:|---:|
+| `bike` | 7,135 | 10,008 | 23,262 | 40,405 |
+| `road` | 6,567 | 8,968 | 20,440 | 35,975 |
+| `offroad` | 1,828 | 2,540 | 6,195 | 10,563 |
+| `mtb` | 1,476 | 1,700 | 3,661 | 6,837 |
+| `running` | 787 | 583 | 1,248 | 2,618 |
+| `gravel` | 123 | 123 | 252 | 498 |
+
+About 97,000 tiles of ~0.9 KB (≈ 85 MB in the bucket). The tile count roughly
+doubles per zoom level (lines, not areas). Most of a tile's cost is its PNG
+encode, so the build rasterises on 2 threads, and a tile whose bytes are
+already in the bucket is not uploaded again. Knobs:
+`HEATMAP_RASTER_PER_SPORT_MAX_ZOOM` (default 14), `HEATMAP_RASTER_RENDER_WORKERS`
+(default 2), `HEATMAP_RASTER_UPLOAD_WORKERS` (default 16).
 
 ## Discovery endpoint — start here
 
@@ -88,16 +118,19 @@ curl https://chemins-communs.fr/export/heatmap
     {
       "format": "raster",
       "mime": "image/png",
-      "url": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/tiles.json",
-      "template": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png",
+      "url": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-bike/tiles.json",
+      "template": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-bike/{z}/{x}/{y}.png",
+      "minzoom": 6,
+      "maxzoom": 14,
       "sports": {
+        "bike": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-bike/{z}/{x}/{y}.png",
         "road": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png",
         "gravel": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-gravel/{z}/{x}/{y}.png",
         "mtb": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-mtb/{z}/{x}/{y}.png",
         "running": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-running/{z}/{x}/{y}.png",
         "offroad": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-offroad/{z}/{x}/{y}.png"
       },
-      "note": "Pre-rendered raster XYZ tile pyramids (the 'calques'), one per sport: ..."
+      "note": "Pre-rendered raster XYZ tile pyramids (the 'calques'): ..."
     },
     {
       "format": "geojsonl",

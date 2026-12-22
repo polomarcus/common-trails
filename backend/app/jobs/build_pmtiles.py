@@ -351,21 +351,51 @@ def _pmtiles_version_id(pmtiles_bytes: bytes | None = None) -> str:
     return f"v{epoch_hour}-{content_hash}"
 
 
-# Per-sport calques (raster-<sport>/): one XYZ pyramid per sport so a gpx.studio
-# overlay can show just gravel / mtb / road / … The set + expansion MIRRORS the
-# frontend chips (app/page.tsx SPORT_PILLS / communityHeatSportFilter) via the
-# backend SSOT config.expand_sport — offroad → mtb+offroad+gravel. The combined
-# all-sports pyramid stays at the bare ``raster/`` prefix (unchanged URL).
-_CALQUE_SPORTS = ("road", "gravel", "mtb", "running", "offroad")
+# Calques (raster-<name>/): one XYZ pyramid per sport so a gpx.studio overlay
+# can show just gravel / mtb / road / …, plus ``bike`` = every cycling sport in
+# one overlay (what a route planner wants by default: one layer to add, not
+# three). The per-sport set + expansion MIRRORS the frontend chips (app/page.tsx
+# SPORT_PILLS / communityHeatSportFilter) via the backend SSOT
+# config.expand_sport — offroad → mtb+offroad+gravel. The all-sports pyramid
+# (cycling + running) stays at the bare ``raster/`` prefix and is off by default.
+BIKE_CALQUE = "bike"
+_CALQUE_SPORTS = (BIKE_CALQUE, "road", "gravel", "mtb", "running", "offroad")
 # The calque the app promotes by default (landing hero, export modal, email).
-DEFAULT_CALQUE_SPORT = "road"
+DEFAULT_CALQUE_SPORT = BIKE_CALQUE
+# Top zoom of every calque. z14 (~9.5 m/px) is where a route is traced in
+# gpx.studio; a z12 cap made the overlay a 4-16x stretched blur there. Measured
+# on the 2026-12 corpus (90k features): z13+z14 are ~75 % of a calque's tiles
+# (~1 KB each), see docs/heatmap-third-party-integration.md.
+DEFAULT_CALQUE_MAX_ZOOM = 14
 
 
 def calque_prefix(sport: str) -> str:
-    """Bucket prefix of a per-sport raster calque (``raster-<sport>``). SSOT
+    """Bucket prefix of a raster calque (``raster-<sport>``). SSOT
     for the build AND every URL the app advertises (export API, email): the
     combined ``raster/`` pyramid is off by default and must not be advertised."""
     return f"raster-{sport}"
+
+
+def calque_sport_filter(calque: str) -> set[str]:
+    """Raw sport ids rendered into one calque. ``bike`` = road + the off-road
+    family (mtb, gravel, offroad) — every cycling sport, never running."""
+    from app.config import expand_sport
+
+    if calque == BIKE_CALQUE:
+        return {"road", *expand_sport("offroad")}
+    return set(expand_sport(calque))
+
+
+def calque_max_zoom() -> int:
+    """Top zoom the calques are rendered to (env
+    ``HEATMAP_RASTER_PER_SPORT_MAX_ZOOM``, default 14). Read by the build and by
+    the export discovery; each calque's ``tiles.json`` carries the value its
+    last build really used."""
+    try:
+        return int(os.environ.get(
+            "HEATMAP_RASTER_PER_SPORT_MAX_ZOOM", str(DEFAULT_CALQUE_MAX_ZOOM)))
+    except ValueError:
+        return DEFAULT_CALQUE_MAX_ZOOM
 
 # Concurrent GCS PNG uploads per pyramid. The render loop produces thousands of
 # small tiles; serially each one is a full HTTPS round-trip (~50-100 ms) that
@@ -384,9 +414,32 @@ def _raster_upload_workers() -> int:
     return max(1, workers)
 
 
+# Tile rasterising threads. The PNG encode (most of a tile's cost) releases the
+# GIL, and the build job has 2 vCPUs: 2 threads halve the render time.
+_DEFAULT_RENDER_WORKERS = 2
+
+
+def _raster_render_workers() -> int:
+    """Thread count for tile rasterising (env, defensive parse)."""
+    try:
+        workers = int(os.environ.get(
+            "HEATMAP_RASTER_RENDER_WORKERS", str(_DEFAULT_RENDER_WORKERS)))
+    except ValueError:
+        workers = _DEFAULT_RENDER_WORKERS
+    return max(1, workers)
+
+
+def _png_md5_b64(png: bytes) -> str:
+    """Base64 MD5 of a tile, the form GCS reports as ``blob.md5_hash``."""
+    import base64
+    import hashlib
+
+    return base64.b64encode(hashlib.md5(png, usedforsecurity=False).digest()).decode("ascii")
+
+
 def _render_and_upload_pyramid(
     parsed_features, *, upload_key_png, prefix: str, min_zoom: int, max_zoom: int,
-    sport_filter, workers: int,
+    sport_filter, workers: int, render_workers: int = 1,
 ) -> tuple[dict, set[str]]:
     """Render one XYZ pyramid from PRE-PARSED features, uploading each tile PNG
     through a bounded thread pool.
@@ -422,7 +475,7 @@ def _render_and_upload_pyramid(
         stats = render_pyramid_from_parsed(
             parsed_features, upload_png=_submit_png,
             min_zoom=min_zoom, max_zoom=max_zoom, sport_filter=sport_filter,
-            source=f"<parsed:{prefix}>",
+            source=f"<parsed:{prefix}>", render_workers=render_workers,
         )
         written_keys: set[str] = set()
         first_exc: Exception | None = None
@@ -445,10 +498,11 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
 
     - ``raster/{z}/{x}/{y}.png`` + ``raster/tiles.json`` — ALL sports, only with
       ``HEATMAP_RASTER_COMBINED=true`` (off by default: never advertised).
-    - ``raster-<sport>/{z}/{x}/{y}.png`` + ``raster-<sport>/tiles.json`` — one per
-      sport in ``_CALQUE_SPORTS`` (env ``HEATMAP_RASTER_PER_SPORT``, default on),
-      so the overlay can be filtered by sport (there's no way to filter a raster
-      client-side — the filtering must be baked into separate tilesets).
+    - ``raster-<name>/{z}/{x}/{y}.png`` + ``raster-<name>/tiles.json`` — one per
+      calque in ``_CALQUE_SPORTS`` (env ``HEATMAP_RASTER_PER_SPORT``, default on):
+      ``bike`` (every cycling sport) and one per sport, so the overlay can be
+      filtered by sport (there's no way to filter a raster client-side — the
+      filtering must be baked into separate tilesets).
 
     Env-gated on ``HEATMAP_RASTER_PYRAMID=true`` (default off → nothing changes)
     + ``HEATMAP_GCS_BUCKET``. Never raises — a raster hiccup must not break the
@@ -457,7 +511,9 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
     every ``.png`` under it NOT written this run is deleted, so a tile left behind
     by a now-deleted / below-K trace can't linger publicly (GDPR + K-flip). Purge
     is gated on a real build (features>0) so a transient empty corpus never wipes
-    a calque.
+    a calque. A tile whose bytes are already in the bucket (same MD5 — the render
+    is deterministic) is NOT re-uploaded: between two builds most tiles do not
+    change, which saves the upload time and the per-object write cost.
     """
     if os.environ.get("HEATMAP_RASTER_PYRAMID", "false").strip().lower() != "true":
         return
@@ -473,7 +529,6 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
     try:
         from collections.abc import Collection
 
-        from app.config import expand_sport
         from app.services.heatmap_raster_pyramid import (
             DEFAULT_MAX_ZOOM,
             DEFAULT_MIN_ZOOM,
@@ -490,6 +545,7 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
         if not combined_on and not per_sport_on:
             return
         upload_workers = _raster_upload_workers()
+        render_workers = _raster_render_workers()
         client = storage.Client()
         bucket = client.bucket(bucket_name)
 
@@ -511,7 +567,19 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
             ``max_z`` caps this prefix's top zoom (per-sport calques render to a
             LOWER zoom than the combined one — see the caller)."""
 
+            # What the prefix holds BEFORE this build: name → MD5. Drives both
+            # the unchanged-tile skip and the stale purge below (one listing).
+            existing: dict[str, str | None] = {
+                blob.name: blob.md5_hash
+                for blob in bucket.list_blobs(prefix=f"{prefix}/")
+                if blob.name.endswith(".png")
+            }
+            skipped = [0]
+
             def _upload_key_png(key: str, png: bytes) -> None:
+                if existing.get(key) == _png_md5_b64(png):
+                    skipped[0] += 1  # benign race: a counter for the log only
+                    return
                 blob = bucket.blob(key)
                 # Stable-named MUTABLE artifact (same URL, new bytes each rebuild)
                 # — keep the cache short so a rebuild reaches consumers promptly.
@@ -522,7 +590,7 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
             stats, written_keys = _render_and_upload_pyramid(
                 parsed, upload_key_png=_upload_key_png, prefix=prefix,
                 min_zoom=min_zoom, max_zoom=max_z, sport_filter=sport_filter,
-                workers=upload_workers,
+                workers=upload_workers, render_workers=render_workers,
             )
             purged = 0
             if stats.get("bounds"):
@@ -544,17 +612,18 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
                 # this build, so its old PNG would linger publicly forever. Delete
                 # every .png under the prefix NOT written this run (tiles.json kept).
                 # ``prefix + "/"`` so ``raster/`` never lists ``raster-road/``.
-                for blob in bucket.list_blobs(prefix=f"{prefix}/"):
-                    if blob.name.endswith(".png") and blob.name not in written_keys:
+                for name in existing:
+                    if name not in written_keys:
                         try:
-                            blob.delete()
+                            bucket.blob(name).delete()
                             purged += 1
                         except Exception:  # pragma: no cover - best-effort per-tile
                             pass
             log.info(
-                "raster pyramid: %d tiles (z%d-%d, %d features), %d stale purged, in %.0fs → gs://%s/%s/",
+                "raster pyramid: %d tiles (z%d-%d, %d features), %d unchanged not "
+                "re-uploaded, %d stale purged, in %.0fs → gs://%s/%s/",
                 stats.get("tiles", 0), min_zoom, max_z, stats.get("features", 0),
-                purged, time.time() - t, bucket_name, prefix,
+                skipped[0], purged, time.time() - t, bucket_name, prefix,
             )
 
         # Combined all-sports calque — OFF by default (Paul 2026-08-15: "drop
@@ -566,21 +635,17 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
         # HEATMAP_RASTER_COMBINED=true if an all-sports XYZ overlay is ever wanted.
         if combined_on:
             _render_prefix("raster", None)
-        # Per-sport calques — the community heatmap EXPORT (one XYZ overlay per
-        # sport for gpx.studio). Capped at HEATMAP_RASTER_PER_SPORT_MAX_ZOOM
-        # (default 12): the client overzooms above that; a per-sport calque is
-        # planning CONTEXT, and z13/z14 would be ~95% of the tiles (each an
-        # individual GCS upload). Each sport isolated so one failure can't skip
+        # The calques — the community heatmap EXPORT (``bike`` + one XYZ overlay
+        # per sport for gpx.studio), rendered up to calque_max_zoom() (default
+        # z14, the zoom a route is traced at; a z12 cap left the client
+        # stretching the last tile 4-16x there). ``bike`` goes first: it is the
+        # calque the app promotes. Each one isolated so one failure can't skip
         # the rest.
         if per_sport_on:
-            try:
-                per_sport_max = int(os.environ.get("HEATMAP_RASTER_PER_SPORT_MAX_ZOOM", "12"))
-            except ValueError:
-                per_sport_max = 12
-            per_sport_max = min(per_sport_max, max_zoom)
+            per_sport_max = min(calque_max_zoom(), max_zoom)
             for sport in _CALQUE_SPORTS:
                 try:
-                    _render_prefix(calque_prefix(sport), set(expand_sport(sport)), max_z=per_sport_max)
+                    _render_prefix(calque_prefix(sport), calque_sport_filter(sport), max_z=per_sport_max)
                 except Exception:  # pragma: no cover - best-effort per sport
                     log.warning("raster-%s calque failed (best-effort)", sport, exc_info=True)
     except Exception:

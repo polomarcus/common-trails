@@ -24,6 +24,7 @@ import logging
 import math
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 from shapely.geometry import LineString
@@ -37,9 +38,11 @@ from app.services.heatmap_raster import (
 
 log = logging.getLogger(__name__)
 
-# A calque overlay never needs street-level z15+ (quadruples cost for detail an
-# overlay doesn't use). z6 = national overview, z14 (~2.4 km/tile) = "where do
-# people ride". Overridable via HEATMAP_RASTER_MAX_ZOOM.
+# A calque overlay never needs street-level z15+ (doubles the tile count again
+# for detail an overlay doesn't use, and the ~11 m simplification below would
+# start to show). z6 = national overview, z14 (~2.4 km/tile, ~9.5 m/px) = the
+# zoom at which a route is traced in gpx.studio. Overridable via
+# HEATMAP_RASTER_MAX_ZOOM.
 DEFAULT_MIN_ZOOM = 6
 DEFAULT_MAX_ZOOM = 14
 
@@ -134,6 +137,24 @@ def build_tilejson(
     }
 
 
+def _render_tiles(
+    tile_edges: dict[tuple[int, int], list[HeatEdge]], zoom: int, workers: int,
+) -> Iterable[tuple[tuple[int, int], bytes | None]]:
+    """Yield ``((x, y), png_or_None)`` for every occupied tile of one zoom, in
+    ``tile_edges`` order — serially, or on ``workers`` threads."""
+    if workers <= 1:
+        for (tx, ty), es in tile_edges.items():
+            yield (tx, ty), render_tile_png(es, tx, ty, zoom)
+        return
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        yield from zip(
+            tile_edges,
+            pool.map(lambda item: render_tile_png(item[1], item[0][0], item[0][1], zoom),
+                     tile_edges.items()),
+            strict=True,
+        )
+
+
 class ParsedFeature(NamedTuple):
     """One geojsonl LineString feature, parsed + RDP-simplified ONCE.
 
@@ -213,6 +234,7 @@ def render_pyramid_from_parsed(
     max_zoom: int = DEFAULT_MAX_ZOOM,
     sport_filter: Collection[str] | None = None,
     source: str = "<parsed>",
+    render_workers: int = 1,
 ) -> dict:
     """Render an XYZ PNG pyramid from PRE-PARSED features (``parse_heat_edges``)
     and push each non-empty tile via ``upload_png(z, x, y, png_bytes)``.
@@ -228,6 +250,12 @@ def render_pyramid_from_parsed(
     Never materialises more than the edge list; renders occupied tiles only.
     ``source`` labels the empty-corpus warning (the geojsonl path when called
     through the ``build_raster_pyramid`` wrapper).
+
+    ``render_workers`` > 1 rasterises the tiles of a zoom level on that many
+    threads. ~88 % of a tile's cost is the PNG (zlib) encode, which releases
+    the GIL, so 2 threads on the 2-vCPU build job halve the render time
+    (measured). Tiles, their bytes, and the order of the ``upload_png`` calls
+    (always made from the calling thread) are identical to the serial path.
     """
     edges: list[HeatEdge] = []
     min_lon = min_lat = math.inf
@@ -259,8 +287,7 @@ def render_pyramid_from_parsed(
             for txy in _tiles_for_polyline(edge.coords, zoom):
                 tile_edges[txy].append(edge)
         z_count = 0
-        for (tx, ty), es in tile_edges.items():
-            png = render_tile_png(es, tx, ty, zoom)
+        for (tx, ty), png in _render_tiles(tile_edges, zoom, render_workers):
             if png is None:
                 continue
             upload_png(zoom, tx, ty, png)

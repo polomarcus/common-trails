@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { API_URL } from '@/lib/api-client';
 import { useI18n } from '@/lib/i18n';
+import { calqueTileUrl as defaultCalqueTileUrl } from '@/lib/calque';
 import { getCurrentUserId } from '@/lib/auth';
 import EmailLoginForm from '@/components/EmailLoginForm';
 import { useModalFocus } from '@/hooks/useModalFocus';
@@ -33,7 +34,7 @@ interface ExportHeatmapModalProps {
  * on-demand tile computation, NO async build, NO mbtiles/geojson/gpx/kml
  * per-bbox builds anymore. The modal offers exactly three things:
  *
- * - **Calque** — the road raster XYZ overlay (`raster-road/{z}/{x}/{y}.png`) to drop into
+ * - **Calque** — the bike raster XYZ overlay (`raster-bike/{z}/{x}/{y}.png`) to drop into
  *   gpx.studio / VisuGPX as a custom map layer (plan a route ON TOP of the
  *   heatmap). One public URL, no download.
  * - **PMTiles** — the single full-region vector-tile archive
@@ -66,11 +67,10 @@ export default function ExportHeatmapModal({ onClose, returnFocusTo }: ExportHea
   // one URL (no download). The XYZ TEMPLATE (…/{z}/{x}/{y}.png) is the correct
   // URL — NOT tiles.json (gpx.studio would read that as a vector source and show
   // nothing). Full tutorial + per-sport calques live at /calque.
-  // Per-sport calque (road as the default example; other sports + the tutorial
+  // The default calque is all cycling sports (per-sport ones + the tutorial
   // at /calque). The all-sports "Tous" calque was dropped — a blended overlay
   // isn't useful for planning; the all-sports view lives on the landing hero.
-  const calqueTileUrl =
-    'https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png';
+  const calqueTileUrl = defaultCalqueTileUrl();
   const [calqueCopied, setCalqueCopied] = useState(false);
   const copyCalqueUrl = () => {
     navigator.clipboard?.writeText(calqueTileUrl).then(
