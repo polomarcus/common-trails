@@ -187,7 +187,8 @@ _WORKFLOW = _find(".github/workflows/deploy-gcp.yml")
 def test_cd_worker_healthcheck_authenticates_and_requires_privacy():
     wf = _WORKFLOW.read_text(encoding="utf-8")
     step = wf.split("name: Post-deploy healthcheck (worker)", 1)[1].split("- name:", 1)[0]
-    assert 'gcloud auth print-identity-token --audiences="$WORKER_URL"' in step
-    assert '-H "Authorization: Bearer $token"' in step
+    assert "WORKER_TOKEN: ${{ steps.worker-token.outputs.id_token }}" in step
+    assert '-H "Authorization: Bearer $WORKER_TOKEN"' in step
     assert '"$anon" != "403"' in step, "an anonymous request must be refused"
-    assert f"WORKER_URL: {_WORKER_URL}" in step
+    assert f"WORKER_URL: {_WORKER_URL}\n" in wf
+    assert "id_token_audience: ${{ env.WORKER_URL }}" in wf

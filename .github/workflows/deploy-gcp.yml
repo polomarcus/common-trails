@@ -14,7 +14,14 @@ name: Deploy to GCP (prod CD)
 # resources, so any `apply` would recreate them (the €65/mo trap). Prod is
 # gcloud-deployed only. See project_landing_plan_2026_06_18 / deploy-prod.sh.
 #
-# Repo secrets used: GCP_SA_KEY, GCP_PROJECT_ID, GCP_REGION, ARTIFACT_REGISTRY_REPO.
+# Access to GCP is KEYLESS (Workload Identity Federation): the deploy job trades
+# its GitHub token for a short-lived GCP one. GCP accepts this workflow file on
+# main only, so renaming it breaks the CD (scripts/setup-github-cd-access.sh).
+#
+# Two jobs on purpose: `frontend` runs the npm dependencies and has no access to
+# GCP; `deploy` has access and runs no npm code. Keep them apart.
+#
+# Repo secrets used: GCP_PROJECT_ID, GCP_REGION, ARTIFACT_REGISTRY_REPO.
 
 # CONTINUOUS DEPLOYMENT (2026-08-10, Paul's decision): deploy prod on EVERY push
 # to main (i.e. every merged PR) AND on manual dispatch. Merges are gated by the
@@ -34,8 +41,8 @@ on:
         description: 'Image tag to deploy (default: git sha)'
         required: false
 
-# Least privilege for the GITHUB_TOKEN: these jobs only read the repo (the
-# deploy authenticates to GCP with its own credentials). A compromised
+# Least privilege for the GITHUB_TOKEN: these jobs only read the repo (only the
+# deploy job may also request an OIDC token, for GCP). A compromised
 # action or dependency then cannot push code or tamper with releases.
 permissions:
   contents: read
@@ -46,48 +53,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Build & Deploy (gcloud, no terraform)
+  # The Next.js static export, later baked into the API image.
+  frontend:
+    name: Build frontend
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
-      GCP_REGION: ${{ secrets.GCP_REGION || 'europe-west1' }}
-      ARTIFACT_REGISTRY_REPO: ${{ secrets.ARTIFACT_REGISTRY_REPO || 'europe-west1-docker.pkg.dev/common-trails/common-trails' }}
-      IMAGE_TAG: ${{ github.event.inputs.tag || github.sha }}
-      # Private per-user "Ma heatmap" files (docs/ma-heatmap-fichier-prive.md §9).
-      # ON for every account; rollback = set to "false" and redeploy (the front
-      # falls back to /me/activities via the manifest, no front rebuild).
-      MY_HEATMAP_FILES_ENABLED: "true"
-
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Authenticate to GCP
-        id: auth
-        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          persist-credentials: false
 
-      - name: Set up gcloud CLI
-        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
-
-      - name: Verify GCP authentication
-        run: |
-          gcloud config set project "${GCP_PROJECT_ID}"
-          echo "Project: $(gcloud config get-value project)"
-          echo "Account: $(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null || echo 'service-account via ADC')"
-
-      # ── Build the frontend static export INTO the backend image context ──
-      # There is a single Cloud Run service; the Next.js static export is baked
-      # into the API image at backend/static-frontend and served by it.
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'  # match ci.yml + the node:22 lockfile (CLAUDE.md)
 
-      - name: Build frontend into backend context
+      - name: Build the static export
         run: |
           cd frontend && npm ci
           # NEXT_PUBLIC_HEATMAP_URL is baked into the static export at build
@@ -100,9 +82,71 @@ jobs:
           NEXT_PUBLIC_API_URL="" \
           NEXT_PUBLIC_HEATMAP_URL="https://chemins-communs.fr/tiles/heatmap-display.pmtiles" \
           NEXT_TELEMETRY_DISABLED=1 npm run build
-          rm -rf ../backend/static-frontend
-          cp -r out ../backend/static-frontend
-          echo "frontend -> backend/static-frontend ($(du -sh ../backend/static-frontend | cut -f1))"
+          echo "frontend export: $(du -sh out | cut -f1)"
+
+      - name: Hand the export over to the deploy job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: static-frontend
+          path: frontend/out/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  deploy:
+    name: Build & Deploy (gcloud, no terraform)
+    needs: frontend
+    permissions:
+      contents: read
+      id-token: write  # OIDC token for the keyless GCP login
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ secrets.GCP_REGION || 'europe-west1' }}
+      ARTIFACT_REGISTRY_REPO: ${{ secrets.ARTIFACT_REGISTRY_REPO || 'europe-west1-docker.pkg.dev/common-trails/common-trails' }}
+      IMAGE_TAG: ${{ github.event.inputs.tag || github.sha }}
+      # Private per-user "Ma heatmap" files (docs/ma-heatmap-fichier-prive.md §9).
+      # ON for every account; rollback = set to "false" and redeploy (the front
+      # falls back to /me/activities via the manifest, no front rebuild).
+      MY_HEATMAP_FILES_ENABLED: "true"
+      # Public identifiers, not secrets (scripts/setup-github-cd-access.sh).
+      WIF_PROVIDER: projects/301616827398/locations/global/workloadIdentityPools/github/providers/deploy-prod
+      CD_SERVICE_ACCOUNT: github-cd@common-trails.iam.gserviceaccount.com
+      WORKER_URL: https://common-trails-worker-prod-301616827398.europe-west1.run.app
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # A single Cloud Run image serves both: the export goes into the API image
+      # at backend/static-frontend.
+      - name: Fetch the frontend export
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: static-frontend
+          path: backend/static-frontend
+
+      - name: Check the frontend export
+        run: test -s backend/static-frontend/index.html
+
+      - name: Authenticate to GCP
+        id: auth
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.CD_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud CLI
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
+
+      - name: Verify GCP authentication
+        run: |
+          gcloud config set project "${GCP_PROJECT_ID}"
+          echo "Project: $(gcloud config get-value project)"
+          echo "Account: $(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null || echo 'service-account via ADC')"
 
       # ── Build & push the API image (amd64 for Cloud Run) ──
       - name: Configure Docker for Artifact Registry
@@ -118,8 +162,10 @@ jobs:
           push: true
           platforms: linux/amd64
           tags: ${{ env.ARTIFACT_REGISTRY_REPO }}/api:${{ env.IMAGE_TAG }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=min
+          # Cache in Artifact Registry, not in the GitHub Actions cache: that one
+          # is shared with the jobs that run npm code.
+          cache-from: type=registry,ref=${{ env.ARTIFACT_REGISTRY_REPO }}/api:buildcache
+          cache-to: type=registry,ref=${{ env.ARTIFACT_REGISTRY_REPO }}/api:buildcache,mode=min,image-manifest=true,oci-mediatypes=true
 
       # ── Deploy via the SSOT: service + ALL job images + authoritative env ──
       # deploy-prod.sh replaces the whole env set (‑‑env-vars-file) and syncs
@@ -147,6 +193,20 @@ jobs:
           done
           echo "post-deploy healthcheck FAILED (web /readyz not returning 200 JSON)"; exit 1
 
+      # ID token for the worker check below. `gcloud auth print-identity-token
+      # --audiences` refuses keyless credentials, so the action mints it.
+      - name: ID token for the worker healthcheck
+        id: worker-token
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.CD_SERVICE_ACCOUNT }}
+          token_format: id_token
+          id_token_audience: ${{ env.WORKER_URL }}
+          id_token_include_email: true
+          create_credentials_file: false
+          export_environment_variables: false
+
       # The WORKER (scale-to-zero 2Gi) owns the heavy /internal Cloud Tasks
       # handlers (artefact-rebuild → build-pmtiles job, my-heatmap). A broken
       # worker deploy (wrong image / crash / no DB) would otherwise be SILENT
@@ -162,7 +222,7 @@ jobs:
       # anonymous request must be refused (403) — red the CD if it is public.
       - name: Post-deploy healthcheck (worker)
         env:
-          WORKER_URL: https://common-trails-worker-prod-301616827398.europe-west1.run.app
+          WORKER_TOKEN: ${{ steps.worker-token.outputs.id_token }}
         run: |
           # An IAM change "may take a few moments to take effect": retry
           # until the anonymous request is refused.
@@ -175,10 +235,8 @@ jobs:
             echo "worker is NOT private: anonymous /readyz answered $anon (expected 403)"; exit 1
           fi
           echo "worker private OK (anonymous → 403)"
-          token=$(gcloud auth print-identity-token --audiences="$WORKER_URL")
-          echo "::add-mask::$token"
           for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $token" "$WORKER_URL/readyz" || echo 000)
+            code=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $WORKER_TOKEN" "$WORKER_URL/readyz" || echo 000)
             if [ "$code" = "200" ]; then echo "worker ready OK ($code)"; exit 0; fi
             echo "attempt $i: $code — retrying"; sleep 5
           done
