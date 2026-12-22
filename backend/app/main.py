@@ -858,3 +858,9 @@ async def add_security_headers(request, call_next):
 from app.api.public_tiles import PublicTilesMiddleware  # noqa: E402
 
 app.add_middleware(PublicTilesMiddleware)
+
+# Added after everything else = outermost: a vulnerability scanner is refused
+# before the tiles relay, routing or the database.
+from app.scan_guard import ScanGuardMiddleware  # noqa: E402
+
+app.add_middleware(ScanGuardMiddleware)
