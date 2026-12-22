@@ -79,7 +79,7 @@ def _community_heatmap_facts(db: Session) -> dict:
 @router.get("/dashboard")
 async def admin_dashboard(
     _admin: Annotated[AuthenticatedUser, Depends(require_admin)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> dict:
     """Global platform stats for the admin monitoring page."""
     # Users
@@ -217,7 +217,7 @@ def _heatmap_freshness(db: Session) -> dict:
 @router.get("/heatmap-metrics")
 async def admin_heatmap_metrics(
     _admin: Annotated[AuthenticatedUser, Depends(require_admin)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     limit: Annotated[int, Query(ge=1, le=365)] = 90,
 ) -> dict:
     """Heatmap MONITORING: Level-1 freshness object + Level-2 evolution series.
@@ -261,7 +261,7 @@ async def admin_heatmap_metrics(
 @router.get("/routes/recent")
 async def admin_recent_routes(
     _admin: Annotated[AuthenticatedUser, Depends(require_admin)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> dict:
     """Most recently created routes with their author. For "what got built lately" on the admin page."""
@@ -304,7 +304,7 @@ async def admin_recent_routes(
 @router.get("/activities/recent")
 async def admin_recent_activities(
     _admin: Annotated[AuthenticatedUser, Depends(require_admin)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> dict:
     """Most recently uploaded activities with their author + provider."""
@@ -348,7 +348,7 @@ async def admin_recent_activities(
 @router.get("/users")
 async def admin_users(
     _admin: Annotated[AuthenticatedUser, Depends(require_admin)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> dict:
     """Per-user observability rows for the admin USER dashboard.
 
@@ -438,7 +438,7 @@ _ARCHIVE_STATUSES = ("awaiting_upload", "uploaded", "processing", "done", "faile
 @router.get("/archives")
 async def admin_archives(
     _admin: Annotated[AuthenticatedUser, Depends(require_admin)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> dict:
     """Whole-archive upload queue (``pending_archives``) observability.
 
@@ -517,7 +517,7 @@ _ARCHIVE_STALE_PROCESSING = timedelta(hours=3)
 async def admin_requeue_archive(
     archive_id: str,
     _admin: Annotated[AuthenticatedUser, Depends(require_admin)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> dict:
     """One-click recovery for a stuck archive: flip a ``failed`` (or stale
     ``processing``) row back to ``uploaded`` and kick the drain job.

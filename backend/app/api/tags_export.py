@@ -20,7 +20,7 @@ router = APIRouter(tags=["tags"])
 async def export_tag_gpx_v2(
     route_id: str,
     tag: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
 ) -> Response:
     """Export a tagged route version as GPX file.

@@ -412,7 +412,7 @@ def _require_owner(route: Route, user_id: str) -> None:
 async def create_route(
     body: RouteCreate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> RouteOut:
     route_id = str(uuid.uuid4())
     version_id: str | None = None
@@ -597,7 +597,7 @@ def _public_routes_query(db: Session) -> Query:
 @limiter.limit("20/minute")
 def list_routes(
     request: Request,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
     sport: str | None = None,
     visibility: str = "public",
@@ -642,7 +642,7 @@ def list_routes(
 @router.get("/routes/batch", response_model=list[RouteOut])
 async def batch_routes(
     ids: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> list[RouteOut]:
     """Fetch multiple routes in one call. ids = comma-separated UUIDs, max 4."""
     id_list = [i.strip() for i in ids.split(",") if i.strip()]
@@ -679,7 +679,7 @@ async def batch_routes(
 @router.get("/routes/{route_id}", response_model=RouteOut)
 async def get_route(
     route_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
 ) -> RouteOut:
     route = _get_route_or_404(db, route_id)
@@ -706,7 +706,7 @@ async def update_route(
     route_id: str,
     body: RouteCreate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> RouteOut:
     route = _get_route_or_404(db, route_id)
     _require_owner(route, current_user.user_id)
@@ -742,7 +742,7 @@ async def patch_route(
     route_id: str,
     body: RouteUpdate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> RouteOut:
     """Partial update of a route (name, description, visibility, sport)."""
     route = _get_route_or_404(db, route_id)
@@ -764,7 +764,7 @@ async def patch_route(
 async def delete_route(
     route_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> None:
     route = _get_route_or_404(db, route_id)
     _require_owner(route, current_user.user_id)
@@ -776,7 +776,7 @@ async def delete_route(
 async def restore_route(
     route_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> RouteOut:
     """Restore a soft-deleted route (within 30 days)."""
     route = _get_route_or_404(db, route_id, include_deleted=True)
@@ -797,7 +797,7 @@ async def restore_route(
 async def fork_route(
     route_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     body: ForkCreate | None = None,
 ) -> RouteOut:
     parent = _get_route_or_404(db, route_id)
@@ -859,7 +859,7 @@ async def fork_route(
 @router.get("/routes/{route_id}/versions", response_model=list[VersionOut])
 async def list_versions(
     route_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
 ) -> Any:
     route = _get_route_or_404(db, route_id)
@@ -876,7 +876,7 @@ async def create_version(
     route_id: str,
     body: VersionCreate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> VersionOut:
     route = _get_route_or_404(db, route_id)
     _require_owner(route, current_user.user_id)
@@ -905,7 +905,7 @@ async def create_suggestion(
     route_id: str,
     body: SuggestionCreate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> SuggestionOut:
     route = _get_route_or_404(db, route_id)
     if route.visibility == "private" and route.owner_id != current_user.user_id:
@@ -929,7 +929,7 @@ async def create_suggestion(
 @router.get("/routes/{route_id}/suggestions")
 async def list_suggestions(
     route_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
 ) -> list[SuggestionOut]:
     route = _get_route_or_404(db, route_id)
@@ -946,7 +946,7 @@ async def create_tag(
     route_id: str,
     body: TagCreate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> TagOut:
     route = _get_route_or_404(db, route_id)
     _require_owner(route, current_user.user_id)
@@ -977,7 +977,7 @@ async def create_tag(
 @router.get("/routes/{route_id}/forks", response_model=list[RouteOut])
 async def list_forks(
     route_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> list[RouteOut]:
     """Return all public forks (variants) of a route."""
     _get_route_or_404(db, route_id)
@@ -994,7 +994,7 @@ async def list_forks(
 @router.get("/me/routes", response_model=list[MyRouteOut])
 async def list_my_routes(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     sport: str | None = None,
     search: str | None = None,
     min_distance_m: float | None = None,
@@ -1042,7 +1042,7 @@ class DraftUpsert(BaseModel):
 @router.get("/me/drafts", response_model=list[RouteOut])
 async def list_my_drafts(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> list[RouteOut]:
     """Return current user's draft routes."""
     drafts = db.query(Route).filter(
@@ -1058,7 +1058,7 @@ async def upsert_draft(
     route_id: str,
     body: DraftUpsert,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> RouteOut:
     """Upsert a draft route. Creates if new, updates if exists.
 
@@ -1115,7 +1115,7 @@ async def upsert_draft(
 @router.get("/routes/{route_id}/gpx")
 async def export_route_gpx(
     route_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
 ) -> Any:
     """Export a route's current geometry as GPX."""
@@ -1176,7 +1176,7 @@ async def export_route_gpx(
 @router.get("/routes/{route_id}/tags")
 async def list_tags(
     route_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
 ) -> list[TagOut]:
     route = _get_route_or_404(db, route_id)
@@ -1230,7 +1230,7 @@ def _annotation_to_out(ann: RouteAnnotation) -> AnnotationOut:
 @router.get("/routes/{route_id}/annotations")
 async def list_annotations(
     route_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> list[AnnotationOut]:
     route = _get_route_or_404(db, route_id)
     if route.visibility == "private":
@@ -1243,7 +1243,7 @@ async def list_annotations(
 async def create_annotation(
     route_id: str,
     body: AnnotationCreate,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
 ) -> AnnotationOut:
     route = _get_route_or_404(db, route_id)
@@ -1269,7 +1269,7 @@ async def create_annotation(
 async def delete_annotation(
     route_id: str,
     annotation_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
 ) -> None:
     ann = db.query(RouteAnnotation).filter(

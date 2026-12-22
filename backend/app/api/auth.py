@@ -386,7 +386,7 @@ oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error
 async def get_current_user(
     request: Request,
     token: Annotated[str | None, Depends(oauth2_scheme_optional)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> AuthenticatedUser:
     """Get current user from Bearer token or httpOnly auth cookie."""
     effective_token = token or request.cookies.get("auth_token")
@@ -418,7 +418,7 @@ async def get_current_user(
 async def get_current_user_optional(
     request: Request,
     token: Annotated[str | None, Depends(oauth2_scheme_optional)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> AuthenticatedUser | None:
     """Like get_current_user but returns None if no/invalid token (no 401)."""
     effective_token = token or request.cookies.get("auth_token")
@@ -448,7 +448,7 @@ def _password_auth_test_only() -> None:
 async def register(
     request: Request,
     body: RegisterRequest,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     response: Response,
 ) -> LoginResponse:
     """Create a password account — TEST_MODE only (see
@@ -499,7 +499,7 @@ async def register(
 async def login(
     request: Request,
     form: Annotated[OAuth2PasswordRequestForm, Depends()],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     response: Response,
 ) -> LoginResponse:
     """Authenticate with email + password, return JWT — TEST_MODE only."""
@@ -526,7 +526,7 @@ async def login(
 @router.delete("/logout", status_code=204)
 async def logout(
     response: Response,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)],
 ) -> None:
     """End the account's sessions and clear the auth cookie.
@@ -546,7 +546,7 @@ async def logout(
 async def request_magic_link(
     request: Request,
     body: MagicLinkRequest,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> MagicLinkRequestResponse:
     """Passwordless login step 1 — email a single-use magic link.
 
@@ -641,7 +641,7 @@ async def request_magic_link(
 async def verify_magic_link(
     request: Request,
     body: MagicLinkVerifyRequest,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     response: Response,
     background_tasks: BackgroundTasks,
 ) -> MagicLinkVerifyResponse:
@@ -740,7 +740,7 @@ async def me(
 async def request_email_change(
     request: Request,
     body: SetEmailRequest,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
 ) -> SetEmailResponse:
     """Set / change the current user's email — CONFIRMED via a magic link.
@@ -817,7 +817,7 @@ async def request_email_change(
 async def confirm_email_change(
     request: Request,
     body: ConfirmEmailRequest,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> ConfirmEmailResponse:
     """Finalize an email change — consume the confirmation link.
 

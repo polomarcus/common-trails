@@ -53,7 +53,7 @@ _IMMUTABLE_PRIVATE = "private, max-age=31536000, immutable"
 @router.get("/me/heatmap/manifest")
 def my_heatmap_manifest(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     response: Response,
 ) -> dict:
     response.headers["Cache-Control"] = "private, no-store"
@@ -74,7 +74,7 @@ def my_heatmap_tiles(
     version: str,
     request: Request,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> Response:
     state = _owned_version(db, current_user.user_id, version)
     db.close()  # release the pooled connection before the storage round-trip
@@ -131,7 +131,7 @@ def range_response(
 def my_heatmap_summary(
     version: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> Response:
     _owned_version(db, current_user.user_id, version)
     db.close()
@@ -175,7 +175,7 @@ def public_base_url(request: Request) -> str:
 @router.get("/me/heatmap/share")
 def my_heatmap_share_status(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     response: Response,
 ) -> dict:
     """``{available, active, created_at?, ready?, activity_count?}`` — never
@@ -190,7 +190,7 @@ def my_heatmap_share_create(
     request: Request,
     response: Response,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> dict:
     """Create the share link, or regenerate it (the previous token dies).
     The clear token is in the returned URLs — shown this once only."""
@@ -209,7 +209,7 @@ def my_heatmap_share_create(
 @router.delete("/me/heatmap/share", status_code=204)
 def my_heatmap_share_revoke(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> Response:
     """Disable sharing: every URL of the link answers 404 from now on.
     Works with the flag off too (a user must always be able to revoke)."""

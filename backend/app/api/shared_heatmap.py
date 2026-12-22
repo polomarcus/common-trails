@@ -105,7 +105,7 @@ def _object_missing(res: ResolvedShare, exc: Exception) -> None:
 
 @router.get("/{token}/heatmap.pmtiles")
 @limiter.limit(_TILE_RATE)
-def shared_pmtiles(token: str, request: Request, db: Annotated[Session, Depends(get_db)]) -> Response:
+def shared_pmtiles(token: str, request: Request, db: Annotated[Session, Depends(get_db, scope="function")]) -> Response:
     res = _resolve(db, token)
     store = mhf.get_store()
     if res.key is None or store is None:
@@ -120,7 +120,7 @@ def shared_pmtiles(token: str, request: Request, db: Annotated[Session, Depends(
 
 @router.get("/{token}/style.json")
 @limiter.limit(_DOC_RATE)
-def shared_style(token: str, request: Request, db: Annotated[Session, Depends(get_db)]) -> Response:
+def shared_style(token: str, request: Request, db: Annotated[Session, Depends(get_db, scope="function")]) -> Response:
     _resolve(db, token)
     zmin, zmax = mhf._zoom_range()
     tiles = f"{public_base_url(request)}/s/{token}/{{z}}/{{x}}/{{y}}.pbf"
@@ -175,7 +175,7 @@ def shared_style(token: str, request: Request, db: Annotated[Session, Depends(ge
 @router.get("/{token}/{z}/{x}/{y}.pbf")
 @limiter.limit(_TILE_RATE)
 def shared_vector_tile(
-    token: str, z: int, x: int, y: int, request: Request, db: Annotated[Session, Depends(get_db)]
+    token: str, z: int, x: int, y: int, request: Request, db: Annotated[Session, Depends(get_db, scope="function")]
 ) -> Response:
     res = _resolve(db, token)
     header, data = _tile(res, z, x, y)
@@ -190,7 +190,7 @@ def shared_vector_tile(
 @router.get("/{token}/{z}/{x}/{y}.png")
 @limiter.limit(_TILE_RATE)
 def shared_raster_tile(
-    token: str, z: int, x: int, y: int, request: Request, db: Annotated[Session, Depends(get_db)]
+    token: str, z: int, x: int, y: int, request: Request, db: Annotated[Session, Depends(get_db, scope="function")]
 ) -> Response:
     res = _resolve(db, token)
     if not (0 <= z <= RASTER_MAX_ZOOM and 0 <= x < (1 << z) and 0 <= y < (1 << z)):

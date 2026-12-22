@@ -11,9 +11,16 @@ For prod with max_instances >= 2:
   DB_MAX_OVERFLOW=3
 → each backend uses at most 8 connections; 2 instances = 16 total,
    leaving ~6 for Cloud SQL proxy, admin sessions, and migrations.
+
+A synchronous checkout made on the event loop must never wait for a connection
+that only the event loop can give back: the whole server would freeze until
+the pool timeout. Hence ``request_slots``: requests queue for a slot without
+blocking the loop, and there are fewer slots than connections (the overflow is
+left to code that opens its own short ``SessionLocal()``).
 """
+import asyncio
 import os
-from collections.abc import Generator
+from collections.abc import AsyncGenerator
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
@@ -40,13 +47,23 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
-def get_db() -> Generator[Session]:
-    """FastAPI dependency — yields a DB session and closes it after."""
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+# Held by whatever keeps a connection across an ``await`` (see module docstring).
+request_slots = asyncio.Semaphore(_POOL_SIZE)
+
+
+async def get_db() -> AsyncGenerator[Session]:
+    """FastAPI dependency — yields a DB session and closes it after.
+
+    Always ``Depends(get_db, scope="function")``: the connection and the slot
+    are given back before the response is sent, not after a slow client has
+    read it.
+    """
+    async with request_slots:
+        db = SessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
 
 
 def check_db_connection() -> bool:
