@@ -21,13 +21,15 @@ import io
 import json
 import uuid
 import zipfile
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Annotated, Literal
 from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import Response
-from pydantic import BaseModel
-from sqlalchemy import or_
+from fastapi.responses import Response, StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import ColumnElement, func, or_
 from sqlalchemy.orm import Session
 
 from app.api.auth import AuthenticatedUser, get_current_user, get_current_user_optional
@@ -49,36 +51,52 @@ VALID_STATUSES: set[str] = {"draft", "planned", "completed"}  # type: ignore[ass
 VALID_LODGING: set[str] = {"camping", "hotel", "refuge", "free", "none"}  # type: ignore[assignment]
 VALID_POI_TYPES: set[str] = {"water", "food", "camp", "shelter", "shop", "train", "viewpoint", "custom"}  # type: ignore[assignment]
 
+# ── Limits ────────────────────────────────────────────────────────────────────
+# The web service is one small instance, and a trip repeats the geometry of its
+# routes in every stage: what ONE trip can return must stay far below its RAM.
+
+MAX_TRIPS_PER_USER = 100
+MAX_STAGES_PER_TRIP = 100
+MAX_POIS_PER_TRIP = 200
+MAX_TRIP_GEOMETRY_BYTES = 5_000_000  # all stages together, repeats included
+
+NameText = Annotated[str, Field(max_length=255)]
+UrlText = Annotated[str, Field(max_length=1024)]
+TagsText = Annotated[str, Field(max_length=1_000)]
+DescriptionText = Annotated[str, Field(max_length=2_000)]
+NotesText = Annotated[str, Field(max_length=1_000)]
+SourceText = Annotated[str, Field(max_length=50)]
+
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
 
 class TripCreate(BaseModel):
-    name: str
-    description: str | None = None
+    name: NameText
+    description: DescriptionText | None = None
     sport: SportType = "road"
     visibility: VisibilityType = "private"
     status: StatusType = "draft"
-    region: str | None = None
-    tags_json: str | None = None
-    cover_image_url: str | None = None
+    region: NameText | None = None
+    tags_json: TagsText | None = None
+    cover_image_url: UrlText | None = None
 
 
 class TripUpdate(BaseModel):
-    name: str | None = None
-    description: str | None = None
+    name: NameText | None = None
+    description: DescriptionText | None = None
     sport: SportType | None = None
     visibility: VisibilityType | None = None
     status: StatusType | None = None
-    region: str | None = None
-    tags_json: str | None = None
-    cover_image_url: str | None = None
+    region: NameText | None = None
+    tags_json: TagsText | None = None
+    cover_image_url: UrlText | None = None
 
 
 class StageCreate(BaseModel):
     route_id: str | None = None
     day_index: int = 0
-    title: str | None = None
-    description: str | None = None
+    title: NameText | None = None
+    description: DescriptionText | None = None
     estimated_time_min: int | None = None
     lodging_type: LodgingType | None = None
     is_rest_day: bool = False
@@ -87,33 +105,33 @@ class StageCreate(BaseModel):
 class StageUpdate(BaseModel):
     route_id: str | None = None
     day_index: int | None = None
-    title: str | None = None
-    description: str | None = None
+    title: NameText | None = None
+    description: DescriptionText | None = None
     estimated_time_min: int | None = None
     lodging_type: LodgingType | None = None
     is_rest_day: bool | None = None
 
 
 class StageReorder(BaseModel):
-    stage_ids: list[str]
+    stage_ids: list[str] = Field(max_length=1_000)
 
 
 class POICreate(BaseModel):
     type: POIType = "custom"
     lon: float
     lat: float
-    name: str | None = None
-    notes: str | None = None
+    name: NameText | None = None
+    notes: NotesText | None = None
     stage_id: str | None = None
-    source: str = "user"
+    source: SourceText = "user"
 
 
 class POIUpdate(BaseModel):
     type: POIType | None = None
     lon: float | None = None
     lat: float | None = None
-    name: str | None = None
-    notes: str | None = None
+    name: NameText | None = None
+    notes: NotesText | None = None
     stage_id: str | None = None
 
 
@@ -252,6 +270,16 @@ class TripOut(BaseModel):
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+def _release(db: Session) -> None:
+    """Give the connection back before the response is sent, once all is read.
+
+    Otherwise a few slow clients hold the whole (small) pool, and the next
+    request blocks the event loop waiting for a connection. Objects loaded
+    before are expired: reading them again would take a connection again.
+    """
+    db.rollback()
+
+
 def _get_trip_or_404(db: Session, trip_id: str) -> Trip:
     t = db.query(Trip).filter(Trip.id == trip_id).first()
     if not t:
@@ -284,34 +312,106 @@ def _require_stage_route(db: Session, route_id: str, user_id: str) -> None:
         raise HTTPException(status_code=404, detail="Route not found")
 
 
-def _visible_route(db: Session, route_id: str | None, trip_owner_id: str) -> Route | None:
-    """The stage's route, or None when the trip owner can no longer see it
-    (made private by its author, deleted): its data is never returned then."""
-    if not route_id:
-        return None
-    route = db.query(Route).filter(Route.id == route_id).first()
-    return route if _route_visible_to(route, trip_owner_id) else None
+def _visible_routes_filter(trip_owner_id: str) -> ColumnElement[bool]:
+    """SQL form of ``_route_visible_to``."""
+    return Route.deleted_at.is_(None) & (
+        Route.visibility.in_(("public", "unlisted")) | (Route.owner_id == trip_owner_id)
+    )
 
 
-def _get_route_data(db: Session, route_id: str | None, trip_owner_id: str) -> dict | None:
-    """Get route data for stage enrichment."""
-    route = _visible_route(db, route_id, trip_owner_id)
-    if not route:
-        return None
-    geojson = route.geometry_geojson
-    if not geojson and route.current_version_id:
-        ver = db.query(RouteVersion).filter(
-            RouteVersion.id == route.current_version_id
-        ).first()
-        if ver:
-            geojson = ver.geometry_geojson
-    return {
-        "route_name": route.name,
-        "route_sport": route.sport,
-        "route_distance_m": route.distance_m,
-        "route_elevation_gain_m": route.elevation_gain_m,
-        "route_geometry_geojson": geojson,
-    }
+def _geometry_text() -> ColumnElement[str]:
+    """The route's geometry, else its current version's (needs the outer join)."""
+    return func.coalesce(func.nullif(Route.geometry_geojson, ""), RouteVersion.geometry_geojson)
+
+
+def _geometry_sizes(db: Session, route_ids: set[str], trip_owner_id: str) -> dict[str, int]:
+    """Bytes of each visible route's geometry, measured without loading it."""
+    if not route_ids:
+        return {}
+    rows = (
+        db.query(Route.id, func.coalesce(func.octet_length(_geometry_text()), 0))
+        .outerjoin(RouteVersion, RouteVersion.id == Route.current_version_id)
+        .filter(Route.id.in_(route_ids), _visible_routes_filter(trip_owner_id))
+    )
+    return {route_id: size for route_id, size in rows}
+
+
+@dataclass(frozen=True)
+class _TripGeometries:
+    """Geometries of a trip's stages, at most MAX_TRIP_GEOMETRY_BYTES in all."""
+    by_stage: dict[str, str]  # stage id → GeoJSON
+    complete: bool  # False when a stage was left out to stay under the limit
+
+
+def _load_geometries(db: Session, stages: list[TripStage], trip_owner_id: str) -> _TripGeometries:
+    """Checked on every read: a linked route can grow after being attached.
+
+    Stages sharing a route share one string. A stage that does not fit is left
+    out, in trip order.
+    """
+    sizes = _geometry_sizes(db, {s.route_id for s in stages if s.route_id}, trip_owner_id)
+    kept: dict[str, str] = {}  # stage id → route id
+    total = 0
+    complete = True
+    for s in stages:
+        size = sizes.get(s.route_id, 0) if s.route_id else 0
+        if not size:
+            continue
+        if total + size > MAX_TRIP_GEOMETRY_BYTES:
+            complete = False
+            continue
+        total += size
+        kept[s.id] = s.route_id
+    texts: dict[str, str] = {}
+    if kept:
+        texts = {
+            route_id: geometry
+            for route_id, geometry in db.query(Route.id, _geometry_text())
+            .outerjoin(RouteVersion, RouteVersion.id == Route.current_version_id)
+            .filter(Route.id.in_(set(kept.values())))
+        }
+    return _TripGeometries(
+        by_stage={sid: texts[rid] for sid, rid in kept.items() if texts.get(rid)},
+        complete=complete,
+    )
+
+
+def _trip_stages(db: Session, trip_id: str) -> list[TripStage]:
+    return (
+        db.query(TripStage).filter(TripStage.trip_id == trip_id)
+        .order_by(TripStage.day_index, TripStage.id)  # id: same order on every read
+        .all()
+    )
+
+
+def _check_trip_count(db: Session, user_id: str) -> None:
+    if db.query(func.count(Trip.id)).filter(Trip.owner_id == user_id).scalar() >= MAX_TRIPS_PER_USER:
+        raise HTTPException(409, f"Limite atteinte : {MAX_TRIPS_PER_USER} voyages par compte")
+
+
+def _canonical_id(value: str) -> str:
+    """The database's spelling of an id (clients may send upper case)."""
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return value
+
+
+def _check_trip_geometry(db: Session, trip: Trip, route_id: str, replaced: TripStage | None = None) -> None:
+    """409 when a stage on ``route_id`` makes the trip too heavy to return.
+
+    A trip already over the limit can still swap a route for a lighter one.
+    """
+    route_id = _canonical_id(route_id)
+    stages = _trip_stages(db, trip.id)
+    old_id = replaced.route_id if replaced else None
+    linked = [s.route_id for s in stages if s.route_id and (replaced is None or s.id != replaced.id)]
+    sizes = _geometry_sizes(db, {*linked, route_id} | ({old_id} if old_id else set()), trip.owner_id)
+    added = sizes.get(route_id, 0)
+    if added <= (sizes.get(old_id, 0) if old_id else 0):
+        return
+    if sum(sizes.get(rid, 0) for rid in linked) + added > MAX_TRIP_GEOMETRY_BYTES:
+        raise HTTPException(409, "Limite atteinte : les tracés de ce voyage sont trop lourds")
 
 
 def _recompute_trip_stats(db: Session, trip: Trip) -> None:
@@ -324,8 +424,7 @@ def _recompute_trip_stats(db: Session, trip: Trip) -> None:
             TripStage.trip_id == trip.id,
             TripStage.is_rest_day == False,  # noqa: E712
             # Only routes the trip owner can see (same rule as _route_visible_to).
-            Route.deleted_at.is_(None),
-            or_(Route.visibility.in_(("public", "unlisted")), Route.owner_id == trip.owner_id),
+            _visible_routes_filter(trip.owner_id),
         )
         .all()
     )
@@ -333,76 +432,117 @@ def _recompute_trip_stats(db: Session, trip: Trip) -> None:
     trip.total_dplus_m = sum(r.elevation_gain_m or 0 for r in rows)
 
 
+def _stage_outs(db: Session, stages: list[TripStage], trip_owner_id: str) -> list[StageOut]:
+    """Stages enriched with their route's data (nothing for a route the trip
+    owner can no longer see: made private by its author, deleted)."""
+    route_ids = {s.route_id for s in stages if s.route_id}
+    routes: dict[str, dict] = {}
+    if route_ids:
+        # Columns only: loading whole routes would load every geometry.
+        rows = db.query(
+            Route.id, Route.name, Route.sport, Route.distance_m, Route.elevation_gain_m,
+        ).filter(Route.id.in_(route_ids), _visible_routes_filter(trip_owner_id))
+        routes = {
+            r.id: {
+                "route_name": r.name,
+                "route_sport": r.sport,
+                "route_distance_m": r.distance_m,
+                "route_elevation_gain_m": r.elevation_gain_m,
+            }
+            for r in rows
+        }
+    geometries = _load_geometries(db, stages, trip_owner_id).by_stage
+    return [
+        StageOut.from_orm_instance(
+            s, route_data={**routes.get(s.route_id, {}), "route_geometry_geojson": geometries.get(s.id)},
+        )
+        for s in stages
+    ]
+
+
 def _build_stage_out(db: Session, stage: TripStage, trip_owner_id: str) -> StageOut:
     """Build a StageOut with enriched route data."""
-    rd = _get_route_data(db, stage.route_id, trip_owner_id)
-    return StageOut.from_orm_instance(stage, route_data=rd)
+    return _stage_outs(db, [stage], trip_owner_id)[0]
 
 
 def _trip_out(db: Session, trip: Trip, include_children: bool = False) -> TripOut:
-    """Build trip output, optionally with stages and POIs (batch route loading)."""
-    stages = db.query(TripStage).filter(
-        TripStage.trip_id == trip.id
-    ).order_by(TripStage.day_index).all()
-    stages_count = len(stages)
-    days_count = (
-        max((s.day_index or 0 for s in stages), default=-1) + 1
-        if stages else 0
-    )
-    stage_outs: list[StageOut] | None = None
-    poi_outs: list[POIOut] | None = None
-    if include_children:
-        # Batch-load all routes referenced by stages in one query (avoids N+1)
-        route_ids = [s.route_id for s in stages if s.route_id]
-        route_map: dict[str, dict] = {}
-        if route_ids:
-            routes = db.query(Route).filter(Route.id.in_(route_ids)).all()
-            for r in routes:
-                if not _route_visible_to(r, trip.owner_id):
-                    continue  # no longer visible to the trip owner → no data
-                geojson = r.geometry_geojson
-                if not geojson and r.current_version_id:
-                    ver = db.query(RouteVersion).filter(
-                        RouteVersion.id == r.current_version_id
-                    ).first()
-                    if ver:
-                        geojson = ver.geometry_geojson
-                route_map[r.id] = {
-                    "route_name": r.name,
-                    "route_sport": r.sport,
-                    "route_distance_m": r.distance_m,
-                    "route_elevation_gain_m": r.elevation_gain_m,
-                    "route_geometry_geojson": geojson,
-                }
-        stage_outs = [
-            StageOut.from_orm_instance(s, route_data=route_map.get(s.route_id) if s.route_id else None)
-            for s in stages
-        ]
-        pois = db.query(TripPOI).filter(TripPOI.trip_id == trip.id).all()
-        poi_outs = [POIOut.from_orm_instance(p) for p in pois]
+    """Build trip output, optionally with stages and POIs."""
+    if not include_children:
+        count, last_day = db.query(
+            func.count(TripStage.id), func.max(func.coalesce(TripStage.day_index, 0)),
+        ).filter(TripStage.trip_id == trip.id).one()
+        return TripOut.from_orm_instance(trip, stages_count=count, days_count=last_day + 1 if count else 0)
+    stages = _trip_stages(db, trip.id)
+    pois = db.query(TripPOI).filter(TripPOI.trip_id == trip.id).all()
     return TripOut.from_orm_instance(
         trip,
-        stages_count=stages_count,
-        days_count=days_count,
-        stages=stage_outs,
-        pois=poi_outs,
+        stages_count=len(stages),
+        days_count=max((s.day_index or 0 for s in stages), default=-1) + 1,
+        stages=_stage_outs(db, stages, trip.owner_id),
+        pois=[POIOut.from_orm_instance(p) for p in pois],
     )
 
 
-def _stage_geojson(db: Session, stage: TripStage, trip_owner_id: str) -> str | None:
-    """Get the GeoJSON geometry string for a stage's linked route (None when
-    the trip owner can no longer see that route)."""
-    route = _visible_route(db, stage.route_id, trip_owner_id)
-    if not route:
+@dataclass(frozen=True)
+class _ExportStage:
+    day_index: int
+    title: str | None
+    geojson: str
+
+
+def _export_stages(db: Session, trip: Trip) -> list[_ExportStage]:
+    """Stages of a GPX export. 409 rather than a file silently missing stages.
+
+    Ends the session's transaction (see ``_release``).
+    """
+    stages = [s for s in _trip_stages(db, trip.id) if not s.is_rest_day]
+    geometries = _load_geometries(db, stages, trip.owner_id)
+    export = [
+        _ExportStage(s.day_index or 0, s.title, geometries.by_stage[s.id])
+        for s in stages if s.id in geometries.by_stage
+    ]
+    _release(db)
+    if not geometries.complete:
+        raise HTTPException(409, "Voyage trop lourd pour un seul fichier : exportez ses étapes une par une")
+    return export
+
+
+def _track_xml(stage: _ExportStage) -> str | None:
+    """One <trk>, or None when the stored geometry is not a usable line."""
+    try:
+        coords = json.loads(stage.geojson).get("coordinates", [])
+        trkpts = "\n".join(
+            f'      <trkpt lat="{pt[1]}" lon="{pt[0]}">'
+            + (f"<ele>{pt[2]}</ele>" if len(pt) > 2 else "")
+            + "</trkpt>"
+            for pt in coords
+        )
+    except Exception:
         return None
-    geojson = route.geometry_geojson
-    if not geojson and route.current_version_id:
-        ver = db.query(RouteVersion).filter(
-            RouteVersion.id == route.current_version_id
-        ).first()
-        if ver:
-            geojson = ver.geometry_geojson
-    return geojson
+    if not trkpts:
+        return None
+    track_name = xml_escape(stage.title or f"Jour {stage.day_index + 1}")
+    return f"""  <trk>
+    <name>{track_name}</name>
+    <trkseg>
+{trkpts}
+    </trkseg>
+  </trk>"""
+
+
+async def _merged_gpx(stages: list[_ExportStage]) -> AsyncIterator[str]:
+    """Sent track by track: the whole file (several times the size of the
+    geometries) is never in memory. Async on purpose: concurrent exports then
+    parse one track at a time between them, not one each."""
+    yield '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="CHEMINS COMMUNS">\n'
+    first = True
+    for stage in stages:
+        track = _track_xml(stage)
+        if track is None:
+            continue
+        yield track if first else "\n" + track
+        first = False
+    yield "\n</gpx>"
 
 
 # ── Trip CRUD ─────────────────────────────────────────────────────────────────
@@ -419,6 +559,7 @@ async def create_trip(
         raise HTTPException(status_code=422, detail=f"Invalid visibility: {body.visibility}")
     if body.status not in VALID_STATUSES:
         raise HTTPException(status_code=422, detail=f"Invalid status: {body.status}")
+    _check_trip_count(db, current_user.user_id)
 
     trip = Trip(
         id=str(uuid.uuid4()),
@@ -450,8 +591,6 @@ async def list_trips(
     sport: str | None = None,
     status: str | None = None,
 ) -> list[TripOut]:
-    from sqlalchemy import or_
-
     user_id = current_user.user_id if current_user else None
     q = db.query(Trip)
 
@@ -478,7 +617,9 @@ async def list_trips(
     if status:
         q = q.filter(Trip.status == status)
 
-    return [_trip_out(db, t) for t in q.all()]
+    out = [_trip_out(db, t) for t in q.all()]
+    _release(db)
+    return out
 
 
 @router.get("/trips/{trip_id}")
@@ -492,7 +633,9 @@ async def get_trip(
     is_owner = user_id and trip.owner_id == user_id
     if trip.visibility == "private" and not is_owner:
         raise HTTPException(status_code=404, detail="Trip not found")
-    return _trip_out(db, trip, include_children=True)
+    out = _trip_out(db, trip, include_children=True)
+    _release(db)
+    return out
 
 
 @router.put("/trips/{trip_id}")
@@ -529,7 +672,9 @@ async def update_trip(
         trip.cover_image_url = body.cover_image_url
     db.commit()
     db.refresh(trip)
-    return _trip_out(db, trip, include_children=True)
+    out = _trip_out(db, trip, include_children=True)
+    _release(db)
+    return out
 
 
 @router.delete("/trips/{trip_id}", status_code=204)
@@ -559,6 +704,11 @@ async def fork_trip(
     user_id = current_user.user_id
     if trip.visibility == "private" and trip.owner_id != user_id:
         raise HTTPException(status_code=403, detail="Impossible de créer une variante d'un voyage privé")
+    _check_trip_count(db, user_id)
+    stages = _trip_stages(db, trip_id)
+    pois = db.query(TripPOI).filter(TripPOI.trip_id == trip_id).all()
+    if len(stages) > MAX_STAGES_PER_TRIP or len(pois) > MAX_POIS_PER_TRIP:
+        raise HTTPException(409, "Voyage trop grand pour en créer une variante")
 
     new_trip = Trip(
         id=str(uuid.uuid4()),
@@ -579,9 +729,6 @@ async def fork_trip(
     db.add(new_trip)
 
     # Deep copy stages
-    stages = db.query(TripStage).filter(
-        TripStage.trip_id == trip_id
-    ).order_by(TripStage.day_index).all()
     stage_id_map: dict[str, str] = {}
     for s in stages:
         new_sid = str(uuid.uuid4())
@@ -599,7 +746,6 @@ async def fork_trip(
         ))
 
     # Deep copy POIs
-    pois = db.query(TripPOI).filter(TripPOI.trip_id == trip_id).all()
     for p in pois:
         db.add(TripPOI(
             id=str(uuid.uuid4()),
@@ -616,7 +762,9 @@ async def fork_trip(
     _recompute_trip_stats(db, new_trip)
     db.commit()
     db.refresh(new_trip)
-    return _trip_out(db, new_trip, include_children=True)
+    out = _trip_out(db, new_trip, include_children=True)
+    _release(db)
+    return out
 
 
 # ── Stages ────────────────────────────────────────────────────────────────────
@@ -633,8 +781,11 @@ async def add_stage(
 
     if body.lodging_type and body.lodging_type not in VALID_LODGING:
         raise HTTPException(status_code=422, detail=f"Invalid lodging_type: {body.lodging_type}")
+    if db.query(func.count(TripStage.id)).filter(TripStage.trip_id == trip_id).scalar() >= MAX_STAGES_PER_TRIP:
+        raise HTTPException(409, f"Limite atteinte : {MAX_STAGES_PER_TRIP} étapes par voyage")
     if body.route_id:
         _require_stage_route(db, body.route_id, current_user.user_id)
+        _check_trip_geometry(db, trip, body.route_id)
 
     stage = TripStage(
         id=str(uuid.uuid4()),
@@ -651,7 +802,9 @@ async def add_stage(
     _recompute_trip_stats(db, trip)
     db.commit()
     db.refresh(stage)
-    return _build_stage_out(db, stage, trip.owner_id)
+    out = _build_stage_out(db, stage, trip.owner_id)
+    _release(db)
+    return out
 
 
 @router.put("/trips/{trip_id}/stages/reorder")
@@ -664,19 +817,17 @@ async def reorder_stages(
     trip = _get_trip_or_404(db, trip_id)
     _require_trip_owner(trip, current_user.user_id)
 
+    stages = {s.id: s for s in _trip_stages(db, trip_id)}
     for i, sid in enumerate(body.stage_ids):
-        stage = db.query(TripStage).filter(
-            TripStage.id == sid, TripStage.trip_id == trip_id
-        ).first()
+        stage = stages.get(_canonical_id(sid))
         if not stage:
             raise HTTPException(status_code=404, detail=f"Stage {sid} not found in this trip")
         stage.day_index = i
     db.commit()
 
-    stages = db.query(TripStage).filter(
-        TripStage.trip_id == trip_id
-    ).order_by(TripStage.day_index).all()
-    return [_build_stage_out(db, s, trip.owner_id) for s in stages]
+    out = _stage_outs(db, _trip_stages(db, trip_id), trip.owner_id)
+    _release(db)
+    return out
 
 
 @router.put("/trips/{trip_id}/stages/{stage_id}")
@@ -699,6 +850,7 @@ async def update_stage(
         raise HTTPException(status_code=422, detail=f"Invalid lodging_type: {body.lodging_type}")
     if body.route_id is not None and body.route_id != stage.route_id:
         _require_stage_route(db, body.route_id, current_user.user_id)
+        _check_trip_geometry(db, trip, body.route_id, replaced=stage)
 
     for field in ("route_id", "day_index", "title", "description", "estimated_time_min", "lodging_type", "is_rest_day"):
         val = getattr(body, field, None)
@@ -707,7 +859,9 @@ async def update_stage(
     _recompute_trip_stats(db, trip)
     db.commit()
     db.refresh(stage)
-    return _build_stage_out(db, stage, trip.owner_id)
+    out = _build_stage_out(db, stage, trip.owner_id)
+    _release(db)
+    return out
 
 
 @router.delete("/trips/{trip_id}/stages/{stage_id}", status_code=204)
@@ -743,6 +897,9 @@ async def add_poi(
 
     if body.type not in VALID_POI_TYPES:
         raise HTTPException(status_code=422, detail=f"Invalid POI type: {body.type}")
+
+    if db.query(func.count(TripPOI.id)).filter(TripPOI.trip_id == trip_id).scalar() >= MAX_POIS_PER_TRIP:
+        raise HTTPException(409, f"Limite atteinte : {MAX_POIS_PER_TRIP} points par voyage")
 
     poi = TripPOI(
         id=str(uuid.uuid4()),
@@ -827,11 +984,15 @@ async def stage_gpx(
     if not stage:
         raise HTTPException(status_code=404, detail="Stage not found")
 
-    geojson_str = _stage_geojson(db, stage, trip.owner_id)
+    geometries = _load_geometries(db, [stage], trip.owner_id)
+    geojson_str = geometries.by_stage.get(stage.id)
+    stage_title = stage.title or f"etape_{(stage.day_index or 0) + 1}"
+    _release(db)
+    if not geometries.complete:
+        raise HTTPException(409, "Tracé trop lourd pour être exporté")
     if not geojson_str:
         raise HTTPException(status_code=404, detail="Stage has no geometry")
 
-    stage_title = stage.title or f"etape_{(stage.day_index or 0) + 1}"
     gpx_xml = geojson_to_gpx(geojson_str, name=stage_title)
     safe_title = stage_title.replace(" ", "_").lower()[:40]
     return Response(
@@ -852,47 +1013,10 @@ async def trip_gpx(
     user_id = current_user.user_id if current_user else None
     if trip.visibility == "private" and (not user_id or trip.owner_id != user_id):
         raise HTTPException(status_code=404, detail="Trip not found")
-    stages = db.query(TripStage).filter(
-        TripStage.trip_id == trip_id
-    ).order_by(TripStage.day_index).all()
-
-    # Build multi-track GPX
-    tracks = []
-    for s in stages:
-        if s.is_rest_day:
-            continue
-        geojson_str = _stage_geojson(db, s, trip.owner_id)
-        if not geojson_str:
-            continue
-        try:
-            geojson = json.loads(geojson_str)
-            coords = geojson.get("coordinates", [])
-        except Exception:
-            continue
-        if not coords:
-            continue
-        track_name = xml_escape(s.title or f"Jour {(s.day_index or 0) + 1}")
-        trkpts = "\n".join(
-            f'      <trkpt lat="{pt[1]}" lon="{pt[0]}">'
-            + (f"<ele>{pt[2]}</ele>" if len(pt) > 2 else "")
-            + "</trkpt>"
-            for pt in coords
-        )
-        tracks.append(f"""  <trk>
-    <name>{track_name}</name>
-    <trkseg>
-{trkpts}
-    </trkseg>
-  </trk>""")
-
-    gpx_content = f"""<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="CHEMINS COMMUNS">
-{chr(10).join(tracks)}
-</gpx>"""
-
     safe_name = trip.name.replace(" ", "_").lower()[:40]
-    return Response(
-        content=gpx_content,
+    stages = _export_stages(db, trip)
+    return StreamingResponse(
+        _merged_gpx(stages),
         media_type="application/gpx+xml",
         headers={"Content-Disposition": f'attachment; filename="{safe_name}.gpx"'},
     )
@@ -909,26 +1033,17 @@ async def trip_gpx_zip(
     user_id = current_user.user_id if current_user else None
     if trip.visibility == "private" and (not user_id or trip.owner_id != user_id):
         raise HTTPException(status_code=404, detail="Trip not found")
-    stages = db.query(TripStage).filter(
-        TripStage.trip_id == trip_id
-    ).order_by(TripStage.day_index).all()
+    safe_name = trip.name.replace(" ", "_").lower()[:40]
+    stages = _export_stages(db, trip)
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for s in stages:
-            if s.is_rest_day:
-                continue
-            geojson_str = _stage_geojson(db, s, trip.owner_id)
-            if not geojson_str:
-                continue
             stage_title = s.title or "etape"
             safe_title = stage_title.replace(" ", "_").lower()[:30]
-            filename = f"jour_{(s.day_index or 0) + 1}_{safe_title}.gpx"
-            gpx_xml = geojson_to_gpx(geojson_str, name=stage_title)
-            zf.writestr(filename, gpx_xml)
+            filename = f"jour_{s.day_index + 1}_{safe_title}.gpx"
+            zf.writestr(filename, geojson_to_gpx(s.geojson, name=stage_title))
 
-    buf.seek(0)
-    safe_name = trip.name.replace(" ", "_").lower()[:40]
     return Response(
         content=buf.getvalue(),
         media_type="application/zip",
