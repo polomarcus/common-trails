@@ -13,10 +13,16 @@ loop without turning every single-file drop into an email:
 
 Everything here is derived SERVER-side from ``activities`` (never from counts
 the client could send): the batch is "this user's manual uploads created since
-the batch's consent row". An archive draining for the same user in the same
-minutes would be counted in — rare, and it only makes the count larger.
+the batch's consent row". Known approximations, all on the quiet side or
+harmless: an archive draining for the same user in the same minutes is counted
+in; a dropped file that only PROMOTES an older synced ride (same ride, kept
+``created_at``) is not counted; the recap rides on the batch's last request, so
+a batch whose last file is refused (413 / 429 / network) gets none.
 
-Best-effort by construction: nothing here may fail the upload request.
+Best-effort by construction: nothing here may fail the upload request. It
+runs INSIDE the batch's last request, not as a background task: the web
+service's CPU is only guaranteed while a request is open, and this request is
+the last one of the batch.
 """
 from __future__ import annotations
 
@@ -52,19 +58,23 @@ class BatchRecap:
 
 def view_for_extent(
     min_lon: float, min_lat: float, max_lon: float, max_lat: float
-) -> email_service.MapView:
+) -> email_service.MapView | None:
     """Centre + zoom that frame a bounding box on ``/map``.
 
     One degree of span reads well around zoom 8.5 and each halving of the span
-    adds one zoom level; clamped so a single short ride does not open at
-    street level and a cross-country trip still shows the heatmap (source
-    minzoom 6). The centre is rounded to ~100 m: it goes into a link.
+    adds one zoom level, capped so a single short ride does not open at street
+    level. ``None`` when the box is too wide to frame at the heatmap's lowest
+    zoom (6): the middle of "home plus one trip abroad", or of a box stretched
+    by one stray GPS point, is likely empty sea — the bare map link is better.
+    The centre is rounded to ~100 m: it goes into a link.
     """
     lat = (min_lat + max_lat) / 2
     lon = (min_lon + max_lon) / 2
     lon_span = (max_lon - min_lon) * max(0.1, math.cos(math.radians(lat)))
     span = max(max_lat - min_lat, lon_span, 1e-6)
-    zoom = min(_MAX_ZOOM, max(_MIN_ZOOM, 8.5 - math.log2(span)))
+    zoom = min(_MAX_ZOOM, 8.5 - math.log2(span))
+    if zoom < _MIN_ZOOM:
+        return None
     return email_service.MapView(lat=round(lat, 3), lon=round(lon, 3), zoom=round(zoom, 1))
 
 
@@ -77,9 +87,10 @@ def import_map_view(db, user_id: str, since: datetime) -> email_service.MapView 
         FROM (
             SELECT ST_Extent(geometry) AS e
             FROM activities
-            WHERE user_id = :uid AND created_at >= :since AND geometry IS NOT NULL
+            WHERE user_id = :uid AND source = :source
+              AND created_at >= :since AND geometry IS NOT NULL
         ) AS extent
-    """), {"uid": user_id, "since": since}).mappings().first()
+    """), {"uid": user_id, "since": since, "source": COMMUNITY_SOURCE}).mappings().first()
     if row is None or row["min_lon"] is None:
         return None
     return view_for_extent(row["min_lon"], row["min_lat"], row["max_lon"], row["max_lat"])

@@ -98,18 +98,28 @@ def html_to_text(html: str) -> str:
     paragraphs. Not a general HTML converter.
     """
 
+    # Link addresses are set aside while the text is unescaped: some templates
+    # insert a raw URL, and ``html.unescape`` would rewrite a parameter that
+    # merely looks like an entity (``&region=`` → ``®ion=``).
+    urls: list[str] = []
+
+    def _keep(url: str) -> str:
+        urls.append(url.replace("&amp;", "&"))
+        return f"\x00{len(urls) - 1}\x00"
+
     def _link(match: re.Match[str]) -> str:
         url = match.group(1).strip()
         label = " ".join(_TAG_RE.sub("", match.group(2)).split())
         bare = url.removeprefix("mailto:")
         if not label or label in (url, bare):
-            return bare
-        return f"{label} ({url})"
+            return _keep(bare)
+        return f"{label} ({_keep(url)})"
 
     text = _LINK_RE.sub(_link, html)
     text = re.sub(r"<li\b[^>]*>", "- ", text, flags=re.IGNORECASE)
     text = _BLOCK_END_RE.sub("\n", text)
     text = html_lib.unescape(_TAG_RE.sub("", text))
+    text = re.sub(r"\x00(\d+)\x00", lambda m: urls[int(m.group(1))], text)
     lines = [" ".join(line.split()) for line in text.splitlines()]
     out: list[str] = []
     for line in lines:

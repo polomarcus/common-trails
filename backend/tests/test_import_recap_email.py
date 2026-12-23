@@ -100,6 +100,7 @@ def test_first_drop_sends_one_recap_with_a_link_framed_on_the_rides(client, auth
 
 def test_a_later_single_ride_sends_no_email(client, auth_headers, sent):
     _drop(client, auth_headers, [_gpx(LAT0, LON0)])
+    assert len(sent) == 1, "the first contribution is the one that gets the recap"
     sent.clear()
 
     _drop(client, auth_headers, [_gpx(LAT0 + 0.3, LON0)])
@@ -181,11 +182,14 @@ def test_view_centres_on_the_box_and_zooms_out_as_it_grows():
     assert small.zoom > wide.zoom
 
 
-def test_view_zoom_stays_within_what_the_heatmap_shows():
-    dot = import_recap.view_for_extent(2.1, 46.2, 2.1, 46.2)
-    continent = import_recap.view_for_extent(-10.0, 35.0, 30.0, 60.0)
-    assert dot.zoom == 13.0
-    assert continent.zoom == 6.0
+def test_a_single_point_does_not_open_at_street_level():
+    assert import_recap.view_for_extent(2.1, 46.2, 2.1, 46.2).zoom == 13.0
+
+
+def test_a_box_too_wide_to_frame_falls_back_to_the_bare_map():
+    # Home rides plus one trip far away: the middle of the box is empty.
+    assert import_recap.view_for_extent(-16.0, 28.0, 5.0, 49.0) is None
+    assert email_service.map_url(None) == "https://chemins-communs.fr/map"
 
 
 # ── Plain-text part ───────────────────────────────────────────────────────────
@@ -200,6 +204,12 @@ def test_plain_text_keeps_link_addresses_and_list_items():
     assert "Voir la carte (https://chemins-communs.fr/map)" in text
     assert "- 4 importées" in text
     assert "- 2 ignorées (hors-scope / doublons)" in text
+
+
+def test_plain_text_never_rewrites_a_link_parameter_that_looks_like_an_entity():
+    _subject, html = email_service.render_magic_link_email("https://example.org/v?t=abc&region=fr&copy=1")
+    text = email_service.html_to_text(html)
+    assert "Se connecter (https://example.org/v?t=abc&region=fr&copy=1)" in text
 
 
 def test_every_email_goes_out_with_a_text_part(monkeypatch):
