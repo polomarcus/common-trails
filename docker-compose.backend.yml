@@ -50,6 +50,12 @@ services:
       # post-deploy healthchecks (.github/workflows/deploy-gcp.yml). Mounted at
       # /.github (a parent of /app/tests) for the same walk-up resolution.
       - ./.github:/.github:ro
+      # The site's heatmap ramps, read-only — lets the ramp guard
+      # (tests/test_calque_tiles.py::test_backend_ramps_mirror_the_site)
+      # compare the backend's copy with frontend/lib/community-heatmap-layers.ts.
+      # Mounted at /frontend/lib (same walk-up resolution). Under CI that test
+      # FAILS when the file is missing instead of skipping.
+      - ./frontend/lib:/frontend/lib:ro
 
 volumes:
   pgdata_backend:

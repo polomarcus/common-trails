@@ -10,6 +10,7 @@ import { HERO_MAP_CENTER, HERO_MAP_ZOOM, DFCI_COLOR, DFCI_COLOR_WHITE, DFCI_LINE
 import { API_URL } from '@/lib/api-client';
 import { isAuthenticated, clearAuthState } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
+import { calqueStyleUrl } from '@/lib/calque';
 import { fetchCommunityStats, getPmtilesUrl } from '@/lib/cdn-cache';
 import { type CommunityStats, formatStatValue } from '@/lib/community-stats';
 import {
@@ -84,11 +85,10 @@ function renderStep2Desc(desc: string, stravaLabel: string, garminLabel: string,
 // ── Calque overlay card — public discovery of the gpx.studio/VisuGPX layer ────
 function CalqueCard() {
   const { t } = useI18n();
-  // Per-sport XYZ tile TEMPLATE — the calque export is per sport (no all-sports
-  // blend). Road shown as the default example; the other sports + the full
-  // step-by-step live at /calque. NOT tiles.json (gpx.studio reads that as a
-  // vector source and shows nothing).
-  const url = 'https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png';
+  // The card speaks of gpx.studio, so it gives what gpx.studio draws best: the
+  // MapLibre style of the default calque (all cycling sports, vector lines).
+  // VisuGPX, other apps and the per-sport calques are on /calque.
+  const url = calqueStyleUrl();
   const [copied, setCopied] = useState(false);
   const copy = () => {
     navigator.clipboard?.writeText(url).then(

@@ -221,9 +221,10 @@ def render_archive_done_email(
     # public GCS, so it can be added as a custom OVERLAY ("calque") in gpx.studio
     # / VisuGPX via one URL. Promote it in the done email — closes the loop
     # ("your archive is in → here's how to plan on top of the whole heatmap").
-    # The XYZ template of the default (road) per-sport calque — what gpx.studio
-    # / VisuGPX accept (a TileJSON would be read as vector); the combined
-    # ``raster/`` pyramid is not built. The other sports are on the calque page.
+    # The XYZ template of the default calque (``bike``, every cycling sport) —
+    # what gpx.studio / VisuGPX accept (a TileJSON would be read as vector); the
+    # all-sports ``raster/`` pyramid is not built. The per-sport calques are on
+    # the calque page.
     from app.jobs.build_pmtiles import DEFAULT_CALQUE_SPORT, calque_prefix
 
     calque_url = f"{_heatmap_public_base_url()}/{calque_prefix(DEFAULT_CALQUE_SPORT)}/{{z}}/{{x}}/{{y}}.png"
@@ -270,7 +271,7 @@ def render_archive_done_email(
         calque_body = (
             "You can display the community heatmap as an overlay in "
             "<strong>gpx.studio</strong> or <strong>VisuGPX</strong> and plan your route on top of it — "
-            "add a custom map layer with this tile URL (road cycling; the other sports are on "
+            "add a custom map layer with this tile URL (all cycling; step-by-step and one overlay per sport on "
             f'<a href="{calque_page}" style="color:#2d6a4f">chemins-communs.fr/calque</a>):'
         )
     else:
@@ -321,8 +322,8 @@ def render_archive_done_email(
         calque_body = (
             "Tu peux afficher la heatmap communautaire en calque dans "
             "<strong>gpx.studio</strong> ou <strong>VisuGPX</strong> et tracer ton itinéraire par-dessus — "
-            "ajoute une couche de carte personnalisée avec cette URL de tuiles (vélo de route ; "
-            f'les autres sports sont sur <a href="{calque_page}" style="color:#2d6a4f">chemins-communs.fr/calque</a>) :'
+            "ajoute une couche de carte personnalisée avec cette URL de tuiles (tous les vélos ; "
+            f'le pas-à-pas et un calque par sport sont sur <a href="{calque_page}" style="color:#2d6a4f">chemins-communs.fr/calque</a>) :'
         )
 
     items = "".join(f'<li style="margin:0 0 4px">{li}</li>' for li in lines)

@@ -28,39 +28,94 @@ data is yours under ODbL. If GPX Studio (or any other tool) wants to
 ship this as a toggleable layer in their app, this page is the
 integration recipe.
 
-## Raster overlay ("calque") — the easy path (gpx.studio / VisuGPX)
+## Overlay ("calque") — the easy path (gpx.studio / VisuGPX)
 
-The heatmap is published as a **pre-rendered raster XYZ tile pyramid**, so any map tool can add it as a custom overlay layer via **one URL** — no
-download, no GPX import.
+The heatmap can be added to any map tool as a custom overlay layer via **one
+URL** — no download, no GPX import. Step-by-step for riders:
+<https://chemins-communs.fr/calque>.
 
-One raster calque **per sport** — `<sport>` is one of `road`, `gravel`, `mtb`,
-`running`, `offroad` (there is no combined all-sports raster; the discovery
-endpoint lists every sport's template under `sports`).
+`<calque>` is one of:
 
-**Raw XYZ template** (what gpx.studio / VisuGPX / Leaflet want):
+- `bike` — **every cycling sport in one overlay** (road + gravel + MTB +
+  off-road). The default: a route planner adds one layer, not three.
+- `road`, `gravel`, `mtb`, `offroad` (= gravel + MTB + unspecified off-road),
+  `running` — one sport each.
+
+There is no cycling + running blend. In `bike`, popularity is still counted per
+sport: a track shared by road and gravel riders shows the busier of the two,
+not the sum.
+
+Both forms draw the site's own look: thin lines, one hue, pale pink = rare →
+burgundy = frequent (the ramps of `frontend/lib/community-heatmap-layers.ts`,
+mirrored in `backend/app/services/heatmap_raster.py`; a test keeps them equal).
+
+**MapLibre style** — vector lines, sharp at every zoom (gpx.studio, MapLibre):
 
 ```
-https://chemins-communs.fr/tiles/raster-<sport>/{z}/{x}/{y}.png
+https://chemins-communs.fr/tiles/calque/<calque>/style.json
 ```
 
-**TileJSON** (QGIS / MapLibre — gpx.studio would read it as a vector source):
+One `line` layer over a vector source
+(`https://chemins-communs.fr/tiles/calque/vector/{z}/{x}/{y}.pbf`, read out of
+the published PMTiles), filtered to the calque's sports. No background layer.
+
+**Raster XYZ template** — for tools that only take PNG tiles (VisuGPX, Leaflet,
+OpenLayers, OsmAnd, Locus):
 
 ```
-https://chemins-communs.fr/tiles/raster-<sport>/tiles.json
+https://chemins-communs.fr/tiles/raster-<calque>/{z}/{x}/{y}.png
 ```
 
-Transparent 256px PNGs, zoom 6–12 (over-zoom above 12: set the layer's max
-native zoom to 12), `access-control-allow-origin: *`. Empty tiles are not
-published (404 = nothing ridden there).
+Transparent 256px PNGs, `access-control-allow-origin: *`. Zoom 6–14 are
+pre-rendered files (a tile nobody rode is a 404); zoom 15–20 are drawn on
+request from the z15 vector tile, with the same renderer (an empty one is a
+transparent tile). So a tool with no "max zoom" setting keeps showing the
+overlay when zooming in, and none needs to be set.
 
-- **gpx.studio** → map layer settings → *Add custom layer* → paste the XYZ
-  template → type **raster**, max zoom **12**, use as **overlay**, set
-  opacity. The heatmap draws on top of your basemap; plan your route over it.
-- **VisuGPX** → *Fonds de carte* → add a custom tile layer with the XYZ template.
-- **Leaflet:** `L.tileLayer('https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png', {maxNativeZoom: 12, opacity: 0.7, attribution: '© CHEMINS COMMUNS — ODbL 1.0'}).addTo(map)`
-- **OpenLayers / MapLibre:** add an XYZ raster source with the same template.
+**TileJSON** of the pre-rendered pyramid (QGIS):
+
+```
+https://chemins-communs.fr/tiles/raster-<calque>/tiles.json
+```
+
+- **gpx.studio** → *Settings* → *Map layers...* → *Custom layers* → paste the
+  **style.json** URL in *URL(s)*, layer type **Overlay**, *Create layer*. (The
+  PNG template works too, as a raster overlay.)
+- **VisuGPX** → *Cartes* icon → cog → *Cartes supplémentaires* → one line
+  `Chemins Communs;<PNG template>`.
+- **Leaflet:** `L.tileLayer('https://chemins-communs.fr/tiles/raster-bike/{z}/{x}/{y}.png', {maxZoom: 20, attribution: '© CHEMINS COMMUNS — ODbL 1.0'}).addTo(map)`
+- **MapLibre:** fetch the style and add its source + layer to your map.
 
 Attribution (ODbL) is required — the string above.
+
+### What the calques cost (measured 2026-12-22)
+
+On the published corpus (90,645 line features), tiles a trace actually crosses:
+
+| calque | z6–12 | z13 | z14 | total z6–14 |
+|---|---:|---:|---:|---:|
+| `bike` | 7,135 | 10,008 | 23,262 | 40,405 |
+| `road` | 6,567 | 8,968 | 20,440 | 35,975 |
+| `offroad` | 1,828 | 2,540 | 6,195 | 10,563 |
+| `mtb` | 1,476 | 1,700 | 3,661 | 6,837 |
+| `running` | 787 | 583 | 1,248 | 2,618 |
+| `gravel` | 123 | 123 | 252 | 498 |
+
+About 97,000 pre-rendered tiles of ~1.6 KB (≈ 160 MB in the bucket). The tile
+count roughly doubles per zoom level (lines, not areas) — z15 alone would add
+~125,000 more (measured) and z16 about twice that again, which is why those
+zooms are drawn on request instead. A
+tile is rendered in ~3 ms (2x supersampled, 64-colour palette PNG); the build
+rasterises on 2 threads, and a tile whose bytes are already in the bucket is
+not uploaded again. Knobs: `HEATMAP_RASTER_PER_SPORT_MAX_ZOOM` (default 14),
+`HEATMAP_RASTER_RENDER_WORKERS` (default 2), `HEATMAP_RASTER_UPLOAD_WORKERS`
+(default 16).
+
+What the web service computes (`backend/app/api/calque_tiles.py`, one instance):
+a vector tile is one byte-range read of the PMTiles, like the site's own map;
+a z15+ raster tile adds a decode + draw of a small z15 vector tile (tens of
+ms), cached one hour by the client. The heavy low-zoom raster tiles never go
+through it.
 
 ## Discovery endpoint — start here
 
@@ -87,16 +142,21 @@ curl https://chemins-communs.fr/export/heatmap
     {
       "format": "raster",
       "mime": "image/png",
-      "url": "https://chemins-communs.fr/tiles/raster-road/tiles.json",
-      "template": "https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png",
+      "url": "https://chemins-communs.fr/tiles/raster-bike/tiles.json",
+      "template": "https://chemins-communs.fr/tiles/raster-bike/{z}/{x}/{y}.png",
+      "minzoom": 6,
+      "maxzoom": 14,
+      "style": "https://chemins-communs.fr/tiles/calque/bike/style.json",
+      "styles": { "bike": "https://chemins-communs.fr/tiles/calque/bike/style.json", "road": "…" },
       "sports": {
+        "bike": "https://chemins-communs.fr/tiles/raster-bike/{z}/{x}/{y}.png",
         "road": "https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png",
         "gravel": "https://chemins-communs.fr/tiles/raster-gravel/{z}/{x}/{y}.png",
         "mtb": "https://chemins-communs.fr/tiles/raster-mtb/{z}/{x}/{y}.png",
         "running": "https://chemins-communs.fr/tiles/raster-running/{z}/{x}/{y}.png",
         "offroad": "https://chemins-communs.fr/tiles/raster-offroad/{z}/{x}/{y}.png"
       },
-      "note": "Pre-rendered raster XYZ tile pyramids (the 'calques'), one per sport: ..."
+      "note": "Pre-rendered raster XYZ tile pyramids (the 'calques'): ..."
     },
     {
       "format": "geojsonl",

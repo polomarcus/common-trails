@@ -125,7 +125,7 @@ jobs:
       - name: Run backend tests
         run: |
           START=$(date +%s)
-          docker compose -f docker-compose.backend.yml exec -T backend pytest --tb=short -q -m "not slow"
+          docker compose -f docker-compose.backend.yml exec -T backend pytest --tb=short -q -rs -m "not slow"
           echo "::notice::Backend tests: $(($(date +%s) - START))s"
 
       - name: Dump backend logs on failure

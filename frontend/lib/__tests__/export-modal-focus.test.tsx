@@ -133,7 +133,7 @@ describe('ExportHeatmapModal — focus management', () => {
     await open();
     expect(dialog().querySelector('[data-testid="export-login-gate"]')).not.toBeNull();
     expect(dialog().querySelector('[data-testid="calque-copy-url"]')).not.toBeNull();
-    expect(dialog().textContent).toContain('/tiles/raster-road/{z}/{x}/{y}.png');
+    expect(dialog().textContent).toContain('/tiles/calque/bike/style.json');
     expect(dialog().querySelector('[data-testid="export-download-pmtiles"]')).toBeNull();
   });
 });

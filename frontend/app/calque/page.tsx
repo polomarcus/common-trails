@@ -4,21 +4,17 @@ import { useState } from 'react';
 import Link from 'next/link';
 import TopNav from '@/components/TopNav';
 import { useT } from '@/lib/i18n';
+import {
+  DEFAULT_CALQUE, calqueStyleUrl, calqueTileUrl, calqueVisuGpxLine, type CalqueKey,
+} from '@/lib/calque';
 
-// Raster XYZ templates — one per sport. NOT the .json (gpx.studio would read it
-// as vector) and NOT the .pmtiles. The per-sport prefixes mirror the backend
-// build (_CALQUE_SPORTS / calque_prefix in build_pmtiles.py); the combined
-// `raster/` pyramid is not built.
-const BASE = 'https://chemins-communs.fr/tiles';
-function tileUrlFor(sport: string): string {
-  return `${BASE}/raster-${sport}/{z}/{x}/{y}.png`;
-}
-
-// The calque export is PER SPORT (no "Tous" — the all-sports blend is dominated
-// by the majority sport and isn't a useful planning overlay; the all-sports view
-// lives on the landing page's hero instead). Chips mirror the map/home sports.
+// No all-sports "Tous": blending cycling and running isn't a useful planning
+// overlay. "Vélo" (bike) is the default instead — every CYCLING sport in one
+// layer, so a planner adds one overlay rather than three; the per-sport ones
+// stay for who wants only gravel, only MTB… Chips mirror the map/home sports.
 // Labels come from the shared `sport.*` keys (translated), not hard-coded French.
-const SPORTS: { key: string; emoji: string }[] = [
+const SPORTS: { key: CalqueKey; emoji: string }[] = [
+  { key: 'bike', emoji: '🚲' },
   { key: 'road', emoji: '🚴' },
   { key: 'gravel', emoji: '🪨' },
   { key: 'mtb', emoji: '⛰️' },
@@ -26,14 +22,26 @@ const SPORTS: { key: string; emoji: string }[] = [
   { key: 'running', emoji: '🏃' },
 ];
 
+// Each tool takes a different kind of address and has its own menus: the steps
+// below quote the labels as the tool shows them (checked in both tools,
+// 2026-12-22 — gpx.studio in French and in English, VisuGPX in French).
+type Tool = 'gpxstudio' | 'visugpx' | 'other';
+const TOOLS: { key: Tool; labelKey: string }[] = [
+  { key: 'gpxstudio', labelKey: 'calque.toolGpx' },
+  { key: 'visugpx', labelKey: 'calque.toolVisu' },
+  { key: 'other', labelKey: 'calque.toolOther' },
+];
+
 const GREEN = '#2d6a4f';
 const DEEP = '#1a4731';
 const INK = '#444';
 
+type T = (k: string) => string;
+
 export default function CalquePage() {
   const t = useT();
-  const [sport, setSport] = useState('road');
-  const tileUrl = tileUrlFor(sport);
+  const [sport, setSport] = useState<CalqueKey>(DEFAULT_CALQUE);
+  const [tool, setTool] = useState<Tool>('gpxstudio');
   return (
     <div style={{ minHeight: '100vh', background: '#f5f5f0' }}>
       <TopNav breadcrumbs={[{ label: t('calque.breadcrumb') }]} />
@@ -42,39 +50,20 @@ export default function CalquePage() {
         <h1 style={{ fontSize: 26, fontWeight: 800, color: DEEP, margin: '0 0 8px', letterSpacing: '-0.01em' }}>
           {t('calque.title')}
         </h1>
-        <p style={{ fontSize: 15, color: INK, lineHeight: 1.7, margin: '0 0 24px', maxWidth: '38em' }}>
+        <p style={{ fontSize: 15, color: INK, lineHeight: 1.7, margin: '0 0 18px', maxWidth: '38em' }}>
           {t('calque.intro')}
         </p>
 
+        <Preview t={t} />
+
+        <Label>{t('calque.sportLabel')}</Label>
         <SportPicker sport={sport} setSport={setSport} />
-        <CopyUrl t={t} url={tileUrl} />
+        <Label>{t('calque.toolLabel')}</Label>
+        <ToolPicker t={t} tool={tool} setTool={setTool} />
 
-        <StepsTitle>{t('calque.stepsTitle')}</StepsTitle>
-        <Step n={1} title={t('calque.step1Title')}>
-          <P>{t('calque.step1Text')}</P>
-        </Step>
-        <Step n={2} title={t('calque.step2Title')}>
-          <P>{t('calque.step2Text')}</P>
-          <SettingsPanel t={t} url={tileUrl} />
-        </Step>
-        <Step n={3} title={t('calque.step3Title')}>
-          <P>{t('calque.step3Text')}</P>
-        </Step>
-        <Step n={4} title={t('calque.step4Title')}>
-          <P>{t('calque.step4Text')}</P>
-          <P>{t('calque.step4Text2')}</P>
-        </Step>
-
-        <Callout tone="danger" title={t('calque.trap1Title')}>
-          <P>{t('calque.trap1Text')}</P>
-          <UrlPicker
-            ok={['…/raster-road/{z}/{x}/{y}.png']}
-            ko={['…/raster-road/tiles.json', '….pmtiles']}
-          />
-        </Callout>
-        <Callout tone="warn" title={t('calque.trap2Title')}>
-          <P>{t('calque.trap2Text')}</P>
-        </Callout>
+        {tool === 'gpxstudio' && <GpxStudio t={t} sport={sport} />}
+        {tool === 'visugpx' && <VisuGpx t={t} sport={sport} />}
+        {tool === 'other' && <OtherTools t={t} sport={sport} />}
 
         <div style={{ background: '#f0faf4', border: '1px solid #d4edda', borderRadius: 16, padding: '24px 28px', margin: '24px 0 8px' }}>
           <h2 style={{ fontSize: 17, fontWeight: 800, color: DEEP, margin: '0 0 8px' }}>{t('calque.whyTitle')}</h2>
@@ -84,7 +73,6 @@ export default function CalquePage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '18px 24px', borderTop: '1px solid #e5e5e0', margin: '28px 0 0', paddingTop: 22 }}>
           <Note title={t('calque.noteZoomT')}>{t('calque.noteZoom')}</Note>
           <Note title={t('calque.noteCoverageT')}>{t('calque.noteCoverage')}</Note>
-          <Note title={t('calque.noteAppsT')}>{t('calque.noteApps')}</Note>
           <Note title={t('calque.noteLicenseT')}>
             {t('calque.noteLicense')}{' '}
             <a href="https://opendatacommons.org/licenses/odbl/1-0/" style={{ color: GREEN, fontWeight: 600 }}>ODbL 1.0</a>.
@@ -101,12 +89,155 @@ export default function CalquePage() {
   );
 }
 
-// ── Sport picker — swaps the calque URL between the combined + per-sport rasters ──
+// ── What you get — shown before the steps ────────────────────────────────────
 
-function SportPicker({ sport, setSport }: { sport: string; setSport: (s: string) => void }) {
+function Preview({ t }: { t: T }) {
+  return (
+    <figure style={{ margin: '0 0 24px' }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/calque-apercu.jpg"
+        alt={t('calque.previewAlt')}
+        width={960}
+        height={540}
+        data-testid="calque-preview"
+        style={{ display: 'block', width: '100%', height: 'auto', borderRadius: 14, border: '1px solid #e0e6e0', boxShadow: '0 1px 4px rgba(0,0,0,0.08)' }}
+      />
+      <figcaption style={{ fontSize: 12.5, color: '#666', lineHeight: 1.5, margin: '8px 2px 0' }}>
+        {t('calque.previewCaption')}
+      </figcaption>
+    </figure>
+  );
+}
+
+// ── gpx.studio — a MapLibre style, drawn as vector ───────────────────────────
+
+function GpxStudio({ t, sport }: { t: T; sport: CalqueKey }) {
+  const url = calqueStyleUrl(sport);
+  return (
+    <div data-testid="calque-tool-gpxstudio">
+      <CopyUrl t={t} label={t('calque.urlLabelGpx')} url={url} />
+      <StepsTitle>{t('calque.stepsTitle')}</StepsTitle>
+      <Step n={1} title={t('calque.gpx1Title')}>
+        <P>{t('calque.gpx1Text')}</P>
+      </Step>
+      <Step n={2} title={t('calque.gpx2Title')}>
+        <P>{t('calque.gpx2Text')}</P>
+        <SettingsPanel t={t} url={url} />
+      </Step>
+      <Step n={3} title={t('calque.gpx3Title')}>
+        <P>{t('calque.gpx3Text')}</P>
+        <P>{t('calque.lookText')}</P>
+      </Step>
+      <Callout tone="warn" title={t('calque.trapTypeTitle')}>
+        <P>{t('calque.trapTypeText')}</P>
+      </Callout>
+    </div>
+  );
+}
+
+function SettingsPanel({ t, url }: { t: T; url: string }) {
+  return (
+    <div style={{ marginTop: 14, background: '#f6f8f6', border: '1px solid #e0e6e0', borderRadius: 11, overflow: 'hidden' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 13px', background: DEEP, color: '#dff0e6', fontSize: 13.5, fontWeight: 700 }}>
+        <span aria-hidden="true">🗺️</span> {t('calque.panelTitle')}
+      </div>
+      <div style={{ padding: '4px 13px 12px' }}>
+        <Field label={t('calque.fieldName')} value="Chemins Communs" />
+        <Field label={t('calque.fieldUrl')} mono value={url} />
+        <Field label={t('calque.fieldZoom')} mono value={t('calque.valZoom')} />
+        <Field label={t('calque.fieldType')} selected value={t('calque.valType')} />
+      </div>
+    </div>
+  );
+}
+
+// ── VisuGPX — raster tiles, one `title;url` line ─────────────────────────────
+
+function VisuGpx({ t, sport }: { t: T; sport: CalqueKey }) {
+  return (
+    <div data-testid="calque-tool-visugpx">
+      <CopyUrl t={t} label={t('calque.urlLabelVisu')} url={calqueVisuGpxLine(sport)} />
+      <StepsTitle>{t('calque.stepsTitle')}</StepsTitle>
+      <Step n={1} title={t('calque.visu1Title')}>
+        <P>{t('calque.visu1Text')}</P>
+      </Step>
+      <Step n={2} title={t('calque.visu2Title')}>
+        <P>{t('calque.visu2Text')}</P>
+      </Step>
+      <Step n={3} title={t('calque.visu3Title')}>
+        <P>{t('calque.visu3Text')}</P>
+        <P>{t('calque.lookText')}</P>
+      </Step>
+    </div>
+  );
+}
+
+// ── Any other tool — the raster template, and the TileJSON ───────────────────
+
+function OtherTools({ t, sport }: { t: T; sport: CalqueKey }) {
+  return (
+    <div data-testid="calque-tool-other">
+      <CopyUrl t={t} label={t('calque.urlLabelOther')} url={calqueTileUrl(sport)} />
+      <div style={{ marginTop: 14 }}>
+        <P>{t('calque.otherText')}</P>
+        <P>{t('calque.otherVector')}</P>
+      </div>
+      <UrlList urls={[calqueStyleUrl(sport), `https://chemins-communs.fr/tiles/raster-${sport}/tiles.json`]} />
+    </div>
+  );
+}
+
+function UrlList({ urls }: { urls: string[] }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10, background: 'rgba(0,0,0,0.03)', border: '1px solid rgba(0,0,0,0.06)', borderRadius: 8, padding: '10px 12px' }}>
+      {urls.map((u) => (
+        <div key={u} style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 12.5, color: '#333', overflowX: 'auto', whiteSpace: 'nowrap' }}>{u}</div>
+      ))}
+    </div>
+  );
+}
+
+// ── Pickers ──────────────────────────────────────────────────────────────────
+
+function Label({ children }: { children: React.ReactNode }) {
+  return <p style={{ fontSize: 12.5, letterSpacing: '0.1em', textTransform: 'uppercase', color: GREEN, fontWeight: 700, margin: '0 0 8px' }}>{children}</p>;
+}
+
+function chipStyle(on: boolean): React.CSSProperties {
+  return {
+    cursor: 'pointer', border: `1px solid ${on ? DEEP : '#d8ddd8'}`, borderRadius: 999,
+    padding: '7px 14px', fontSize: 13.5, fontWeight: on ? 700 : 500,
+    background: on ? DEEP : '#fff', color: on ? '#fff' : '#4a5850',
+    display: 'inline-flex', alignItems: 'center', gap: 6, transition: 'all .12s',
+  };
+}
+
+function ToolPicker({ t, tool, setTool }: { t: T; tool: Tool; setTool: (v: Tool) => void }) {
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+      {TOOLS.map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          onClick={() => setTool(o.key)}
+          aria-pressed={o.key === tool}
+          data-testid={`calque-tool-pick-${o.key}`}
+          style={chipStyle(o.key === tool)}
+        >
+          {t(o.labelKey)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Sport picker — swaps the address between the bike + per-sport calques.
+
+function SportPicker({ sport, setSport }: { sport: CalqueKey; setSport: (s: CalqueKey) => void }) {
   const t = useT();
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
       {SPORTS.map((s) => {
         const on = s.key === sport;
         return (
@@ -115,12 +246,8 @@ function SportPicker({ sport, setSport }: { sport: string; setSport: (s: string)
             type="button"
             onClick={() => setSport(s.key)}
             aria-pressed={on}
-            style={{
-              cursor: 'pointer', border: `1px solid ${on ? DEEP : '#d8ddd8'}`, borderRadius: 999,
-              padding: '7px 14px', fontSize: 13.5, fontWeight: on ? 700 : 500,
-              background: on ? DEEP : '#fff', color: on ? '#fff' : '#4a5850',
-              display: 'inline-flex', alignItems: 'center', gap: 6, transition: 'all .12s',
-            }}
+            data-testid={`calque-sport-${s.key}`}
+            style={chipStyle(on)}
           >
             <span aria-hidden="true">{s.emoji}</span> {t(`sport.${s.key}`)}
           </button>
@@ -132,7 +259,7 @@ function SportPicker({ sport, setSport }: { sport: string; setSport: (s: string)
 
 // ── The copyable tile URL ────────────────────────────────────────────────────
 
-function CopyUrl({ t, url }: { t: (k: string) => string; url: string }) {
+function CopyUrl({ t, label, url }: { t: T; label: string; url: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -147,12 +274,13 @@ function CopyUrl({ t, url }: { t: (k: string) => string; url: string }) {
       setTimeout(() => setCopied(false), 1900);
     } catch { /* clipboard blocked — user can still select the text */ }
   };
-  // Highlight the {z}/{x}/{y} template inside the (sport-dependent) URL.
-  const [before, after] = url.split('{z}/{x}/{y}');
+  // Highlight the {z}/{x}/{y} template when the address has one.
+  const hasTemplate = url.includes('{z}/{x}/{y}');
+  const [before, after] = hasTemplate ? url.split('{z}/{x}/{y}') : [url, ''];
   return (
     <div style={{ background: '#10231a', borderRadius: 14, padding: '16px 16px 14px', boxShadow: '0 1px 4px rgba(0,0,0,0.12)' }}>
       <div style={{ fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#78a892', fontWeight: 700, margin: '0 0 10px' }}>
-        {t('calque.urlLabel')}
+        {label}
       </div>
       <div style={{ display: 'flex', gap: 10, alignItems: 'stretch', flexWrap: 'wrap' }}>
         <code style={{
@@ -161,12 +289,13 @@ function CopyUrl({ t, url }: { t: (k: string) => string; url: string }) {
           borderRadius: 9, padding: '12px 13px', fontSize: 14, color: '#cfe9db',
           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
         }}>
-          {before}<span style={{ color: '#6fe3a8' }}>{'{z}/{x}/{y}'}</span>{after}
+          {before}{hasTemplate && <span style={{ color: '#6fe3a8' }}>{'{z}/{x}/{y}'}</span>}{after}
         </code>
         <button
           type="button"
           onClick={copy}
           aria-label={t('calque.copy')}
+          data-testid="calque-copy"
           style={{
             flex: '0 0 auto', cursor: 'pointer', border: 0, borderRadius: 9, padding: '0 18px',
             minHeight: 44, background: copied ? '#dff3e8' : '#23a866', color: copied ? DEEP : '#06130c',
@@ -180,23 +309,7 @@ function CopyUrl({ t, url }: { t: (k: string) => string; url: string }) {
   );
 }
 
-// ── Faux gpx.studio settings panel ───────────────────────────────────────────
-
-function SettingsPanel({ t, url }: { t: (k: string) => string; url: string }) {
-  return (
-    <div style={{ marginTop: 14, background: '#f6f8f6', border: '1px solid #e0e6e0', borderRadius: 11, overflow: 'hidden' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 13px', background: DEEP, color: '#dff0e6', fontSize: 13.5, fontWeight: 700 }}>
-        <span aria-hidden="true">🗺️</span> {t('calque.panelTitle')}
-      </div>
-      <div style={{ padding: '4px 13px 12px' }}>
-        <Field label={t('calque.fieldName')} value="Chemins Communs" />
-        <Field label={t('calque.fieldUrl')} mono value={url} />
-        <Field label={t('calque.fieldZoom')} mono value="12" />
-        <Field label={t('calque.fieldType')} selected value={t('calque.valType')} />
-      </div>
-    </div>
-  );
-}
+// ── Faux gpx.studio settings panel — one row per field ───────────────────────
 
 function Field({ label, value, mono, selected }: { label: string; value: string; mono?: boolean; selected?: boolean }) {
   return (
@@ -213,22 +326,6 @@ function Field({ label, value, mono, selected }: { label: string; value: string;
           fontFamily: mono ? 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' : undefined,
         }}>{value}</span>
       )}
-    </div>
-  );
-}
-
-// ── Correct-vs-wrong URL picker (inside the danger callout) ──────────────────
-
-function UrlPicker({ ok, ko }: { ok: string[]; ko: string[] }) {
-  const row = (mark: string, color: string, url: string) => (
-    <div key={url} style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 12.5, color: '#333', overflowX: 'auto', whiteSpace: 'nowrap' }}>
-      <span aria-hidden="true" style={{ color, fontWeight: 800 }}>{mark}</span> {url}
-    </div>
-  );
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10, background: 'rgba(0,0,0,0.03)', border: '1px solid rgba(0,0,0,0.06)', borderRadius: 8, padding: '10px 12px' }}>
-      {ok.map((u) => row('✓', '#1a7a48', u))}
-      {ko.map((u) => row('✕', '#c0392b', u))}
     </div>
   );
 }
