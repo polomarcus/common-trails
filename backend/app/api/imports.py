@@ -499,6 +499,14 @@ async def import_files(
         if not sync_mode and created_activity_ids:
             heatmap_status = trigger
 
+        # Batch end: recap email (first contribution / large batch only), sent
+        # after the response so a slow mail provider never delays the upload.
+        from app.services.import_recap import send_files_recap
+
+        background_tasks.add_task(
+            send_files_recap, current_user.user_id, current_user.email, recorded_consent_id,
+        )
+
     return ImportResult(
         imported=imported,
         skipped=skipped,

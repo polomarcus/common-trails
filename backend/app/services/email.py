@@ -23,6 +23,8 @@ import html as html_lib
 import logging
 import math
 import os
+import re
+from dataclasses import dataclass
 
 import httpx
 
@@ -62,8 +64,65 @@ def mask_email(address: str | None) -> str:
     return f"{local[:1]}***@{domain}"
 
 
-def send_email(to: str, subject: str, html: str) -> bool:
+@dataclass(frozen=True)
+class MapView:
+    """Where a "see the map" link opens: the area the rider just imported."""
+
+    lat: float
+    lon: float
+    zoom: float
+
+
+_MAP_URL = "https://chemins-communs.fr/map"
+
+
+def map_url(view: MapView | None = None) -> str:
+    """``/map`` link, framed on ``view`` when there is one (the page reads
+    ``?lat=&lon=&zoom=``); the bare map otherwise."""
+    if view is None:
+        return _MAP_URL
+    return f"{_MAP_URL}?lat={view.lat:.3f}&lon={view.lon:.3f}&zoom={view.zoom:.1f}"
+
+
+_LINK_RE = re.compile(r'<a\b[^>]*?href="([^"]*)"[^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL)
+_BLOCK_END_RE = re.compile(r"</(?:p|div|h[1-6]|ul|ol|li)>|<br\s*/?>", re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def html_to_text(html: str) -> str:
+    """Plain-text alternative of one of OUR emails (simple, known markup).
+
+    A message with only an HTML part scores worse with spam filters and is
+    unreadable in a text-only client. Links keep their address
+    (``label (url)``), list items become ``- `` lines, blocks become
+    paragraphs. Not a general HTML converter.
+    """
+
+    def _link(match: re.Match[str]) -> str:
+        url = match.group(1).strip()
+        label = " ".join(_TAG_RE.sub("", match.group(2)).split())
+        bare = url.removeprefix("mailto:")
+        if not label or label in (url, bare):
+            return bare
+        return f"{label} ({url})"
+
+    text = _LINK_RE.sub(_link, html)
+    text = re.sub(r"<li\b[^>]*>", "- ", text, flags=re.IGNORECASE)
+    text = _BLOCK_END_RE.sub("\n", text)
+    text = html_lib.unescape(_TAG_RE.sub("", text))
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    out: list[str] = []
+    for line in lines:
+        if line or (out and out[-1]):
+            out.append(line)
+    return "\n".join(out).strip() + "\n"
+
+
+def send_email(to: str, subject: str, html: str, text: str | None = None) -> bool:
     """Send one transactional email. Returns True on success, False otherwise.
+
+    Always sent as HTML + plain text: ``text`` defaults to
+    :func:`html_to_text` of the HTML part.
 
     Never raises — a failed send is logged and returns False so callers on
     a no-enumeration path (magic-link request) can proceed unconditionally.
@@ -95,6 +154,7 @@ def send_email(to: str, subject: str, html: str) -> bool:
                 "to": [to],
                 "subject": subject,
                 "html": html,
+                "text": text if text is not None else html_to_text(html),
             },
             timeout=_TIMEOUT_S,
         )
@@ -172,8 +232,12 @@ def render_archive_done_email(
     skipped_no_sport: int = 0,
     imported_undated: int = 0,
     imported_default_sport: int = 0,
+    map_view: MapView | None = None,
 ) -> tuple[str, str]:
     """Return ``(subject, html)`` for the "your archive finished draining" email.
+
+    ``map_view`` frames the "see the map" link on the area of the imported
+    rides (the bare map otherwise).
 
     Two wordings: the happy path (>=1 trace imported) and the nothing-new path
     (``imported == 0`` — typically every member was a duplicate of
@@ -210,7 +274,7 @@ def render_archive_done_email(
     only calls "Ride" — imported as road BY DEFAULT (``sport_is_default``).
     One line invites the rider to re-classify them from the map.
     """
-    map_url = "https://chemins-communs.fr/map"
+    map_link = html_lib.escape(map_url(map_view))
     default_sport = max(0, min(imported_default_sport, imported))
     no_sport = max(0, min(skipped_no_sport, skipped))
     other_skipped = skipped - no_sport
@@ -331,17 +395,129 @@ def render_archive_done_email(
   <p style="font-size:15px;line-height:1.5;margin:0 0 16px">{intro}</p>
   <ul style="font-size:15px;line-height:1.5;margin:0 0 24px;padding-left:20px">{items}</ul>
   <p style="margin:0 0 24px">
-    <a href="{map_url}"
+    <a href="{map_link}"
        style="display:inline-block;padding:12px 28px;background:#2d6a4f;color:#fff;
               text-decoration:none;border-radius:10px;font-weight:600;font-size:15px">
       {button}
     </a>
   </p>
-  <p style="font-size:12px;color:#999;word-break:break-all;margin:0 0 28px">{map_url}</p>
+  <p style="font-size:12px;color:#999;word-break:break-all;margin:0 0 28px">{map_link}</p>
   <div style="border:1px solid #d8e6df;background:#f4faf7;border-radius:10px;padding:14px 16px">
     <p style="font-size:14px;font-weight:600;margin:0 0 6px">{calque_title}</p>
     <p style="font-size:14px;line-height:1.5;color:#333;margin:0 0 8px">{calque_body}</p>
     <p style="font-size:12px;color:#2d6a4f;word-break:break-all;font-family:monospace;margin:0">{calque_url}</p>
+  </div>
+"""
+    return subject, _wrap_html(body)
+
+
+def render_files_done_email(
+    *,
+    imported: int,
+    locale: str = "fr",
+    contribute_heatmap: bool = True,
+    imported_undated: int = 0,
+    imported_default_sport: int = 0,
+    first_contribution: bool = False,
+    map_view: MapView | None = None,
+) -> tuple[str, str]:
+    """Return ``(subject, html)`` for the recap of a GPX / FIT drop.
+
+    Counterpart of :func:`render_archive_done_email` for ``/imports/files``,
+    with the same truthfulness rules: the rides are in "Ma heatmap" at once,
+    the community heatmap follows "usually within the hour" and only for DATED
+    rides the rider chose to share (``contribute_heatmap``). Skipped / refused
+    files are NOT repeated here: the page already listed each of them with its
+    reason when the drop finished. ``first_contribution`` adds a welcome line.
+    The calque (gpx.studio / VisuGPX overlay) is promoted with a link to its
+    page, where the address to paste depends on the tool.
+    """
+    map_link = html_lib.escape(map_url(map_view))
+    calque_page = "https://chemins-communs.fr/calque"
+    undated = max(0, min(imported_undated, imported))
+    default_sport = max(0, min(imported_default_sport, imported))
+    promise_public = contribute_heatmap and imported > undated
+    if locale == "en":
+        plural = "s" if imported != 1 else ""
+        subject = f"{imported} ride{plural} imported 🚴"
+        welcome = "Welcome, and thank you for your first contribution. " if first_contribution else ""
+        intro = (
+            f"{welcome}Your <strong>{imported}</strong> ride{plural} "
+            f"{'are' if imported != 1 else 'is'} visible right away in the "
+            "<strong>My heatmap</strong> layer on the map"
+            + ("; the community heatmap will include them, usually within the hour." if promise_public else ".")
+        )
+        lines = []
+        if undated:
+            lines.append(
+                f"<strong>{undated}</strong> with no date (planned routes?) — "
+                "visible in My heatmap only, not on the public map"
+            )
+        if default_sport:
+            lines.append(
+                f"<strong>{default_sport}</strong> bike ride{'s' if default_sport != 1 else ''} "
+                "with no specific type, filed under Road by default — "
+                "you can re-classify them from the map"
+            )
+        button = "See my rides on the map"
+        calque_title = "💡 Plan your next ride on the heatmap"
+        calque_body = (
+            "The community heatmap can be displayed as an overlay in <strong>gpx.studio</strong> "
+            "or <strong>VisuGPX</strong>, to draw your route where others actually ride. "
+            f'One address to paste, in a minute: <a href="{calque_page}" style="color:#2d6a4f">'
+            "chemins-communs.fr/calque</a>."
+        )
+    else:
+        plural = "s" if imported > 1 else ""
+        subject = f"{imported} sortie{plural} importée{plural} 🚴"
+        welcome = "Bienvenue, et merci pour ta première contribution. " if first_contribution else ""
+        intro = (
+            f"{welcome}{'Tes' if imported > 1 else 'Ta'} <strong>{imported}</strong> sortie{plural} "
+            f"{'sont' if imported > 1 else 'est'} visible{plural} dès maintenant "
+            "dans le calque <strong>Ma heatmap</strong> de la carte"
+            + (" ; la heatmap communautaire les intégrera, en général dans l'heure." if promise_public else ".")
+        )
+        lines = []
+        if undated:
+            lines.append(
+                f"<strong>{undated}</strong> trace{'s' if undated > 1 else ''} sans date "
+                f"(itinéraires planifiés ?) : visible{'s' if undated > 1 else ''} dans Ma heatmap "
+                "uniquement, pas sur la carte publique"
+            )
+        if default_sport:
+            dplural = "s" if default_sport > 1 else ""
+            lines.append(
+                f"<strong>{default_sport}</strong> sortie{dplural} vélo sans type précis, "
+                f"classée{dplural} « Route » par défaut — tu peux les reclasser depuis la carte"
+            )
+        button = "Voir mes sorties sur la carte"
+        calque_title = "💡 Trace ta prochaine sortie sur la heatmap"
+        calque_body = (
+            "La heatmap communautaire s'affiche en calque dans <strong>gpx.studio</strong> ou "
+            "<strong>VisuGPX</strong>, pour tracer là où les autres roulent vraiment. "
+            f'Une adresse à coller, une minute : <a href="{calque_page}" style="color:#2d6a4f">'
+            "chemins-communs.fr/calque</a>."
+        )
+
+    items = "".join(f'<li style="margin:0 0 4px">{li}</li>' for li in lines)
+    details = (
+        f'  <ul style="font-size:15px;line-height:1.5;margin:0 0 24px;padding-left:20px">{items}</ul>\n'
+        if lines
+        else ""
+    )
+    body = f"""\
+  <p style="font-size:15px;line-height:1.5;margin:0 0 16px">{intro}</p>
+{details}  <p style="margin:0 0 24px">
+    <a href="{map_link}"
+       style="display:inline-block;padding:12px 28px;background:#2d6a4f;color:#fff;
+              text-decoration:none;border-radius:10px;font-weight:600;font-size:15px">
+      {button}
+    </a>
+  </p>
+  <p style="font-size:12px;color:#999;word-break:break-all;margin:0 0 28px">{map_link}</p>
+  <div style="border:1px solid #d8e6df;background:#f4faf7;border-radius:10px;padding:14px 16px">
+    <p style="font-size:14px;font-weight:600;margin:0 0 6px">{calque_title}</p>
+    <p style="font-size:14px;line-height:1.5;color:#333;margin:0">{calque_body}</p>
   </div>
 """
     return subject, _wrap_html(body)
