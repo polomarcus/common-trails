@@ -499,6 +499,16 @@ async def import_files(
         if not sync_mode and created_activity_ids:
             heatmap_status = trigger
 
+        # Batch end: recap email (first contribution / large batch only).
+        # Awaited here, not a background task: CPU is only guaranteed while a
+        # request is open and this is the batch's last one. Never raises; a
+        # batch that does not qualify costs two small queries.
+        from app.services.import_recap import send_files_recap
+
+        await run_in_threadpool(
+            send_files_recap, current_user.user_id, current_user.email, recorded_consent_id,
+        )
+
     return ImportResult(
         imported=imported,
         skipped=skipped,

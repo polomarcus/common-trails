@@ -783,6 +783,7 @@ def _notify_archive_terminal(
         to, locale = contact
         if status == "done":
             subject, html = email_service.render_archive_done_email(
+                map_view=_archive_map_view(archive_id),
                 imported=counts.get("imported", 0),
                 skipped=counts.get("skipped", 0),
                 skipped_no_sport=counts.get("skipped_no_sport", 0),
@@ -797,6 +798,29 @@ def _notify_archive_terminal(
         email_service.send_email(to, subject, html)
     except Exception:
         log.warning("terminal email for archive %s failed", archive_id, exc_info=True)
+
+
+def _archive_map_view(archive_id: str) -> email_service.MapView | None:
+    """Map view framing what the archive's owner imported since the archive
+    was created — where the done email's "see the map" link opens. ``None``
+    (bare map link) when there is nothing to frame or the lookup fails."""
+    from app.db.session import SessionLocal
+    from app.services.import_recap import import_map_view
+
+    try:
+        db = SessionLocal()
+        try:
+            row = db.execute(sa_text(
+                "SELECT user_id, created_at FROM pending_archives WHERE id = :id"
+            ), {"id": archive_id}).mappings().first()
+            if row is None or row["created_at"] is None:
+                return None
+            return import_map_view(db, row["user_id"], row["created_at"])
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001 — the link falls back to the bare map
+        log.warning("map view for archive %s failed", archive_id, exc_info=True)
+        return None
 
 
 def _archive_owner_contact(archive_id: str) -> tuple[str, str] | None:

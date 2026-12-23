@@ -46,6 +46,11 @@ ARCHIVE_START_EMAIL_MIN_SECONDS = float(
     os.environ.get("ARCHIVE_START_EMAIL_MIN_SECONDS", "180")
 )
 
+# Recap email after a loose GPX / FIT drop (``/imports/files``): always sent
+# for a rider's first contribution, then only for a batch of at least this many
+# imported rides — a rider who drops one ride after each outing gets no email.
+FILES_RECAP_MIN_IMPORTED = int(os.environ.get("FILES_RECAP_MIN_IMPORTED", "5"))
+
 def expand_sport(sport: str) -> list[str]:
     """Expand 'offroad' into its component sports for aggregation queries.
 

@@ -79,6 +79,7 @@ Les URLs `.run.app` doivent correspondre octet pour octet à l'audience OIDC
 |---|---|---|---|---|
 | `ADMIN_NOTIFY_EMAIL` | *(vide : aucune notification)* | — | `paul@epauler.fr` | Destinataire du mail « nouveau compte confirmé » (première connexion d'un compte) |
 | `EMAIL_FROM` | `Chemins Communs <onboarding@resend.dev>` | — | `Chemins Communs <no-reply@chemins-communs.fr>` | Expéditeur (services + jobs drain/rappel) |
+| `FILES_RECAP_MIN_IMPORTED` | `5` | — | *(défaut)* | Récap par email après un dépôt GPX / FIT : toujours pour la première contribution, ensuite seulement à partir de ce nombre de sorties importées dans le lot |
 | `RESEND_API_KEY` | vide (envoi no-op) | — | secret | API Resend |
 
 ## Frontend (compilé dans l'export statique)
