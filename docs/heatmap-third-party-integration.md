@@ -136,32 +136,32 @@ curl https://chemins-communs.fr/export/heatmap
     {
       "format": "pmtiles",
       "mime": "application/vnd.pmtiles",
-      "url": "https://storage.googleapis.com/common-trails-heatmap-prod/heatmap-display.pmtiles",
+      "url": "https://chemins-communs.fr/tiles/heatmap-display.pmtiles",
       "note": "All sports, full region. Use with MapLibre / pmtiles.js."
     },
     {
       "format": "raster",
       "mime": "image/png",
-      "url": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-bike/tiles.json",
-      "template": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-bike/{z}/{x}/{y}.png",
+      "url": "https://chemins-communs.fr/tiles/raster-bike/tiles.json",
+      "template": "https://chemins-communs.fr/tiles/raster-bike/{z}/{x}/{y}.png",
       "minzoom": 6,
       "maxzoom": 14,
       "style": "https://chemins-communs.fr/tiles/calque/bike/style.json",
       "styles": { "bike": "https://chemins-communs.fr/tiles/calque/bike/style.json", "road": "…" },
       "sports": {
-        "bike": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-bike/{z}/{x}/{y}.png",
-        "road": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png",
-        "gravel": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-gravel/{z}/{x}/{y}.png",
-        "mtb": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-mtb/{z}/{x}/{y}.png",
-        "running": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-running/{z}/{x}/{y}.png",
-        "offroad": "https://storage.googleapis.com/common-trails-heatmap-prod/raster-offroad/{z}/{x}/{y}.png"
+        "bike": "https://chemins-communs.fr/tiles/raster-bike/{z}/{x}/{y}.png",
+        "road": "https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png",
+        "gravel": "https://chemins-communs.fr/tiles/raster-gravel/{z}/{x}/{y}.png",
+        "mtb": "https://chemins-communs.fr/tiles/raster-mtb/{z}/{x}/{y}.png",
+        "running": "https://chemins-communs.fr/tiles/raster-running/{z}/{x}/{y}.png",
+        "offroad": "https://chemins-communs.fr/tiles/raster-offroad/{z}/{x}/{y}.png"
       },
       "note": "Pre-rendered raster XYZ tile pyramids (the 'calques'): ..."
     },
     {
       "format": "geojsonl",
       "mime": "application/geo+json",
-      "url": "https://storage.googleapis.com/common-trails-heatmap-prod/heatmap-display.geojsonl.gz",
+      "url": "https://chemins-communs.fr/tiles/heatmap-display.geojsonl.gz",
       "note": "Full-region newline-delimited GeoJSON (gzipped), one LineString per aggregated way. Static pre-built artifact."
     }
   ]
@@ -171,9 +171,11 @@ curl https://chemins-communs.fr/export/heatmap
 **Everything is a pre-computed static artifact.** There is no on-demand tile
 build, no per-request bbox query, no async job — a rebuild (event-driven, after new contributions) is the
 single source of truth, so a deleted trace propagates out on the next build.
-Every `url` points at a public Google Cloud Storage object (CDN-backed, no
-auth); those exact paths could change as we evolve the pipeline, so **fetch the
-discovery endpoint at integration time rather than hard-coding the GCS path**
+Every `url` is public (no auth, `access-control-allow-origin: *`) and served
+from `https://chemins-communs.fr/tiles/`, which relays the public bucket (large
+downloads answer a 302 to the storage object). Those exact paths could change as
+we evolve the pipeline, so **fetch the discovery endpoint at integration time
+rather than hard-coding a path** — it is readable from any origin
 (the snippet in Recipe 1 below does this).
 
 The two file downloads also have stable redirect endpoints that 302 to the
@@ -303,7 +305,7 @@ versioned path:
 GET /export/heatmap            # discovery
 # response includes:
 {
-  "pinned_url": "https://storage.googleapis.com/common-trails-heatmap-prod/heatmap-display-v{N}.pmtiles",
+  "pinned_url": "https://chemins-communs.fr/tiles/heatmap-display-v{N}.pmtiles",
   "version": "v18493-a7c2e1f0",
   "captured_at": "2026-06-11T03:00:00Z",
   "edge_count": 1923847

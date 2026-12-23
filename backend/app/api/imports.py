@@ -52,11 +52,22 @@ MAX_OPEN_ARCHIVES_PER_USER = int(os.environ.get("MAX_OPEN_ARCHIVES_PER_USER", "5
 MAX_ARCHIVE_INITS_PER_DAY = int(os.environ.get("MAX_ARCHIVE_INITS_PER_DAY", "20"))
 
 
+class ImportReason(BaseModel):
+    """Why one file (or zip member) was not imported — a stable CODE the UI
+    translates, next to the free-text ``errors`` kept for older clients.
+
+    ``duplicate`` | ``out_of_scope`` | ``unknown_sport`` (skipped) ·
+    ``unreadable`` | ``too_dense`` | ``server_error`` (failed)."""
+    file: str
+    code: str
+
+
 class ImportResult(BaseModel):
     imported: int
     skipped: int
     failed: int
     errors: list[str]
+    reasons: list[ImportReason] = []
     activity_ids: list[str]
     heatmap_status: str  # "queued" | "inline" | "skipped" | "done"
     # ODbL contribution-consent audit row backing THIS upload (gap #7).
@@ -205,6 +216,11 @@ async def import_files(
     is_zip = filename.endswith(".zip")
     parsed_list: list[dict] = []
     errors: list[str] = []
+    reasons: list[ImportReason] = []
+    upload_label = file.filename or "upload"
+
+    def _why(code: str, label: str | None = None) -> None:
+        reasons.append(ImportReason(file=label or upload_label, code=code))
 
     # Dense-coordinate DoS cap — same as /gpx/upload. Applied per parsed
     # item, regardless of source format (single .gpx, single .fit, or
@@ -222,6 +238,7 @@ async def import_files(
                 f"{label}: too many coordinates ({cc} > {MAX_COORDS_PER_FILE}); "
                 "split or simplify the trace",
             )
+            _why("too_dense", label)
             return False
         return True
 
@@ -245,11 +262,13 @@ async def import_files(
                 parsed_list.append(parsed)
         except gpx_service.TraceTooDenseError as exc:
             errors.append(f"{filename or 'upload.gpx'}: {exc}")
+            _why("too_dense")
         except gpx_service.ParserBusyError as exc:
             raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "10"}) from exc
         except Exception:
             log.info("imports/files: GPX parse failed (user=%s)", current_user.user_id, exc_info=True)
             errors.append("GPX parse error: invalid or corrupted file")
+            _why("unreadable")
 
     elif filename.endswith(".fit"):
         if len(content) > gpx_service.MAX_GPX_SIZE:
@@ -267,11 +286,13 @@ async def import_files(
             raise HTTPException(status_code=422, detail="FIT file support not installed (pip install fitparse)") from None
         except gpx_service.TraceTooDenseError as exc:
             errors.append(f"{filename or 'upload.fit'}: {exc}")
+            _why("too_dense")
         except gpx_service.ParserBusyError as exc:
             raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "10"}) from exc
         except Exception:
             log.info("imports/files: FIT parse failed (user=%s)", current_user.user_id, exc_info=True)
             errors.append("FIT parse error: invalid or corrupted file")
+            _why("unreadable")
 
     elif filename.endswith(".zip"):
         try:
@@ -287,6 +308,7 @@ async def import_files(
             label = item.get("source_file", "?")
             if "error" in item:
                 errors.append(f"{label}: {item['error']}")
+                _why("unreadable", label)
                 continue
             if _check_coord_cap(item, label):
                 parsed_list.append(item)
@@ -315,9 +337,9 @@ async def import_files(
             # heatmap. See [[feedback_skip_beats_pollute_heatmap]].
             if parsed.get("skip_reason"):
                 skipped += 1
-                errors.append(
-                    f"{parsed.get('source_file', '?')}: {parsed['skip_reason']}",
-                )
+                member = parsed.get("source_file") or upload_label
+                errors.append(f"{member}: {parsed['skip_reason']}")
+                _why("out_of_scope", member)
                 continue
 
             # Sport cascade — SSOT `strava_utils.resolve_sport_cascade`
@@ -353,6 +375,7 @@ async def import_files(
                     "sport inconnu — choisissez le sport de cette trace "
                     "(unknown sport: pick one)",
                 )
+                _why("unknown_sport", parsed.get("source_file"))
                 continue
 
             activity_data = {
@@ -391,7 +414,10 @@ async def import_files(
                 if community_ok:
                     created_activity_ids.append(result["activity_id"])
             else:
+                # ``already_exists``: same file hash, or the same ride already
+                # there. The most common skip — say so instead of a bare count.
                 skipped += 1
+                _why("duplicate", parsed.get("source_file"))
         except Exception:
             failed += 1
             # Details (DB / ingest internals) stay in the server logs.
@@ -399,6 +425,7 @@ async def import_files(
             errors.append(
                 f"{parsed.get('source_file') or file.filename or '?'}: import failed (server error)",
             )
+            _why("server_error", parsed.get("source_file"))
 
     # Archive raw upload to uploads bucket (safety net for heatmap rebuild).
     # For single-file uploads, key by the activity_id (one file, one row).
@@ -477,6 +504,7 @@ async def import_files(
         skipped=skipped,
         failed=failed,
         errors=errors,
+        reasons=reasons,
         activity_ids=activity_ids,
         heatmap_status=heatmap_status,
         consent_id=recorded_consent_id,

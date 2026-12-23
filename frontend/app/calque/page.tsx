@@ -12,13 +12,14 @@ import {
 // overlay. "Vélo" (bike) is the default instead — every CYCLING sport in one
 // layer, so a planner adds one overlay rather than three; the per-sport ones
 // stay for who wants only gravel, only MTB… Chips mirror the map/home sports.
-const SPORTS: { key: CalqueKey; emoji: string; label: string }[] = [
-  { key: 'bike', emoji: '🚲', label: 'Vélo' },
-  { key: 'road', emoji: '🚴', label: 'Route' },
-  { key: 'gravel', emoji: '🪨', label: 'Gravel' },
-  { key: 'mtb', emoji: '⛰️', label: 'VTT' },
-  { key: 'offroad', emoji: '🌿', label: 'Off-road' },
-  { key: 'running', emoji: '🏃', label: 'Course' },
+// Labels come from the shared `sport.*` keys (translated), not hard-coded French.
+const SPORTS: { key: CalqueKey; emoji: string }[] = [
+  { key: 'bike', emoji: '🚲' },
+  { key: 'road', emoji: '🚴' },
+  { key: 'gravel', emoji: '🪨' },
+  { key: 'mtb', emoji: '⛰️' },
+  { key: 'offroad', emoji: '🌿' },
+  { key: 'running', emoji: '🏃' },
 ];
 
 // Each tool takes a different kind of address and has its own menus: the steps
@@ -234,6 +235,7 @@ function ToolPicker({ t, tool, setTool }: { t: T; tool: Tool; setTool: (v: Tool)
 // Sport picker — swaps the address between the bike + per-sport calques.
 
 function SportPicker({ sport, setSport }: { sport: CalqueKey; setSport: (s: CalqueKey) => void }) {
+  const t = useT();
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
       {SPORTS.map((s) => {
@@ -247,7 +249,7 @@ function SportPicker({ sport, setSport }: { sport: CalqueKey; setSport: (s: Calq
             data-testid={`calque-sport-${s.key}`}
             style={chipStyle(on)}
           >
-            <span aria-hidden="true">{s.emoji}</span> {s.label}
+            <span aria-hidden="true">{s.emoji}</span> {t(`sport.${s.key}`)}
           </button>
         );
       })}

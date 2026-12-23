@@ -24,7 +24,7 @@ Three pre-computed artifacts, all published by ``app.jobs.build_pmtiles``:
   one URL, no download.
 - **GeoJSONL** — the full national newline-delimited-GeoJSON aggregation
   (gzipped) the raw PMTiles render from. ``GET /export/heatmap.geojsonl`` 302s
-  to the static GCS object. gpx.studio / QGIS / web tooling.
+  to the static GCS object. QGIS / ogr2ogr / web tooling.
 
 Backend never proxies any binary — every download is a 302 to the public GCS
 object, keeping Cloud Run free of multi-MB transfers.
@@ -425,7 +425,7 @@ async def heatmap_discovery() -> dict[str, Any]:
         mime="application/geo+json",
         note=(
             "Full-region newline-delimited GeoJSON (gzipped), one LineString "
-            "per aggregated way. Static pre-built artifact. gpx.studio / QGIS."
+            "per aggregated way. Static pre-built artifact. QGIS / ogr2ogr."
         ),
     ).as_dict()
 

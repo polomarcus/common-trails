@@ -39,7 +39,7 @@ const en: Translations = {
   'export.calque.tutorialCta': "Step-by-step guide: gpx.studio, VisuGPX, per sport",
   'export.downloads.legend': 'Downloads',
   'export.pmtiles.desc': '— vector tiles, all of France, MapLibre / pmtiles.js',
-  'export.geojsonl.desc': '— newline-delimited GeoJSON (gzip), all of France, gpx.studio / QGIS',
+  'export.geojsonl.desc': '— newline-delimited GeoJSON (gzip), all of France, for QGIS / ogr2ogr',
   'export.odbl.before': 'I accept the ',
   'export.odbl.after': ' licence (attribution “© CHEMINS COMMUNS contributors” required, share-alike).',
   'export.cancel': 'Cancel',
@@ -145,8 +145,8 @@ const en: Translations = {
   'home.stats.km': 'km of paths',
   'home.community.title': "What's a heatmap, and why does it matter?",
   'home.community.text': "A heatmap colours paths by how many cyclists actually ride them. The more a path is ridden, the more it stands out, from pale pink to deep burgundy: at a glance you see the routes locals prefer, and the ones they avoid.\n\nStrava popularised the idea but locked it behind a paywall. Here it's open and collective: every trace you import enriches the map for everyone, under the ODbL licence. Your start and end points are masked to protect your home address.",
-  'home.elevation.title': 'Elevation profile & surfaces',
-  'home.elevation.desc': 'Copernicus DEM altitude, slope-coloured profile, surface estimation with confidence index. D+ and D- on every trace.',
+  'home.elevation.title': 'Elevation profile',
+  'home.elevation.desc': 'Slope-coloured profile, D+ and D- computed from the altitude recorded in your trace.',
   'home.trails.desc': 'Forest defence tracks (DFCI) and marked trails (GR, GRP, GT, PR, EuroVelo) shown on the map.',
   'home.openSource.text': "Your GPS shouldn't enrich closed platforms. Here, every shared trace stays a common good — open data ODbL, source code AGPLv3.",
   // Hero overlay + section headings (previously hardcoded FR literals → caused
@@ -176,7 +176,7 @@ const en: Translations = {
   'home.step2.strava': 'Strava',
   'home.step2.garmin': 'Garmin',
   'home.step3.title': 'Build real routes',
-  'home.step3.desc': "Never built a route before? Follow the brightest trails: the heatmap gives you a clean GPX, ready for gpx.studio, VisuGPX or your GPS device.",
+  'home.step3.desc': "Never built a route before? Show the heatmap as an overlay in gpx.studio or VisuGPX, follow the brightest trails and draw your route on top.",
   "home.calque.title": "🗺️ Use the heatmap as an overlay",
   "home.calque.intro": "Show the heatmap underneath in gpx.studio and draw your route on top. One minute: “Settings” → “Map layers...” → “Custom layers”, paste this URL and pick “Overlay”:",
   "home.calque.copy": "Copy",
@@ -335,8 +335,8 @@ const en: Translations = {
   'strava.signupToContribute': 'Create your account to contribute',
   'strava.signupToContributeSub': 'Free, one email — your consent to share is tied to your account.',
   'strava.depositTitle': 'Drop my traces',
-  'strava.depositSub': 'GPX, FIT or ZIP — multiple files accepted.',
-  'strava.stravaHelpSummary': 'Using Strava? Request your archive in 3 minutes',
+  'strava.depositSub': 'GPX, FIT or ZIP — several GPX/FIT at once, one ZIP archive per upload.',
+  'strava.stravaHelpSummary': 'Using Strava? Request your archive (3 minutes, then Strava emails it to you)',
   'strava.garminHelpSummary': 'Using Garmin? Export your data in 2 clicks',
   'strava.garminHelpBody': 'Go to Garmin Connect › Account Data › Export Your Data, download the .zip archive and drop it here. Tip: dropping your individual GPX files (Activities) is often faster than one big export.',
   'strava.garminHelpLink': 'Export my Garmin data →',
@@ -354,10 +354,10 @@ const en: Translations = {
   'strava.archive.s2': 'Under {exportLink} → "Request Your Archive" button → "Get Started"',
   'strava.archive.s2LinkLabel': '"Download or Delete Your Account"',
   'strava.archive.s3': 'Strava emails you a download link (this can take several days).',
-  'strava.archive.s4': 'Download the .zip file, then drop it below.',
+  'strava.archive.s4': 'Download the .zip file, then drop it in the drop zone on this page.',
   'strava.archive.helpLink': 'How to — official Strava guide',
   'strava.archive.exportPageLink': 'Open my Strava data export page',
-  'strava.archive.dropOnHero': 'Once the ZIP lands in your inbox, just drop it in the zone above.',
+  'strava.archive.dropOnHero': 'Once the ZIP lands in your inbox, just drop it in the drop zone on this page.',
   // ⚠️ LEGAL WORDING (consent v5) — any material change here must bump
   // CONTRIBUTION_CONSENT_VERSION (lib/strava-archive-consent.ts). The second
   // sentence is the dual-licensing grant.
@@ -377,6 +377,13 @@ const en: Translations = {
   'strava.archive.leaveWarning': 'Upload in progress — leaving the page will interrupt it.',
   'strava.pickSportFirst': 'First choose the sport of these traces (above).',
   'strava.filesIgnored': '{count} file(s) ignored: {names}',
+  'strava.skippedReasons': 'Skipped, and why:',
+  'strava.reason.duplicate': "already imported (duplicate)",
+  'strava.reason.out_of_scope': "out-of-scope activity (neither outdoor cycling nor running)",
+  'strava.reason.unknown_sport': "unknown sport — pick the sport of these tracks and send the file again",
+  'strava.reason.unreadable': "unreadable or corrupted file",
+  'strava.reason.too_dense': "track too dense — simplify or split it",
+  'strava.reason.server_error': "server error — try again in a moment",
   'strava.recap.files': '{count} file(s) don\'t specify their sport: they will be filed as {sport}.',
   'strava.recap.archiveSport': 'Files in this archive with no sport will be filed as {sport}.',
   'strava.recap.archiveNoSport': 'Files in this archive with no sport will be skipped.',
@@ -834,7 +841,7 @@ const en: Translations = {
 
   // ── Long-running import reassurance + post-login notifications ──────────────
   // ── Import progress flow (stepper, ETA, phase titles) ──────────────────────
-  'strava.heatNote': ' — your tracks will appear on the heatmap in a few minutes',
+  'strava.heatNote': ' — your tracks will join the community heatmap at its next update, usually within the hour',
   'strava.importingFiles': 'Importing {count} file(s)…',
   // ── Strava import wizard — strings previously hardcoded in app/strava/page.tsx ──
   'strava.communityMap': 'Community map',
