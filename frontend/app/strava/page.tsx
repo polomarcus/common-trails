@@ -29,6 +29,7 @@ import { fetchContributionStatus } from '@/lib/contribution-status';
 import { useI18n } from '@/lib/i18n';
 import ContributionDropzone from '@/components/ContributionDropzone';
 import StravaArchiveImport from '@/components/StravaArchiveImport';
+import QuickExportGuide from '@/components/QuickExportGuide';
 import EmailLoginForm from '@/components/EmailLoginForm';
 
 /**
@@ -125,15 +126,6 @@ export default function StravaPage() {
     return () => { cancelled = true; };
   }, [ready, token]);
 
-  // Subtitle "your Strava export" link → reveal + scroll to the on-page
-  // "Using Strava? Request your archive" how-to (the collapsed <details>).
-  const openStravaHelp = () => {
-    const el = document.getElementById('strava-help') as HTMLDetailsElement | null;
-    if (!el) return;
-    el.open = true;
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
   // ── The compact "how it flows" strip — 3 steps, scans in one glance. ──
   const flowSteps = [
     { n: '1', label: t('strava.flow.step1') },
@@ -224,14 +216,10 @@ export default function StravaPage() {
             </div>
           )}
 
-          {/* ── How to get your data — Strava / Garmin, right at the top
-                 (Paul, 2026-08-09: "droit au but", these 2 parts tout en haut). */}
-          <div style={{ marginBottom: 20 }}>
-            <StravaHelpDetails>
-              <StravaArchiveImport />
-            </StravaHelpDetails>
-            <GarminHelpDetails />
-          </div>
+          {/* ── The fast path first: a few recent rides, per platform, no
+                 waiting. The full-history archive (hours to days by email) is
+                 the "go further" option right under it. ── */}
+          <QuickExportGuide />
 
           {/* ── 3-step flow strip — the how-to at a glance ── */}
           <ol data-testid="strava-flow-strip" style={{
@@ -311,6 +299,22 @@ export default function StravaPage() {
               <ContributionDropzone />
             </section>
           )}
+          {/* ── "Go further": the whole history — Strava / Garmin archives.
+                 BELOW the dropzone, so the quick guide's "drop them just
+                 below" is literally true and the two-minute path stays one
+                 screen. The dropzone's archive block links here (#strava-help). */}
+          <div style={{ marginTop: 20 }}>
+            <p data-testid="full-history-title" style={{ color: 'rgba(255,255,255,0.8)', fontSize: 13, fontWeight: 700, margin: '0 0 2px' }}>
+              {t('strava.fullHistoryTitle')}
+            </p>
+            <p style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12, lineHeight: 1.5, margin: '0 0 4px' }}>
+              {t('strava.fullHistorySub')}
+            </p>
+            <StravaHelpDetails>
+              <StravaArchiveImport />
+            </StravaHelpDetails>
+            <GarminHelpDetails />
+          </div>
         </div>
 
         {/* Footer */}
