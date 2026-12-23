@@ -51,15 +51,35 @@ Déclenché sur **chaque push sur `main`** (donc chaque PR mergée) et en
 `workflow_dispatch` (paramètre `tag` optionnel). Concurrence `deploy-prod`,
 sans annulation d'un déploiement en cours. Étapes :
 
-1. Auth GCP (`GCP_SA_KEY`), Node 22.
-2. Build de l'export statique avec `NEXT_PUBLIC_API_URL=""` et
+1. Job `frontend`, sans accès à GCP : Node 22, `npm ci`, build de l'export
+   statique avec `NEXT_PUBLIC_API_URL=""` et
    `NEXT_PUBLIC_HEATMAP_URL=https://chemins-communs.fr/tiles/heatmap-display.pmtiles`,
-   copié dans `backend/static-frontend`.
+   transmis au job suivant (artefact).
+2. Job `deploy` : export copié dans `backend/static-frontend`, puis connexion à
+   GCP **sans clé** (voir ci-dessous).
 3. Build + push de l'image `api:<sha>` (linux/amd64) dans Artifact Registry.
 4. `DEPLOY_YES=1 bash scripts/deploy-prod.sh <sha>` : services web + worker et
    synchro des 6 jobs (image, mémoire, env, secrets). Pas de terraform.
 5. Healthchecks post-déploiement : web `https://chemins-communs.fr/api/health/live`,
    worker `/readyz` (vérifie la connexion DB). Un échec rend le CD rouge.
+
+### Connexion à GCP sans clé
+
+Le workflow n'utilise aucune clé de compte de service. Le job `deploy`
+échange son jeton GitHub contre un jeton GCP de courte durée (Workload Identity
+Federation). GCP n'accepte que **ce dépôt**, **ce fichier de workflow** et la
+branche **`main`** : un fork, une PR ou un autre workflow est refusé. Renommer
+`deploy-gcp.yml` casse donc le CD tant que la condition n'est pas mise à jour.
+
+Accès et droits sont décrits dans `scripts/setup-github-cd-access.sh` (affiche
+les commandes ; `--apply` les exécute, par un propriétaire du projet). Si
+`deploy-prod.sh` gère une nouvelle ressource, y ajouter le droit correspondant.
+
+Ne pas lancer de code npm dans le job `deploy`, ni donner `id-token: write` au
+job `frontend` (vérifié par `backend/tests/test_deploy_keyless.py`).
+
+Un fork qui déploie son propre projet adapte les identifiants en tête du script
+et dans `deploy-gcp.yml`.
 
 Doctrine de déploiement : [`prod-deploy.md`](prod-deploy.md).
 

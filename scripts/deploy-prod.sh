@@ -4,7 +4,7 @@
 #
 # WHY THIS EXISTS
 #   Prod is deployed by the deploy-gcp.yml workflow (CD on EVERY push to main
-#   since 2026-08-10, + manual workflow_dispatch; runs as the deploy-github SA),
+#   since 2026-08-10, + manual workflow_dispatch; runs as the github-cd SA),
 #   or by running THIS script locally. NOT terraform: its state
 #   still references the DELETED old resources, so any `apply` recreates them
 #   (the ~€65/mo trap). Do NOT hand-type `gcloud run deploy` and do NOT
@@ -768,7 +768,7 @@ for job in "${JOBS[@]}"; do
     fi
   fi
   # Assert the scheduler SA can RUN this job (least privilege: run.invoker on
-  # the job only). Needs run.jobs.setIamPolicy on the deployer (deploy-github
+  # the job only). Needs run.jobs.setIamPolicy on the deployer (github-cd
   # has it via project roles/run.admin).
   job_invoker="$(job_scheduler_invoker_for "$job")"
   if [[ -n "$job_invoker" ]]; then
