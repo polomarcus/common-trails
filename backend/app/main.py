@@ -764,7 +764,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
 )
-# Shared "Ma heatmap" links (/s/…): CORS `*` without credentials, Origin /
+# Shared "Ma heatmap" links (/s/…) and the public export (/export/heatmap*):
+# CORS `*` without credentials, Origin /
 # Cookie / Authorization stripped — must wrap the credentialed CORSMiddleware
 # above (added after it = outer). Every other path is untouched.
 app.add_middleware(SharedHeatmapCORSMiddleware)
