@@ -67,8 +67,10 @@ TILE_PX = 256
 # VisuGPX): thin, semi-transparent lines, light pink = rare → burgundy =
 # frequent, exactly the read of the site's map. The three ramps below MIRROR
 # ``frontend/lib/community-heatmap-layers.ts`` (HEAT_RAMP_STOPS,
-# LINE_OPACITY_RAMP, LINE_WIDTH_RAMP) — ``tests/test_calque_style_ssot.py``
-# fails when they drift. They replaced a five-colour green → magenta palette
+# LINE_OPACITY_RAMP, LINE_WIDTH_RAMP) —
+# ``tests/test_calque_tiles.py::test_backend_ramps_mirror_the_site`` fails when
+# they drift (CI mounts the frontend file for it). They replaced a
+# five-colour green → magenta palette
 # with 1-5 px opaque lines, which hid the road underneath and turned into
 # solid blocks once a planner over-zoomed the tile.
 

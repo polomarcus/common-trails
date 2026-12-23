@@ -16,6 +16,7 @@ from __future__ import annotations
 import gzip
 import io
 import json
+import os
 import re
 import struct
 from datetime import UTC, datetime
@@ -137,6 +138,11 @@ def test_backend_ramps_mirror_the_site():
             ts = candidate.read_text()
             break
     if ts is None:
+        # CI mounts ./frontend/lib (docker-compose.backend.yml): a missing file
+        # there means the guard silently stopped guarding — fail, don't skip.
+        # The skip is only for a local run where ./backend alone is mounted.
+        if os.environ.get("CI"):
+            pytest.fail("frontend/lib/community-heatmap-layers.ts not mounted in CI")
         pytest.skip("frontend/lib/community-heatmap-layers.ts not mounted")
 
     def nums(text: str) -> tuple[float, ...]:
