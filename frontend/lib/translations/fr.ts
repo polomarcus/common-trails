@@ -930,6 +930,7 @@ const fr: Translations = {
   'map.toolbar.exportTitle': 'Télécharger la heatmap communautaire (PMTiles / GPX / GeoJSON — pour gpx.studio, VisuGPX · ODbL)',
   'map.toolbar.exportAria': 'Télécharger la heatmap communautaire',
   'map.toolbar.exportBtn': '⬇️ Exporter',
+  'map.toolbar.overlayLink': 'Calque gpx.studio',
   'map.toolbar.exportSection': 'Exporter',
   'map.toolbar.exploreModeOn': '🔍 Mode exploration',
   'map.toolbar.exploreModeOff': '🔍 Explorer la heatmap',
