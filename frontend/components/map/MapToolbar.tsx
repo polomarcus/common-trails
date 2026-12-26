@@ -134,6 +134,12 @@ export default function MapToolbar(props: MapToolbarProps) {
         @media (min-width: 641px) {
           .map-toolbar .mt-label-short { display: none; }
         }
+        /* Tablet widths: the one-line toolbar has no room for one more link
+           (it pushed the account button off screen around 820–930px). The
+           same entry stays in the Calques menu. */
+        @media (max-width: 960px) {
+          .map-toolbar .mt-overlay-link { display: none !important; }
+        }
       `}</style>
       <Link href="/" className="mt-brand" style={{ fontWeight: 700, color: '#2d6a4f', fontSize: 14, textDecoration: 'none', flexShrink: 0, letterSpacing: '-0.01em' }}>
         CHEMINS COMMUNS
@@ -151,7 +157,7 @@ export default function MapToolbar(props: MapToolbarProps) {
         <Link
           key={href}
           href={href}
-          className="mt-hide-mobile"
+          className={href === '/calque' ? 'mt-hide-mobile mt-overlay-link' : 'mt-hide-mobile'}
           data-testid={href === '/calque' ? 'map-toolbar-calque' : undefined}
           style={{
             whiteSpace: 'nowrap',
