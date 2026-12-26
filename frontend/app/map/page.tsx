@@ -13,6 +13,7 @@ import { type GpxPreviewData, waypointsToGpx, parseGpxFile } from '@/lib/gpx-uti
 import { BASEMAPS } from '@/lib/basemap-styles';
 import { ImportModal } from '@/components/map/MapModals';
 import ExportHeatmapModal from '@/components/ExportHeatmapModal';
+import { sportLabel } from '@/lib/sport-label';
 import MapToolbar from '@/components/map/MapToolbar';
 import MapLegend from '@/components/map/MapLegend';
 import SelectedActivityCard from '@/components/map/SelectedActivityCard';
@@ -557,7 +558,6 @@ export default function MapPage() {
           fontSize: 13,
           zIndex: 999,
         }}>
-          <span style={{ fontSize: 15 }}>🧪</span>
           <span>
             {t('map.betaBanner')}
             <a href="/strava" style={{ color: '#90edb5', marginLeft: 6, fontWeight: 700, textDecoration: 'underline' }}>
@@ -951,7 +951,7 @@ export default function MapPage() {
         )}
 
         {/* ── Heatmap explore popup ── */}
-        {heatmapPopup && exploreMode && (
+        {heatmapPopup && (
           <div
             style={{
               position: 'absolute',
@@ -977,7 +977,7 @@ export default function MapPage() {
             </div>
             {heatmapPopup.sport && (
               <div style={{ fontSize: 11, color: '#888', textTransform: 'uppercase', marginBottom: 8 }}>
-                {heatmapPopup.sport}
+                {sportLabel(heatmapPopup.sport, t)}
               </div>
             )}
             {/* Direction display — gravel/mtb/offroad only, arrows oriented along path.
@@ -1051,7 +1051,7 @@ export default function MapPage() {
         )}
 
         {/* Heatmap hover tooltip (non-explore mode) */}
-        {heatHover && !exploreMode && (
+        {heatHover && !exploreMode && !heatmapPopup && (
           <div
             style={{
               position: 'absolute',
@@ -1075,7 +1075,7 @@ export default function MapPage() {
                   <span key={s.sport}>
                     {i > 0 && ' · '}
                     {t('map.passes', { count: s.passCount, s: s.passCount > 1 ? 's' : '', es: s.passCount > 1 ? 'es' : '' })}{' '}
-                    <span style={{ textTransform: 'uppercase' }}>{s.sport}</span>
+                    <span style={{ textTransform: 'uppercase' }}>{sportLabel(s.sport, t)}</span>
                   </span>
                 ))}
               </div>

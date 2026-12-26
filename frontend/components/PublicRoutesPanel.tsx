@@ -182,11 +182,14 @@ export default memo(function PublicRoutesPanel({ mapInstance, routeMode, viewedR
   // Don't show panel when editing or viewing a specific route
   if (routeMode || viewedRouteId) return null;
   if (routes.length === 0) return null;
+  // Folded with nothing in view, the chip only said "0": leave the map clear.
+  if (collapsed && visible.length === 0) return null;
 
   return (
     <div style={{
       position: 'absolute',
-      bottom: 72,
+      // Above the legend, which itself sits above the beta banner.
+      bottom: 'calc(var(--beta-banner-h, 0px) + 72px)',
       left: 12,
       zIndex: 15,
       width: collapsed ? 'auto' : 260,

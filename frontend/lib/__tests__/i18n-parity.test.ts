@@ -321,7 +321,7 @@ describe('Map component sources — no hardcoded FR copy leaked back into the JS
 
   const pageSrc = strip('../../app/map/page.tsx');
   const pagePhrases: Array<[string, string]> = [
-    ['Segment heatmap', 'map.segmentHeatmap'],
+    ['Chemin emprunté', 'map.segmentHeatmap'],
     ['Ajouter une annotation', 'map.addAnnotation'],
     ['Comparaison', 'map.comparison'],
     ['Lien copié', 'map.linkCopied'],
