@@ -929,6 +929,7 @@ const en: Translations = {
   'map.toolbar.exportTitle': 'Download the community heatmap (PMTiles / GPX / GeoJSON — for gpx.studio, VisuGPX · ODbL)',
   'map.toolbar.exportAria': 'Download the community heatmap',
   'map.toolbar.exportBtn': '⬇️ Export',
+  'map.toolbar.overlayLink': 'gpx.studio overlay',
   'map.toolbar.exportSection': 'Export',
   'map.toolbar.exploreModeOn': '🔍 Explore mode',
   'map.toolbar.exploreModeOff': '🔍 Explore the heatmap',
