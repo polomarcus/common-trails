@@ -44,7 +44,7 @@ async def healthz() -> HealthResponse:
 
 
 @router.get("/readyz", response_model=ReadyResponse)
-def readyz(db: Session = Depends(get_db)) -> ReadyResponse:
+def readyz(db: Session = Depends(get_db, scope="function")) -> ReadyResponse:
     """Readiness probe — the DB answers and the startup data load has finished.
 
     * DB unreachable / stalled → **503** (the only failure mode).

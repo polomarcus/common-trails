@@ -47,7 +47,7 @@ class MarkReadResponse(BaseModel):
 @router.get("/me/notifications", response_model=NotificationList)
 async def list_notifications(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     unread_only: bool = Query(default=False),
     limit: int = Query(default=20, ge=1, le=100),
 ) -> NotificationList:
@@ -84,7 +84,7 @@ async def list_notifications(
 async def mark_read(
     notif_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> MarkReadResponse:
     """Mark a single notification as read. 404 if not owned by the caller."""
     user_id = current_user.user_id
@@ -106,7 +106,7 @@ async def mark_read(
 @router.post("/me/notifications/read_all", response_model=MarkReadResponse)
 async def mark_all_read(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> MarkReadResponse:
     """Mark every unread notification for the current user as read."""
     from sqlalchemy import update

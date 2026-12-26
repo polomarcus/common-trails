@@ -11,10 +11,18 @@ For prod with max_instances >= 2:
   DB_MAX_OVERFLOW=3
 → each backend uses at most 8 connections; 2 instances = 16 total,
    leaving ~6 for Cloud SQL proxy, admin sessions, and migrations.
-"""
-import os
-from collections.abc import Generator
 
+A synchronous checkout made on the event loop must never wait for a connection
+that only the event loop can give back: the whole server would freeze until
+the pool timeout. Hence the slots: whatever keeps a connection across an
+``await`` queues for one without blocking the loop, and there are fewer slots
+than connections (the rest is for code opening its own short ``SessionLocal()``).
+"""
+import asyncio
+import os
+from collections.abc import AsyncGenerator
+
+from fastapi import HTTPException
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -40,13 +48,31 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
-def get_db() -> Generator[Session]:
-    """FastAPI dependency — yields a DB session and closes it after."""
-    db = SessionLocal()
+# See module docstring. Responses that read the database while the client
+# downloads have their own slots: slow clients must not starve the other requests.
+request_slots = asyncio.Semaphore(_POOL_SIZE)
+stream_slots = asyncio.Semaphore(max(1, _MAX_OVERFLOW - 1))
+
+
+async def get_db() -> AsyncGenerator[Session]:
+    """FastAPI dependency — yields a DB session and closes it after.
+
+    Always ``Depends(get_db, scope="function")``: the connection and the slot
+    are given back before the response is sent, not after a slow client has
+    read it. 503 when no slot frees up within the pool timeout.
+    """
     try:
-        yield db
+        await asyncio.wait_for(request_slots.acquire(), _POOL_TIMEOUT)
+    except TimeoutError as exc:
+        raise HTTPException(503, "Service occupé, réessayez.", headers={"Retry-After": "10"}) from exc
+    try:
+        db = SessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
     finally:
-        db.close()
+        request_slots.release()
 
 
 def check_db_connection() -> bool:
