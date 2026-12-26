@@ -432,7 +432,13 @@ export function wireMapEventHandlers(
 
   // ── Heatmap explore mode: click, hover, cursor ────────────────────
   m.on('click', 'community-trails-hit', (e: any) => {
-    if (!refs.exploreModeRef.current) return;
+    // Outside explore mode a click on one of the rider's OWN traces selects
+    // that trace; anywhere else the counts open too. A phone has no hover, so
+    // without this the tooltip's numbers were unreachable there.
+    if (!refs.exploreModeRef.current) {
+      const own = m.queryRenderedFeatures(e.point, { layers: ['user-activities-hit'] });
+      if (own.length > 0) return;
+    }
     const feat = e.features?.[0];
     if (!feat) return;
     const pt = m.project(e.lngLat);
@@ -491,15 +497,21 @@ export function wireMapEventHandlers(
     });
   });
 
+  // The counts popup is pinned to the screen point that was clicked: once the
+  // map moves under it, it would point at another place. Close it instead.
+  for (const ev of ['dragstart', 'zoomstart']) {
+    m.on(ev, () => setters.setHeatmapPopup(null));
+  }
+
   // Deselect activity when clicking on empty map area
   m.on('click', (e: any) => {
+    const heatHits = m.queryRenderedFeatures(e.point, { layers: ['community-trails-hit'] });
     // In explore mode, don't deselect if clicking on a heatmap edge
-    if (refs.exploreModeRef.current) {
-      const heatHits = m.queryRenderedFeatures(e.point, { layers: ['community-trails-hit'] });
-      if (heatHits.length > 0) return;
-      setters.setHeatmapPopup(null);
-    }
+    if (refs.exploreModeRef.current && heatHits.length > 0) return;
     const hits = m.queryRenderedFeatures(e.point, { layers: ['user-activities-hit'] });
+    // The counts popup closes on a click that opens nothing: off the heatmap,
+    // or (outside explore mode) on one of the rider's own traces.
+    if (heatHits.length === 0 || hits.length > 0) setters.setHeatmapPopup(null);
     if (hits.length === 0) setters.setSelectedActivity(null);
   });
 

@@ -88,6 +88,11 @@ export function useHeatmapControl(
     setHeatmapPopup(null);
   }, [exploreMode, heatmapSport, heatmapDays]);
 
+  // …and when the heatmap itself is switched off: no card over an empty map.
+  useEffect(() => {
+    if (!heatmapEnabled) setHeatmapPopup(null);
+  }, [heatmapEnabled]);
+
   // Auto-sync heatmap sport to routing sport when in route mode
   useEffect(() => {
     if (routeMode && routeSport) {
