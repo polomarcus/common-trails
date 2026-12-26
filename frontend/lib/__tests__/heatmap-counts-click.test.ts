@@ -55,7 +55,7 @@ function wire(hitsByLayer: Record<string, unknown[]>, exploreMode: boolean) {
     if ((hitsByLayer['community-trails-hit'] || []).length) m.fire('click:community-trails-hit', e);
     m.fire('click', e);
   };
-  return { setters, click };
+  return { setters, click, m };
 }
 
 describe('/map — click on a heatmap path', () => {
@@ -91,6 +91,15 @@ describe('/map — click on a heatmap path', () => {
       click();
       expect(setters.setHeatmapPopup).toHaveBeenLastCalledWith(null);
     }
+  });
+});
+
+describe('/map — the counts popup follows nothing', () => {
+  it.each(['dragstart', 'zoomstart'])('closes when the map moves under it (%s)', (ev) => {
+    const { setters, click, m } = wire({ 'community-trails-hit': [HEAT_FEATURE] }, false);
+    click();
+    m.fire(ev, {});
+    expect(setters.setHeatmapPopup).toHaveBeenLastCalledWith(null);
   });
 });
 

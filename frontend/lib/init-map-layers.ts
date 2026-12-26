@@ -497,6 +497,12 @@ export function wireMapEventHandlers(
     });
   });
 
+  // The counts popup is pinned to the screen point that was clicked: once the
+  // map moves under it, it would point at another place. Close it instead.
+  for (const ev of ['dragstart', 'zoomstart']) {
+    m.on(ev, () => setters.setHeatmapPopup(null));
+  }
+
   // Deselect activity when clicking on empty map area
   m.on('click', (e: any) => {
     const heatHits = m.queryRenderedFeatures(e.point, { layers: ['community-trails-hit'] });
