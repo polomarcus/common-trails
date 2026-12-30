@@ -72,9 +72,11 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
     onViewTaken();
     if (new URLSearchParams(window.location.search).has('lat')) return;
     const [lons, lats] = [line.map((p) => p[0]), line.map((p) => p[1])];
+    // The panel covers the bottom of a phone, the left of a wide screen.
+    const phone = window.innerWidth <= 640;
     map.fitBounds(
       [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
-      { padding: 60, maxZoom: 15, animate: false },
+      { padding: phone ? { top: 40, right: 40, bottom: 270, left: 40 } : { top: 60, right: 60, bottom: 60, left: 400 }, maxZoom: 15, animate: false },
     );
   }, [map, opening, session, onViewTaken]);
 

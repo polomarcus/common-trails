@@ -37,6 +37,15 @@ export interface PlannerPanelProps {
 
 const SPORTS: PlannerSport[] = ['route', 'offroad', 'running'];
 
+/** Outlines, on a 24 × 24 grid. */
+const ICONS = {
+  undo: 'M9 14 4 9l5-5M4 9h10a5.5 5.5 0 0 1 0 11h-3',
+  redo: 'm15 14 5-5-5-5M20 9H10a5.5 5.5 0 0 0 0 11h3',
+  back: 'M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5',
+  reverse: 'M8 4 4 8l4 4M4 8h15M16 12l4 4-4 4M20 16H5',
+  clear: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+};
+
 const STYLE = `
 .planner {
   position: absolute; z-index: 25; left: 12px; top: 12px; width: 340px; box-sizing: border-box;
@@ -55,7 +64,7 @@ const STYLE = `
 }
 .planner-chip[aria-pressed="true"], .planner-option[aria-pressed="true"] { border-color: #1447e6; background: #eef2ff; color: #1447e6; font-weight: 700; }
 .planner-tool { font-size: 11px; line-height: 1.2; padding: 4px 2px; }
-.planner-tool span { display: block; font-size: 16px; line-height: 1.1; }
+.planner-tool svg { display: block; margin: 0 auto 2px; }
 .planner-action { font-weight: 700; border-color: #1a4731; color: #1a4731; min-height: 44px; }
 .planner-action.main { background: #1a4731; color: #fff; }
 .planner-note { border-radius: 8px; padding: 8px 10px; background: #f3f4f6; }
@@ -166,9 +175,12 @@ export default function PlannerPanel(props: PlannerPanelProps) {
     : count === 1 ? t('planner.hint.next')
     : t('planner.hint.edit');
 
-  const tool = (id: string, icon: string, onClick: () => void, enabled: boolean): ReactNode => (
+  const tool = (id: keyof typeof ICONS, onClick: () => void, enabled: boolean): ReactNode => (
     <button type="button" className="planner-tool" data-testid={`planner-${id}`} disabled={!enabled} onClick={onClick}>
-      <span aria-hidden="true">{icon}</span>{t(`planner.tool.${id}`)}
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={ICONS[id]} />
+      </svg>
+      {t(`planner.tool.${id}`)}
     </button>
   );
 
@@ -229,11 +241,11 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 
       {(count > 0 || state.canUndo) && (
         <div className="planner-row planner-block">
-          {tool('undo', '↶', props.onUndo, state.canUndo || busy)}
-          {tool('redo', '↷', props.onRedo, state.canRedo && !busy)}
-          {tool('back', '⟲', props.onBackToStart, drawn && !loop)}
-          {tool('reverse', '⇄', props.onReverse, drawn)}
-          {tool('clear', '✕', props.onClear, count > 0)}
+          {tool('undo', props.onUndo, state.canUndo || busy)}
+          {tool('redo', props.onRedo, state.canRedo && !busy)}
+          {tool('back', props.onBackToStart, drawn && !loop)}
+          {tool('reverse', props.onReverse, drawn)}
+          {tool('clear', props.onClear, count > 0)}
         </div>
       )}
 

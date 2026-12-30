@@ -145,6 +145,8 @@ export default function MapToolbar(props: MapToolbarProps) {
            same entry stays in the Calques menu. */
         @media (max-width: 960px) {
           .map-toolbar .mt-overlay-link { display: none !important; }
+          /* …and a second line rather than an account button out of reach. */
+          .map-toolbar { flex-wrap: wrap; }
         }
       `}</style>
       <Link href="/" className="mt-brand" style={{ fontWeight: 700, color: '#2d6a4f', fontSize: 14, textDecoration: 'none', flexShrink: 0, letterSpacing: '-0.01em' }}>
