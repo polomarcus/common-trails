@@ -33,7 +33,7 @@ export interface LayerToggleState {
   setBasemapKey: (k: string) => void;
   layersMenuRef: React.RefObject<HTMLDivElement | null>;
   basemapMenuRef: React.RefObject<HTMLDivElement | null>;
-  /** True while heatmap is fading in/out (Crouzet discovery technique). */
+  /** True while heatmap is fading in/out. */
   heatmapFading: boolean;
   /** Toggle heatmap with fade animation (triggered by H key or button). */
   toggleHeatmapWithFade: () => void;
@@ -91,7 +91,7 @@ export function useLayerToggles(): LayerToggleState {
     return () => document.removeEventListener('click', handleClick);
   }, [showLayersMenu, showBasemapMenu]);
 
-  // ── Heatmap H key toggle with fade (Crouzet discovery technique) ────────
+  // ── Heatmap H key toggle with fade ────────
   // "if there are minimal differences when toggling, all cyclists use roads.
   //  If the map colors, you have assurance of many possibilities off-asphalt"
   const [heatmapFading, setHeatmapFading] = useState(false);

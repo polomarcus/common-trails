@@ -1203,7 +1203,7 @@ def decode_display_coords(blob: bytes | None) -> list | None:
 # magnitude below GPS noise, so it can remove ONLY our own lerp artifacts,
 # never an imported vertex with any real geometric information. Endpoints are
 # always preserved, so the piece-shared cut vertices survive and adjacent
-# pieces still reconstruct the run. TRACE INTEGRITY (Crouzet): the interpolated
+# pieces still reconstruct the run. TRACE INTEGRITY: the interpolated
 # points are synthesized by US at read time — the stored GPX is untouched, and
 # an exactly-straight drawn line stays exactly the same line.
 _EMIT_SIMPLIFY_TOL_DEG = 1e-9  # ≈ 0.11 mm of latitude

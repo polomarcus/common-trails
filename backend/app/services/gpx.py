@@ -39,7 +39,7 @@ log = logging.getLogger(__name__)
 #      last baseline. Filters out the residual ±1-2 m wobble.
 #
 # Applied to the AGGREGATE elevation_gain_m only. The stored `coords` keep
-# the raw <ele> values per Crouzet methodology (project_crouzet_methodology) —
+# the raw <ele> values for trace integrity —
 # the renderer plots reality, the analytics gives an honest estimate.
 _ELE_SMOOTH_WINDOW = 11
 _ELE_NOISE_THRESHOLD_M = 3.0

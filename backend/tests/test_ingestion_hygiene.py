@@ -11,7 +11,7 @@ functions and fails on the pre-fix code.
      raw-trace pivot there is no OSM segment cache to keep warm.
   4. HUSK GUARD: a member that parses but yields no geometry must be counted
      ``skipped`` (reason ``no_geometry``) and must NOT create an activity row
-     (2026-08 Garmin recovery: 14,460 "imported", 13,882 empty husks).
+     (2026-08 recovery: thousands "imported", nearly all empty husks).
 
 Shared-DB discipline: NO TRUNCATE — every fixture row uses a unique
 ``hygiene-test-*`` user id / bucket key and is deleted in ``finally``.

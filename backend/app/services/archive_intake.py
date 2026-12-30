@@ -451,7 +451,7 @@ def iter_zip_members(zf: zipfile.ZipFile, *, _depth: int = 0):
     Junk members (``__MACOSX/`` mirror, AppleDouble ``._*``) are dropped
     BEFORE any cap or guard: they can DOUBLE the entry count of a re-zipped
     export, so counting them against MAX_ZIP_MEMBERS rejected legitimate
-    archives (Paul's real 2813-activity export = 6194 raw entries). They are
+    archives (a real export came out twice as long). They are
     never read, so excluding them from the caps is not a zip-bomb weakening.
 
     Same reasoning one step further: the member + total-uncompressed caps
@@ -664,8 +664,8 @@ SIGNED_URL_TTL = timedelta(minutes=int(os.environ.get("ARCHIVE_SIGNED_URL_TTL_MI
 # tmpfs BEFORE any zip-content guard runs → OOM/DoS of the whole drain batch.
 # This cap is the SSOT re-checked at ``/complete`` (reject 413 + mark the row
 # ``failed`` + delete the object) AND in the job (skip an oversize object
-# WITHOUT downloading it, from storage metadata only). Generous — Paul's real
-# export is ~70 MB — so real athletes fit; overridable via env for a genuinely
+# WITHOUT downloading it, from storage metadata only). Generous (a real
+# export of several years was under 100 MB), so real athletes fit; overridable via env for a genuinely
 # huge export. Preferred env ``MAX_ARCHIVE_UPLOAD_BYTES``; the legacy
 # ``MAX_ARCHIVE_BYTES`` still works. NB: keep this <= the importer job's tmpfs.
 MAX_ARCHIVE_BYTES = int(

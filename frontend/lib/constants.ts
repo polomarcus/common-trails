@@ -12,7 +12,7 @@ export const SPORT_COLORS: Record<string, string> = {
  * (not per sport) so they read at a glance against the community heat ramp
  * (light pink → dark burgundy, HEAT_RAMP_STOPS). A blue stays far from that ramp, so
  * "chemins que j'ai roulés" vs "chemins roulés par les autres" stays legible
- * when both layers are superposed (Crouzet beta request). It was a light cyan
+ * when both layers are superposed. It was a light cyan
  * (#06b6d4) until 2026-11-11: unreadable at regional zoom, lost in the
  * basemap's rivers and coastline (Paul) — hence a saturated blue. Mirrored in
  * backend/app/api/shared_heatmap.py (_COLOR, the shared raster). Sport colours

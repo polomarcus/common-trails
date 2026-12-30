@@ -123,7 +123,7 @@ def test_preserves_input_and_elevation():
     line = [[3.8, LAT + i * STEP, 100.0 + i] for i in range(100)]
     snapshot = [list(p) for p in line]
     runs = mask_endpoints(line, mask_m=200.0)
-    assert line == snapshot, "mask_endpoints must not mutate its input (Crouzet)"
+    assert line == snapshot, "mask_endpoints must not mutate its input"
     # Elevation is carried through (3-tuples out).
     assert all(len(pt) == 3 for run in runs for pt in run)
 

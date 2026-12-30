@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Calques menu — "Ma heatmap" + "Heatmap commune" are two INDEPENDENT toggles
- * shown side by side (beta request, Thierry Crouzet), driven through the REAL
+ * shown side by side (beta request), driven through the REAL
  * MapToolbar + I18nProvider.
  *
  * Hydration rule (#418): /map is a static export built LOGGED OUT. The

@@ -286,7 +286,7 @@ export function communityTrailsGlowLayerSpec(opts: CommunityLayerOptions = {}) {
         0, 1, 0.3, 1.5, 0.7, 2.5, 1.0, 3,
       ],
       'line-opacity': withMult(GLOW_OPACITY_RAMP, opacityMult),
-      // Smooth fade when H key toggles heatmap (Crouzet discovery technique)
+      // Smooth fade when H key toggles heatmap
       'line-opacity-transition': { duration: 300, delay: 0 },
     },
   };

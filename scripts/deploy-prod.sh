@@ -706,8 +706,8 @@ job_timeout_for() {
 job_secrets_for() {
   case "$1" in
     "common-trails-ingest-pending-archives-${ENV}")
-      # RESEND for the "traces on the map" email; SENTRY_DSN so the drain's
-      # capture_exception calls actually report (else silent no-op).
+      # RESEND for the "traces on the map" email. SENTRY_DSN is not used yet: no
+      # job calls init_sentry, so its errors are only in the logs.
       echo "RESEND_API_KEY=RESEND_API_KEY:latest,SENTRY_DSN=SENTRY_DSN:latest" ;;
     "common-trails-build-pmtiles-${ENV}")
       echo "SENTRY_DSN=SENTRY_DSN:latest" ;;

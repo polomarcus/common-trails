@@ -17,7 +17,7 @@ the geometry the list endpoint actually needs to draw a line on a map:
 
 Measured on that ride: 38k → 4.7k points, 89 KB raw / 25 KB gzipped (~23×).
 
-TRACE INTEGRITY (Crouzet): ``geometry_geojson`` stays the untouched source of
+TRACE INTEGRITY: ``geometry_geojson`` stays the untouched source of
 truth. The output is a DERIVED, display-only cache stored in
 ``activities.display_geojson`` (migration 0067) and recomputable at any time
 (``python -m app.cli.backfill_display_geojson``). The single-activity detail
@@ -63,7 +63,7 @@ def _split_at_gaps(geometry: dict, max_gap_m: float = DISPLAY_GAP_BREAK_M) -> di
     """Split a LineString into a MultiLineString wherever two consecutive
     points are more than ``max_gap_m`` apart.
 
-    DISPLAY-ONLY (trace integrity, Crouzet): every point is emitted verbatim
+    DISPLAY-ONLY (trace integrity): every point is emitted verbatim
     and in order — no simplification, no snapping, no interpolation; the stored
     ``geometry_geojson`` is never touched. Only the pen is lifted across the gap.
     A part reduced to a single isolated fix (an outlier between two jumps)

@@ -44,7 +44,7 @@ from app.services.strava_utils import resolve_sport_cascade, resolve_sport_casca
 
 log = logging.getLogger(__name__)
 
-# ── DB-gentleness knobs (2026-07-20 incident: ONE 2,813-activity archive
+# ── DB-gentleness knobs (2026-07-20 incident: ONE archive of a few thousand rides
 #    pegged db-f1-micro for ~7 h → Cloud Run 429 → site DOWN) ────────────────
 
 # Inter-member pacing — the drain's f1-micro breathing room. A fixed sleep was
@@ -232,7 +232,7 @@ def _pmtiles_reping_seconds() -> float:
 class _ArchiveRebuildPinger:
     """Per-ARCHIVE PMTiles rebuild ping for ``drain_pending_archives``.
 
-    Bug (Thierry Crouzet, 2026-11): the single ping fired only after the WHOLE
+    Bug (2026-11): the single ping fired only after the WHOLE
     batch (up to 5 archives, possibly hours), while each archive's "done" email
     went out as soon as THAT archive finished — the email arrived long before
     the traces reached the heatmap. Now ``archive_finished`` runs right after
@@ -469,8 +469,8 @@ def _ingest_member_bytes(
     # (e.g. a Garmin .fit with no GPS records, a trackless .gpx) must NOT
     # create an activity row — an empty husk renders nothing, camps in the
     # user's activity list, and its file_hash dedup makes a later real
-    # re-import impossible. The 2026-08 Garmin recovery reported "14,460
-    # imported" when 13,882 rows were exactly such husks (no geometry, no
+    # re-import impossible. A 2026-08 recovery reported thousands
+    # "imported" that were exactly such husks (no geometry, no
     # distance). Skip, never "import".
     if not parsed.get("geometry_geojson"):
         return "skipped", None, "no_geometry"

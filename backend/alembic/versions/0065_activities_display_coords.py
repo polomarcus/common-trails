@@ -15,7 +15,7 @@ the blob ONLY when it matches the current env, else falls back to the live
 pipeline (self-healing on param/algorithm changes; see
 raw_trace_display.display_coords_fingerprint).
 
-TRACE INTEGRITY (Crouzet): geometry_geojson is untouched — this is a derived,
+TRACE INTEGRITY: geometry_geojson is untouched — this is a derived,
 display-only cache; deleting the row deletes the cache with it (GDPR).
 
 Revision ID: 0065
