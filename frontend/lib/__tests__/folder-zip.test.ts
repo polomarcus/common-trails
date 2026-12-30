@@ -50,7 +50,9 @@ describe('planFolder', () => {
 
   it('nothing to import → nothing to send', () => {
     const plan = planFolder([at('d/activities.csv'), at('d/notes.txt'), at('d/export.zip')]);
-    expect(plan).toEqual({ members: [], traces: [], asArchive: false });
+    expect(paths(plan.members)).toEqual([]);
+    expect(plan.asArchive).toBe(false);
+    expect(paths(plan.otherZips)).toEqual(['d/export.zip']);
   });
 });
 
@@ -118,9 +120,23 @@ describe('readDrop / fromFileList', () => {
     expect(paths(dropped.files)).toEqual(['exp/activities.csv', 'exp/activities/1.gpx', 'exp/activities/2.gpx']);
   });
 
+  it('only opens what may be sent, and one closed file does not hide the others', async () => {
+    const closed = (path: string) => ({
+      ...fileEntry(path), file: (_ok: unknown, ko: (e: Error) => void) => ko(new Error('NotReadableError')),
+    });
+    const closedDir = {
+      ...dirEntry('/exp/old', []), createReader: () => ({ readEntries: (_ok: unknown, ko: (e: Error) => void) => ko(new Error('gone')) }),
+    };
+    const dropped = await drop([dirEntry('/exp', [
+      [closed('/exp/photo.jpg'), closed('/exp/1.gpx'), closedDir, fileEntry('/exp/2.gpx')],
+    ])]);
+    expect(paths(dropped.files)).toEqual(['exp/2.gpx']);
+    expect(dropped.unreadable).toEqual(['exp/1.gpx', 'exp/old']);
+  });
+
   it('plain files are taken as they are', async () => {
     const ride = at('ride.gpx').file;
-    expect(await drop([fileEntry('/ride.gpx')], [ride])).toEqual({ files: [{ path: 'ride.gpx', file: ride }], folder: null });
+    expect(await drop([fileEntry('/ride.gpx')], [ride])).toEqual({ files: [{ path: 'ride.gpx', file: ride }], unreadable: [], folder: null });
   });
 
   it('a folder picker gives paths', () => {

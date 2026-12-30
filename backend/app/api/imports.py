@@ -255,6 +255,8 @@ async def import_files(
     # coord-cap kicks in post-parse. Same constant the HTTP single-file
     # path uses. ZIP archives have their own per-member cap inside
     # `parse_zip_of_gpx`. Audit 2026-05-29 GPX-S1.2.
+    # What is archived below must match its name: a .gz is stored decompressed.
+    raw_name = file.filename or "upload.bin"
     extension = trace_files.trace_extension(filename)
     if extension is not None:
         kind = extension[1:].upper()
@@ -268,11 +270,16 @@ async def import_files(
         try:
             if filename.endswith(".gz"):
                 content = await run_in_threadpool(trace_files.gunzip_bounded, content)
+                raw_name = raw_name.strip()[:-len(".gz")]
             parsed = await run_in_threadpool(trace_files.parse_trace, content, filename)
             if _check_coord_cap(parsed, filename):
                 parsed_list.append(parsed)
         except ImportError:
             raise HTTPException(status_code=422, detail="FIT file support not installed (pip install fitparse)") from None
+        except trace_files.UnzippedTooLargeError as exc:
+            raise HTTPException(
+                status_code=413, detail=f"{kind} file too large ({exc}); split or simplify the trace",
+            ) from exc
         except gpx_service.TraceTooDenseError as exc:
             errors.append(f"{filename}: {exc}")
             _why("too_dense")
@@ -444,7 +451,7 @@ async def import_files(
         else:
             background_tasks.add_task(
                 archive_gpx, current_user.user_id, activity_ids[0],
-                file.filename or "upload.bin", content,
+                raw_name, content,
             )
 
     # ONE community rebuild per batch: the batch-end trigger below. No

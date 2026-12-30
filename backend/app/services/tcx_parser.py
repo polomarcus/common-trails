@@ -35,6 +35,9 @@ SKIP_OUT_OF_SCOPE = "TCX_SPORT_OUT_OF_SCOPE"
 SKIP_PLANNED = "TCX_PLANNED_ROUTE"
 SKIP_SEVERAL = "TCX_SEVERAL_ACTIVITIES"
 
+# A real TCX nests about ten levels. Deeper is a file made to be slow to read.
+_MAX_DEPTH = 100
+
 # Apps that only produce SIMULATED rides, some on real roads with real
 # coordinates: the recording app is then the only signal. Compared without
 # spaces nor case with the file's ``<Creator>`` / ``<Author>`` names.
@@ -127,6 +130,7 @@ def _parse(content: bytes) -> ParsedTrace:
     located_activities = 0
     current_has_position = False
     has_course = False
+    in_course = in_activity = 0  # open ancestors of that name
     path: list[str] = []
 
     # Strava's exported .tcx start with spaces, which XML forbids before the
@@ -136,23 +140,29 @@ def _parse(content: bytes) -> ParsedTrace:
         tag = _local(elem.tag)
         if event == "start":
             path.append(tag)
+            if len(path) > _MAX_DEPTH:
+                raise ValueError("TCX nested too deep")
             if tag == "Activity":
+                in_activity += 1
                 current_has_position = False
                 current_sport = elem.get("Sport")
             elif tag == "Course":
+                in_course += 1
                 has_course = True
             continue
         path.pop()
+        in_activity -= tag == "Activity"
+        in_course -= tag == "Course"
         if tag in ("Course", "Track", "Lap"):
             elem.clear()
             continue
-        if "Course" in path:
+        if in_course:
             continue
         if tag == "Id" and path[-1:] == ["Activity"] and fallback_date is None:
             fallback_date = _time(elem.text)
         elif tag == "Name" and path[-1:] in (["Creator"], ["Author"]):
             apps.append((elem.text or "").replace(" ", "").lower())
-        elif tag == "Trackpoint" and "Activity" in path:
+        elif tag == "Trackpoint" and in_activity:
             lat, lon = _position(elem)
             ele = _number(_child_text(elem, "AltitudeMeters"))
             when = _child_text(elem, "Time") if activity_date is None else None
@@ -197,6 +207,9 @@ def _parse(content: bytes) -> ParsedTrace:
         "coord_count": len(coords),
         "invalid_point_count": invalid_point_count,
         "activity_date": activity_date or fallback_date,
+        # When the rider pressed start (``<Id>``), even if the GPS fix came later:
+        # what Garmin's own summary says of the ride (garmin_connect.py).
+        "start_time": fallback_date or activity_date,
         # "Biking" says nothing of road, gravel or MTB: left to the caller's
         # cascade, exactly like a GPX typed "biking".
         "sport": sport,

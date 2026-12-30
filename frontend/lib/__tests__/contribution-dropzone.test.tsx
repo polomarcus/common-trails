@@ -42,11 +42,16 @@ async function drop(target: Element, files: File[]) {
   await act(async () => { target.dispatchEvent(ev); });
 }
 
-/** Drop a folder: `tree` maps each relative path to its content. */
-async function dropFolder(target: Element, name: string, tree: Record<string, string>) {
+/** Drop a folder: `tree` maps each relative path to its content; null is a file
+ *  that opens but cannot be read (still in the cloud). */
+async function dropFolder(target: Element, name: string, tree: Record<string, string | null>) {
   const files = Object.entries(tree).map(([path, content]) => ({
     isDirectory: false, name: path.split('/').pop()!, fullPath: `/${name}/${path}`,
-    file: (ok: (f: File) => void) => ok(new File([content], path.split('/').pop()!)),
+    file: (ok: (f: File) => void) => {
+      const file = new File([content ?? ''], path.split('/').pop()!);
+      if (content === null) file.arrayBuffer = () => Promise.reject(new Error('NotReadableError'));
+      ok(file);
+    },
   }));
   const batches = [files, []];
   const entry = {
@@ -131,6 +136,26 @@ describe('ContributionDropzone', () => {
     expect((fetchSpy.mock.calls[0][1].body as FormData).has('sport')).toBe(false);
   });
 
+  /** The server and the storage accept the next archive. */
+  const acceptArchive = () => {
+    class OkXHR {
+      status = 200;
+      upload = {};
+      onload: null | (() => void) = null;
+      onerror: null | (() => void) = null;
+      open() {}
+      setRequestHeader() {}
+      send() { queueMicrotask(() => this.onload?.()); }
+    }
+    vi.stubGlobal('XMLHttpRequest', OkXHR as unknown as typeof XMLHttpRequest);
+    fetchSpy
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({
+        archive_id: 'a1', consent_id: 'c1', bucket_key: 'k', upload_url: 'https://gcs/put',
+        upload_method: 'PUT', content_type: 'application/zip', max_bytes: 1, storage_backend: 'gcs',
+      }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ archive_id: 'a1', status: 'uploaded', enqueue: 'ok' }) });
+  };
+
   // ── A folder (an export Safari already unzipped) ─────────────────────────
   it('a dropped export folder is packed and sent as ONE archive', async () => {
     fetchSpy.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
@@ -156,6 +181,36 @@ describe('ContributionDropzone', () => {
     await dropFolder(q(container, 'files-block')!, 'photos', { 'a.jpg': 'x' });
     expect(q(container, 'hero-upload-error')!.textContent).toContain('photos');
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('the final card names the files that could not be read', async () => {
+    acceptArchive();
+    await dropFolder(q(container, 'files-block')!, 'exp', { 'activities.csv': 'x', '1.gpx': '<gpx/>', '2.gpx': null });
+    await click(container, 'upload-recap-confirm');
+    await vi.waitFor(() => expect(q(container, 'archive-see-map')).not.toBeNull());
+    expect(q(container, 'archive-left-out')!.textContent).toMatch(/1 fichier\(s\) illisible.*exp\/2\.gpx/);
+  });
+
+  it('a folder whose rides are all unreadable sends nothing', async () => {
+    await dropFolder(q(container, 'files-block')!, 'exp', { 'activities.csv': 'x', '1.gpx': null });
+    await click(container, 'upload-recap-confirm');
+    await vi.waitFor(() => expect(q(container, 'hero-upload-error')!.textContent).toContain("n'a pas pu être lu"));
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('a .zip inside a folder is sent when it is all there is, and named otherwise', async () => {
+    await dropFolder(q(container, 'files-block')!, 'Downloads', { 'export_9.zip': 'x', 'a.jpg': 'x' });
+    expect(q(container, 'upload-recap-text')!.textContent).toContain('archive');
+    await click(container, 'upload-recap-cancel');
+    await dropFolder(q(container, 'files-block')!, 'Downloads', { 'export_9.zip': 'x', 'a.fit': 'x' });
+    expect(q(container, 'upload-ignored-files')!.textContent).toContain('export_9.zip');
+  });
+
+  it('a batch above the limit goes as one archive, without talking of a folder', async () => {
+    const many = Array.from({ length: 151 }, (_, i) => new File(['x'], `${i}.fit`));
+    await drop(q(container, 'files-block')!, [...many, new File(['x'], 'activities.csv')]);
+    expect(q(container, 'upload-recap-folder')!.textContent).toBe('152 fichier(s) à envoyer, en une seule fois.');
+    expect(q(container, 'upload-ignored-files')).toBeNull();
   });
 
   it('the folder picker takes the same road', async () => {
@@ -227,22 +282,7 @@ describe('ContributionDropzone', () => {
 
   it('an accepted archive stamps the "processing" marker read by /map', async () => {
     localStorage.clear();
-    class OkXHR {
-      status = 200;
-      upload = {};
-      onload: null | (() => void) = null;
-      onerror: null | (() => void) = null;
-      open() {}
-      setRequestHeader() {}
-      send() { queueMicrotask(() => this.onload?.()); }
-    }
-    vi.stubGlobal('XMLHttpRequest', OkXHR as unknown as typeof XMLHttpRequest);
-    fetchSpy
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({
-        archive_id: 'a1', consent_id: 'c1', bucket_key: 'k', upload_url: 'https://gcs/put',
-        upload_method: 'PUT', content_type: 'application/zip', max_bytes: 1, storage_backend: 'gcs',
-      }) })
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ archive_id: 'a1', status: 'uploaded', enqueue: 'ok' }) });
+    acceptArchive();
     expect(isArchivePending()).toBe(false);
     await drop(q(container, 'archive-block')!, [fakeFile('export.zip', 10_000)]);
     await click(container, 'upload-recap-confirm');

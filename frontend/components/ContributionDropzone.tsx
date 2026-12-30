@@ -46,7 +46,7 @@ import { getToken } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
 import { buildUploadSummary, failedFileNote, skippedFileNote } from '@/lib/strava-upload-summary';
 import { countUndeclaredSport, partitionUpload } from '@/lib/upload-route';
-import { fromFileList, planFolder, readDrop, zipFolder, type Dropped, type FolderPlan } from '@/lib/folder-zip';
+import { fromFileList, isActivityFile, planFolder, readDrop, zipFolder, type Dropped, type FolderPlan } from '@/lib/folder-zip';
 import { markArchivePending } from '@/lib/archive-pending';
 import { archiveErrorKey, checkArchiveSize, uploadArchive } from '@/lib/strava-archive-upload';
 import { buildFilesConsentFields, CONTRIBUTION_CONSENT_VERSION } from '@/lib/strava-archive-consent';
@@ -93,6 +93,9 @@ function SportChips({ sport, onPick, idPrefix }: {
   );
 }
 
+/** A long list of names would push the page away: the first ones, then "…". */
+const listNames = (names: string[]): string => names.slice(0, 5).join(', ') + (names.length > 5 ? '…' : '');
+
 /** Turn a FastAPI error body into a human line (string detail, pydantic
  *  validation array, or a bare status) so the user learns WHY an upload failed. */
 function describeApiError(detail: unknown, status: number): string {
@@ -138,7 +141,7 @@ export default function ContributionDropzone() {
   const [pending, setPending] = useState<
     | { kind: 'archive'; file: File }
     | { kind: 'files'; files: File[]; undeclared: number }
-    | { kind: 'folder'; plan: FolderPlan; name: string }
+    | { kind: 'folder'; plan: FolderPlan; name: string; inFolder: boolean }
     | null
   >(null);
   const recapRef = useRef<HTMLDivElement>(null);
@@ -274,6 +277,11 @@ export default function ContributionDropzone() {
     setFilesBusy(false);
   };
 
+  const sayUnreadable = (names: string[]) => {
+    const line = t('strava.folder.someUnreadable', { count: names.length, names: listNames(names) });
+    setIgnoredMsg((before) => (before ? `${before}\n${line}` : line));
+  };
+
   // Pack a folder (or a big batch) into one .zip, then send it as an archive.
   const runFolderUpload = async (plan: FolderPlan, name: string, token: string) => {
     setErrMsg(null);
@@ -282,9 +290,12 @@ export default function ContributionDropzone() {
       const { file, unreadable } = await zipFolder(plan, name, (done, total) => {
         setFilesMsg(t('strava.folder.packing', { current: done, total }));
       });
-      if (unreadable.length) {
-        setIgnoredMsg(t('strava.filesIgnored', { count: unreadable.length, names: unreadable.join(', ') }));
+      if (plan.members.every((m) => unreadable.includes(m.path) || !isActivityFile(m.path))) {
+        setFilesMsg(null);
+        setErrMsg(t('strava.folder.unreadable'));
+        return;
       }
+      if (unreadable.length) sayUnreadable(unreadable);
       await runArchiveUpload(file, token);
     } catch {
       setFilesMsg(null);
@@ -304,26 +315,41 @@ export default function ContributionDropzone() {
     setIgnoredMsg(null);
     setPending(null);
     let dropped: Dropped;
-    try {
-      dropped = await picked;
-    } catch {
-      setErrMsg(t('strava.folder.unreadable'));
-      return;
-    }
+    if (picked instanceof Promise) {
+      // A big folder takes a while to read: say so, and take nothing else meanwhile.
+      setFilesBusy(true);
+      setFilesMsg(t('strava.folder.reading'));
+      try {
+        dropped = await picked;
+      } catch {
+        setErrMsg(t('strava.folder.unreadable'));
+        return;
+      } finally {
+        setFilesBusy(false);
+        setFilesMsg(null);
+      }
+    } else dropped = picked;
     if (!getToken()) { setErrMsg(t('strava.loginToImport')); return; }
     const plan = planFolder(dropped.files);
-    if (dropped.folder !== null && !plan.members.length) {
-      setErrMsg(t('strava.folder.empty', { name: dropped.folder }));
+    const inFolder = dropped.folder !== null;
+    // A folder without any ride but with a .zip: that .zip is the export.
+    const chosen = !inFolder ? dropped.files : plan.members.length ? plan.traces : plan.otherZips;
+    if (inFolder && !chosen.length && !plan.members.length) {
+      setErrMsg(dropped.unreadable.length
+        ? t('strava.folder.unreadable')
+        : t('strava.folder.empty', { name: dropped.folder ?? '' }));
       return;
     }
-    const { route, ignored } = partitionUpload(
-      dropped.folder !== null ? plan.traces.map((m) => m.file) : dropped.files.map((f) => f.file),
-    );
-    if (ignored.length) {
-      setIgnoredMsg(t('strava.filesIgnored', { count: ignored.length, names: ignored.map((f) => f.name).join(', ') }));
+    const { route, ignored } = partitionUpload(chosen.map((f) => f.file));
+    const packed = plan.asArchive && route.kind !== 'archive';
+    const left = new Set([...ignored, ...(inFolder && plan.members.length ? plan.otherZips.map((f) => f.file) : [])]);
+    if (packed) plan.members.forEach((m) => left.delete(m.file));
+    if (left.size) {
+      setIgnoredMsg(t('strava.filesIgnored', { count: left.size, names: listNames([...left].map((f) => f.name)) }));
     }
-    if (plan.asArchive && route.kind !== 'archive') {
-      setPending({ kind: 'folder', plan, name: dropped.folder ?? 'traces' });
+    if (dropped.unreadable.length) sayUnreadable(dropped.unreadable);
+    if (packed) {
+      setPending({ kind: 'folder', plan, name: dropped.folder ?? 'traces', inFolder });
       return;
     }
     if (route.kind === 'empty') return;
@@ -395,7 +421,7 @@ export default function ContributionDropzone() {
     const files = fromFileList(e.target.files);
     e.target.value = '';
     const top = files[0]?.path.split('/') ?? [];
-    await dispatch({ files, folder: top.length > 1 ? top[0] : null });
+    await dispatch({ files, unreadable: [], folder: top.length > 1 ? top[0] : null });
   };
 
   const pickButtonStyle: CSSProperties = {
@@ -434,6 +460,11 @@ export default function ContributionDropzone() {
         <p data-testid="strava-gpx-msg" style={{ color: '#2ecc71', fontSize: 14, fontWeight: 700, margin: '0 0 8px' }}>
           {t('strava.archive.acceptedQueued')}
         </p>
+        {ignoredMsg && (
+          <p role="status" data-testid="archive-left-out" style={{ color: '#fcd34d', fontSize: 12, lineHeight: 1.5, whiteSpace: 'pre-line', margin: '0 0 12px' }}>
+            ⚠️ {ignoredMsg}
+          </p>
+        )}
         <p style={{ margin: '0 0 12px' }}>
           <Link
             href="/map"
@@ -606,7 +637,7 @@ export default function ContributionDropzone() {
           </p>
           {pending.kind === 'folder' && (
             <p data-testid="upload-recap-folder" style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11.5, margin: '0 0 4px' }}>
-              {t('strava.recap.folder', { count: pending.plan.members.length })}
+              {t(pending.inFolder ? 'strava.recap.folder' : 'strava.recap.batch', { count: pending.plan.members.length })}
             </p>
           )}
           {pending.kind !== 'files' && (
@@ -692,7 +723,7 @@ export default function ContributionDropzone() {
       )}
 
       {ignoredMsg && (
-        <p data-testid="upload-ignored-files" style={{ color: '#fcd34d', fontSize: 12, margin: '10px 0 0', fontWeight: 500 }}>
+        <p data-testid="upload-ignored-files" style={{ color: '#fcd34d', fontSize: 12, margin: '10px 0 0', fontWeight: 500, whiteSpace: 'pre-line' }}>
           ⚠ {ignoredMsg}
         </p>
       )}

@@ -10,7 +10,7 @@
  * `activities.csv`, the Garmin activity summaries and Garmin's inner zips of
  * activities. Photos, messages, profile… stay in the folder.
  */
-import { isTraceName } from './upload-route';
+import { isTraceName, isZipName } from './upload-route';
 import { buildZip, type ZipResult } from './zip-writer';
 
 /** A file and its path from the dropped folder (its name for a loose file). */
@@ -19,8 +19,10 @@ export interface PathedFile {
   file: File;
 }
 
-/** Above this many loose traces, one archive beats one request per file. */
-export const MAX_LOOSE_FILES = 50;
+/** Above this many loose traces, one archive: the server takes 200 files an hour
+ *  one by one. Not lower: only a loose file is refined by the sport the rider
+ *  picked ("gravel" on a generic Garmin ride), an archive keeps "road". */
+export const MAX_LOOSE_FILES = 150;
 
 const basename = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
@@ -34,11 +36,19 @@ const isGarminSummary = (path: string): boolean => /summarizedActivities\.json$/
  *  zip: a dropped Downloads folder may hold anything. */
 const isGarminActivityZip = (path: string): boolean => /(^|\/)UploadedFiles_[^/]*\.zip$/i.test(path);
 
+/** A ride, or a zip of rides (as opposed to the lists that describe them). */
+export const isActivityFile = (path: string): boolean => isTraceName(path) || isGarminActivityZip(path);
+
+const isWanted = (path: string): boolean => !isJunk(path) && (
+  isTraceName(path) || isStravaCsv(path) || isGarminSummary(path) || isZipName(path));
+
 export interface FolderPlan {
   /** What will be sent, in a stable order. */
   members: PathedFile[];
   /** Loose traces among them (Garmin's inner zips not included). */
   traces: PathedFile[];
+  /** Other .zip files: not sent with the rest, the rider is told. */
+  otherZips: PathedFile[];
   /** A whole export, or too many files: goes as ONE archive. */
   asArchive: boolean;
 }
@@ -54,6 +64,7 @@ export function planFolder(files: readonly PathedFile[]): FolderPlan {
   return {
     members: hasActivities ? [...traces, ...extras].sort(byPath) : [],
     traces,
+    otherZips: real.filter((f) => isZipName(f.path) && !isGarminActivityZip(f.path)),
     asArchive: hasActivities && (extras.length > 0 || traces.length > MAX_LOOSE_FILES),
   };
 }
@@ -94,19 +105,28 @@ function readDirectory(dir: FileSystemDirectoryEntry): Promise<FileSystemEntry[]
   });
 }
 
-async function walk(entry: FileSystemEntry, out: PathedFile[]): Promise<void> {
-  if (entry.isDirectory) {
-    for (const child of await readDirectory(entry as FileSystemDirectoryEntry)) await walk(child, out);
-    return;
+/** Only the files that may be sent are opened, and one that cannot be read never
+ *  hides the others. */
+async function walk(entry: FileSystemEntry, out: PathedFile[], unreadable: string[]): Promise<void> {
+  const path = entry.fullPath.replace(/^\/+/, '');
+  try {
+    if (entry.isDirectory) {
+      for (const child of await readDirectory(entry as FileSystemDirectoryEntry)) await walk(child, out, unreadable);
+    } else if (isWanted(path)) {
+      const file = await new Promise<File>((resolve, reject) => {
+        (entry as FileSystemFileEntry).file(resolve, reject);
+      });
+      out.push({ path, file });
+    }
+  } catch {
+    unreadable.push(path);
   }
-  const file = await new Promise<File>((resolve, reject) => {
-    (entry as FileSystemFileEntry).file(resolve, reject);
-  });
-  out.push({ path: entry.fullPath.replace(/^\/+/, ''), file });
 }
 
 export interface Dropped {
   files: PathedFile[];
+  /** Files and sub-folders the browser could not open. */
+  unreadable: string[];
   /** Name of the first dropped folder; null when only files were dropped. */
   folder: string | null;
 }
@@ -115,16 +135,17 @@ export interface Dropped {
  * What a drop holds, folders walked. Call it synchronously from the `drop`
  * handler: the browser empties `dataTransfer` as soon as the handler returns.
  */
-export function readDrop(dt: Pick<DataTransfer, 'files' | 'items'>): Promise<Dropped> {
+export function readDrop(dt: Pick<DataTransfer, 'files' | 'items'>): Dropped | Promise<Dropped> {
   const plain = fromFileList(dt.files);
   const entries = Array.from(dt.items ?? [])
     .map((item) => item.webkitGetAsEntry?.() ?? null)
     .filter((e): e is FileSystemEntry => e !== null);
   const folder = entries.find((e) => e.isDirectory);
-  if (!folder) return Promise.resolve({ files: plain, folder: null });
+  if (!folder) return { files: plain, unreadable: [], folder: null };
   return (async () => {
     const files: PathedFile[] = [];
-    for (const entry of entries) await walk(entry, files);
-    return { files, folder: folder.name };
+    const unreadable: string[] = [];
+    for (const entry of entries) await walk(entry, files, unreadable);
+    return { files, unreadable, folder: folder.name };
   })();
 }

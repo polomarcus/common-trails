@@ -18,6 +18,10 @@ from typing import TypedDict
 TRACE_EXTENSIONS: tuple[str, ...] = (".gpx", ".fit", ".tcx")
 
 
+class UnzippedTooLargeError(ValueError):
+    """A gzipped trace larger than the single-file cap once decompressed."""
+
+
 class ParsedTrace(TypedDict, total=False):
     """What the GPX, FIT and TCX parsers return for one activity."""
 
@@ -53,14 +57,14 @@ def gunzip_bounded(raw: bytes) -> bytes:
     """Decompress under a hard read budget: a 10 MB gzip of repeated bytes can
     expand to ~10 GB, so never decompress before knowing the size.
 
-    Raises ``ValueError`` when the content exceeds the single-file cap, and
+    Raises ``UnzippedTooLargeError`` above the single-file cap, and
     ``OSError`` / ``EOFError`` on a corrupted stream."""
     from app.services import gpx as gpx_service
 
     with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
         content = gz.read(gpx_service.MAX_GPX_SIZE + 1)
     if len(content) > gpx_service.MAX_GPX_SIZE:
-        raise ValueError(f"decompressed size > {gpx_service.MAX_GPX_SIZE} bytes")
+        raise UnzippedTooLargeError(f"decompressed size > {gpx_service.MAX_GPX_SIZE} bytes")
     return content
 
 

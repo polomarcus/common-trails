@@ -10,6 +10,7 @@ import gzip
 import io
 import json
 import re
+import time
 import zipfile
 from datetime import UTC, datetime, timedelta
 
@@ -104,6 +105,23 @@ def test_bounds_and_entities(monkeypatch):
     assert parse_tcx(make_tcx(1, start=START), bounded=False)["coord_count"] == 30
 
 
+def test_a_file_made_of_nested_tags_is_refused_at_once():
+    """A 400 KB file of nested tags held the only parse slot for minutes."""
+    depth = 60_000
+    began = time.process_time()
+    with pytest.raises(ValueError, match="nested"):
+        parse_tcx(_wrap("<a>" * depth + "</a>" * depth))
+    assert time.process_time() - began < 2
+
+
+def test_start_time_is_when_the_rider_pressed_start():
+    """The GPS fix may come minutes later; Garmin's summary has the start."""
+    late = make_tcx(1, start=START + timedelta(seconds=90)).decode()
+    late = re.sub(r"<Id>[^<]+</Id>", f"<Id>{START:%Y-%m-%dT%H:%M:%SZ}</Id>", late)
+    parsed = parse_tcx(late.encode())
+    assert (parsed["start_time"], parsed["activity_date"]) == (START, START + timedelta(seconds=90))
+
+
 @pytest.mark.parametrize(("name", "ext"), [
     ("a.gpx", ".gpx"), ("A.FIT", ".fit"), ("activities/1.tcx.gz", ".tcx"), ("b.fit.GZ", ".fit"),
     ("a.gz", None), ("tcx", None), ("notes.txt", None), ("export.zip", None), ("", None), (None, None),
@@ -170,3 +188,18 @@ def test_nothing_to_draw_is_said_not_stored(upload):
 def test_corrupted_files_are_reported(upload):
     assert _codes(upload("a.tcx", b"<TrainingCenterDatabase><Act", sport="road")) == ["unreadable"]
     assert _codes(upload("a.fit.gz", b"not gzip", sport="road")) == ["unreadable"]
+
+
+def test_a_gzipped_file_is_archived_under_the_name_of_its_content(upload, monkeypatch):
+    kept: list[tuple[str, bytes]] = []
+    monkeypatch.setattr("app.api.imports.archive_gpx", lambda _u, _a, name, content: kept.append((name, content)))
+    raw = make_tcx(41, start=START + timedelta(days=41))
+    assert upload("Sortie.tcx.gz", gzip.compress(raw), sport="road")["imported"] == 1
+    assert kept == [("Sortie.tcx", raw)]
+
+
+def test_a_gzipped_file_too_large_once_open_is_said_too_large(client, auth_headers, monkeypatch):
+    monkeypatch.setattr(gpx_service, "MAX_GPX_SIZE", 5_000)
+    content = gzip.compress(b"<gpx>" + b" " * 50_000)
+    resp = client.post("/imports/files", headers=auth_headers, files={"file": ("a.gpx.gz", content)})
+    assert (resp.status_code, "too large" in resp.json()["detail"]) == (413, True)

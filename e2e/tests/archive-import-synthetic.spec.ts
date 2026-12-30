@@ -53,6 +53,9 @@ const tmpDirs: string[] = [];
 
 test.describe('Archive import — synthetic Strava export through the dropzone', () => {
   test.setTimeout(120_000);
+  // One after the other: the drain job takes EVERY waiting archive, so two at once
+  // steal each other's.
+  test.describe.configure({ mode: 'serial' });
 
   test.afterAll(() => {
     for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true });
