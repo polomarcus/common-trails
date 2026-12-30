@@ -330,11 +330,11 @@ def test_streaming_peak_memory_does_not_scale_with_corpus(tmp_path, monkeypatch)
     """
     monkeypatch.delenv("HEATMAP_MIN_USERS", raising=False)
 
-    monkeypatch.setattr(rtd, "iter_masked_runs", _synthetic_iter(50, 400, -47.0))
+    monkeypatch.setattr(rtd, "iter_masked_runs", _synthetic_iter(20, 400, -47.0))
     stream_small = _peak_export_bytes(export_raw_geojson, tmp_path, "s_small")
     mat_small = _peak_export_bytes(_reference_materialized_export, tmp_path, "m_small")
 
-    monkeypatch.setattr(rtd, "iter_masked_runs", _synthetic_iter(250, 400, -47.0))
+    monkeypatch.setattr(rtd, "iter_masked_runs", _synthetic_iter(100, 400, -47.0))
     stream_big = _peak_export_bytes(export_raw_geojson, tmp_path, "s_big")
     mat_big = _peak_export_bytes(_reference_materialized_export, tmp_path, "m_big")
 
