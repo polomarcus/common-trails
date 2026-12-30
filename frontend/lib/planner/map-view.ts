@@ -210,6 +210,8 @@ export class PlannerMapView {
   /** Mouse only: pull the line to make it go somewhere else. */
   private onMouseDown = (e: any): void => {
     if (e.originalEvent?.button !== 0 || this.under(e.lngLat, 6) !== 'line') return;
+    // The map also hears the press on a point, which lies on the line: the point moves by itself.
+    if ((e.originalEvent.target as Element | null)?.closest?.('.planner-point')) return;
     e.preventDefault(); // the map stays still
     const from: LngLat = [e.lngLat.lng, e.lngLat.lat];
     let ghost: any = null;

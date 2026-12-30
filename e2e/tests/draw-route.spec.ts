@@ -85,6 +85,18 @@ test('drawing a route: proposals on the traces, an edit, the GPX', async ({ page
   await tap(page, 2.5, 0);
   await expect(page.getByTestId('planner-point')).toHaveCount(3);
   await expect(distance(page)).toHaveText(/^(9|10)\.\d km$/);
+  // Dragged with the mouse, a point moves: nothing is added, one "undo" takes it back.
+  const before = await distance(page).innerText();
+  const box = (await page.locator('.planner-point-middle').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y - 60, { steps: 8 });
+  await page.mouse.up();
+  await expect(distance(page)).not.toHaveText(before);
+  await expect(page.getByTestId('planner-point')).toHaveCount(3);
+  await page.getByTestId('planner-undo').click();
+  await expect(distance(page)).toHaveText(before);
+  await expect(page.getByTestId('planner-point')).toHaveCount(3);
 
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('planner-gpx').click()]);
   expect(download.suggestedFilename()).toMatch(/^Itineraire-de-10-km\.gpx$/);

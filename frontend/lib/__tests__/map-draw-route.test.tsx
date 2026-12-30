@@ -339,18 +339,33 @@ describe('drawing a route on /map', () => {
     expect(end.getLngLat()).toEqual({ lng, lat });
   });
 
+  /** The mouse on the map; `target`: what it is really on. */
+  const fire = async (type: string, east: number, north: number, x: number, target?: Element) => {
+    const [lng, lat] = at(east, north);
+    await act(async () => {
+      for (const h of [...fake.handlers]) {
+        if (h.type === type && !h.layer) h.run({ lngLat: { lng, lat }, point: { x, y: 0 }, originalEvent: { button: 0, target }, preventDefault: () => {} });
+      }
+    });
+  };
+
+  it('dragging a point moves it, and does not pull the line under it as well', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await fire('mousedown', 3000, 0, 0, document.querySelector('.planner-point-end')!);
+    await fire('mousemove', 2500, 0, 50);
+    expect(document.querySelectorAll('.planner-point-middle')).toHaveLength(0);
+    await fire('mouseup', 2500, 0, 50);
+    await calm();
+    expect(document.querySelectorAll('[data-testid="planner-point"]')).toHaveLength(2);
+    expect($('planner-distance')!.textContent).toBe('6.0 km');
+  });
+
   it('a pull that ends over the panel is given up', async () => {
     await openMap('?tracer=1');
     await tap(-3000, 0);
     await tap(3000, 0);
-    const fire = async (type: string, east: number, north: number, x: number) => {
-      const [lng, lat] = at(east, north);
-      await act(async () => {
-        for (const h of [...fake.handlers]) {
-          if (h.type === type && !h.layer) h.run({ lngLat: { lng, lat }, point: { x, y: 0 }, originalEvent: { button: 0 }, preventDefault: () => {} });
-        }
-      });
-    };
     await fire('mousedown', 0, 0, 0);
     await fire('mousemove', 0, 600, 50);
     expect(document.querySelectorAll('.planner-point-middle')).toHaveLength(1);
