@@ -13,6 +13,10 @@ const GAP_M = 30;
 const MAX_SHARED = 0.7;
 const MAX_DETOUR = 1.5;
 const SAME_PATH_M = 60;
+/** Effort of a path already used by an earlier proposal… */
+const USED = 1.6;
+/** …and of the way out, when closing a loop: a loop is not a way back. */
+const WAY_OUT = 2.5;
 /** What is already drawn is worth this much less effort, so that an edit stays local. */
 const KEEP = 0.5;
 const MATCH_M = 15;
@@ -92,14 +96,14 @@ export function proposeLegs(g: Graph, from: LngLat, to: LngLat, count: number, a
   // The ways out and in are often shared: only the middle has to differ.
   const freeEnds = Math.min(1500, 0.15 * crow);
   const penalty = new Float32Array(g.size).fill(1);
-  const penalise = (along: Uint8Array) => {
+  const penalise = (along: Uint8Array, factor: number) => {
     for (let node = 0; node < g.size; node++) {
       if (!along[node]) continue;
       const here: XY = [g.x[node], g.y[node]];
-      if (distance(here, a) > freeEnds && distance(here, b) > freeEnds) penalty[node] *= 1.6;
+      if (distance(here, a) > freeEnds && distance(here, b) > freeEnds) penalty[node] *= factor;
     }
   };
-  for (const line of avoid) penalise(nodesAlong(g, line.map(g.toXY), SAME_PATH_M));
+  for (const line of avoid) penalise(nodesAlong(g, line.map(g.toXY), SAME_PATH_M), WAY_OUT);
 
   const found: { path: number[]; metres: number; along: Uint8Array }[] = [];
   for (let attempt = 0; attempt < count + 3 && found.length < count; attempt++) {
@@ -111,7 +115,7 @@ export function proposeLegs(g: Graph, from: LngLat, to: LngLat, count: number, a
     const shared = Math.max(0, ...found.map((other) => (
       path.reduce((sum, node) => sum + other.along[node], 0) / path.length)));
     if (shared < MAX_SHARED) found.push({ path, metres, along });
-    penalise(along);
+    penalise(along, USED);
   }
   return found.map(({ path }) => toLeg(g, a, nodeLine(g, path), b));
 }
