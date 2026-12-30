@@ -2,6 +2,7 @@ import { API_URL } from '@/lib/api-client';
 import { getCurrentUserId } from '@/lib/auth';
 import { lineParts } from '@/lib/map-utils';
 import { lineMetres, planFromLine, planLine, type Plan } from '@/lib/planner/plan';
+import type { LineFacts } from '@/lib/planner/route-facts';
 import type { SavedRoute, SessionContent } from '@/lib/planner/session';
 import type { LngLat, PlannerSport } from '@/lib/planner/types';
 
@@ -54,16 +55,8 @@ export type SaveResult =
   | { status: 'login' | 'error' }
   | { status: 'refused'; reason: string };
 
-export interface RouteFacts {
-  /** One altitude for each position of the line, when known. */
-  altitudes: number[] | null;
-  climb: number | null;
-  /** Share of each kind of ground, in %, as JSON. */
-  surface: string | null;
-}
-
 /** Creates the route, or replaces the one being edited. */
-export async function saveRoute(content: SessionContent, facts: RouteFacts): Promise<SaveResult> {
+export async function saveRoute(content: SessionContent, { relief, surface }: LineFacts): Promise<SaveResult> {
   const { plan, sport, name, route, copiedFrom } = content;
   const body = {
     name,
@@ -72,11 +65,11 @@ export async function saveRoute(content: SessionContent, facts: RouteFacts): Pro
     sport: route && plannerSportOf(route.sport) === sport ? route.sport : SPORT_TO_SAVE[sport],
     visibility: route?.visibility ?? 'private',
     status: 'published',
-    geometry_geojson: JSON.stringify({ type: 'LineString', coordinates: withAltitudes(planLine(plan), facts.altitudes) }),
+    geometry_geojson: JSON.stringify({ type: 'LineString', coordinates: withAltitudes(planLine(plan), relief?.elevations ?? null) }),
     waypoints_json: JSON.stringify(plan.points.map((p) => p.at.map(round5))),
     distance_m: Math.round(lineMetres(planLine(plan))),
-    elevation_gain_m: facts.climb === null ? null : Math.round(facts.climb),
-    surface_pct: facts.surface,
+    elevation_gain_m: relief ? Math.round(relief.ascentM) : null,
+    surface_pct: surface ? JSON.stringify(surface.pct) : null,
     forked_from_id: copiedFrom,
   };
   try {
@@ -102,9 +95,10 @@ export async function saveRoute(content: SessionContent, facts: RouteFacts): Pro
 /** About one metre: enough, and a long route stays light. */
 const round5 = (n: number) => Math.round(n * 1e5) / 1e5;
 
-export function withAltitudes(line: LngLat[], altitudes: number[] | null): number[][] {
-  const known = altitudes?.length === line.length ? altitudes : null;
+/** All the altitudes, or none: some readers take a missing one for sea level. */
+export function withAltitudes(line: LngLat[], altitudes: (number | null)[] | null): number[][] {
+  const known = altitudes?.length === line.length && altitudes.every((ele) => ele !== null) ? altitudes : null;
   return line.map(([lon, lat], i) => (known
-    ? [round5(lon), round5(lat), Math.round(known[i] * 10) / 10]
+    ? [round5(lon), round5(lat), Math.round(known[i]! * 10) / 10]
     : [round5(lon), round5(lat)]));
 }

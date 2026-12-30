@@ -2,15 +2,19 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import type { SaveState } from '@/components/planner/RoutePlanner';
+import { ReliefProfile, SurfaceBar } from '@/components/planner/RouteProfile';
 import type { OpeningStatus } from '@/hooks/usePlannerSession';
+import type { RouteFactsState } from '@/hooks/useRouteFacts';
 import { formatDist } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { isLoop, lineMetres, offTraceMetres, planLine } from '@/lib/planner/plan';
+import type { LineFacts } from '@/lib/planner/route-facts';
 import type { SessionState } from '@/lib/planner/session';
 import type { PlannerSport } from '@/lib/planner/types';
 
 export interface PlannerPanelProps {
   state: SessionState;
+  facts: RouteFactsState;
   opening: OpeningStatus;
   /** The drawing was found again in this browser. */
   restored: boolean;
@@ -31,8 +35,9 @@ export interface PlannerPanelProps {
   onRemoveSelected: () => void;
   onUnselect: () => void;
   onDownload: () => void;
+  /** "Put it on my watch or GPS". */
+  onHelp: () => void;
   onSave: (name: string) => void;
-  onLogIn: () => void;
 }
 
 const SPORTS: PlannerSport[] = ['route', 'offroad', 'running'];
@@ -69,6 +74,9 @@ const STYLE = `
 .planner-action.main { background: #1a4731; color: #fff; }
 .planner-note { border-radius: 8px; padding: 8px 10px; background: #f3f4f6; }
 .planner-note.warn { background: #fffbeb; color: #7c2d12; border: 1px solid #fcd34d; }
+.planner-option { font-size: 12px; line-height: 1.3; }
+.planner-option strong { display: block; font-size: 13px; }
+.planner-link { background: none; border: none; color: #1447e6; font-weight: 700; padding: 10px 0 2px; width: 100%; text-align: center; }
 .planner-expand, .planner-figures-top { display: none; }
 .planner-point {
   width: 34px; height: 34px; padding: 0; border: none; border-radius: 50%; cursor: grab; touch-action: none;
@@ -93,7 +101,7 @@ const STYLE = `
 
 export default function PlannerPanel(props: PlannerPanelProps) {
   const t = useT();
-  const { state, opening, restored, selected, save } = props;
+  const { state, facts, opening, restored, selected, save } = props;
   const { plan, sport, follow, busy, notice } = state;
   /** Phones only: a wide screen always shows everything. */
   const [expanded, setExpanded] = useState(false);
@@ -110,6 +118,11 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   const figures = (
     <div data-testid="planner-stats" style={{ display: 'flex', gap: '2px 12px', flexWrap: 'wrap', alignItems: 'baseline' }}>
       <strong style={{ fontSize: 18 }} data-testid="planner-distance">{formatDist(total)}</strong>
+      {facts.whole?.relief && (
+        <span data-testid="planner-climb">
+          <span aria-hidden="true">↗ </span>{t('planner.facts.climb', { n: Math.round(facts.whole.relief.ascentM) })}
+        </span>
+      )}
       {offTrace > 20 && (
         <span style={{ color: '#b45309' }} data-testid="planner-off-trace">
           {t('planner.offTrace', { distance: formatDist(offTrace) })}
@@ -219,7 +232,8 @@ export default function PlannerPanel(props: PlannerPanelProps) {
               key={option} type="button" className="planner-option" data-testid={`planner-option-${option}`}
               aria-pressed={plan.choice!.picked === option} onClick={() => props.onPick(option)}
             >
-              {formatDist(lineMetres(leg.line))}
+              <strong>{formatDist(lineMetres(leg.line))}</strong>
+              <OptionFacts facts={facts.options[option]} />
             </button>
           ))}
         </div>
@@ -238,6 +252,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
       )}
 
       {drawn && <div className="planner-figures planner-block">{figures}</div>}
+      {drawn && <div className="planner-details planner-block"><Ground facts={facts.whole} /></div>}
 
       {(count > 0 || state.canUndo) && (
         <div className="planner-row planner-block">
@@ -274,6 +289,12 @@ export default function PlannerPanel(props: PlannerPanelProps) {
         </div>
       )}
 
+      {drawn && !naming && (
+        <button type="button" className="planner-link planner-details" data-testid="planner-to-device" onClick={props.onHelp}>
+          {t('planner.toDevice')}
+        </button>
+      )}
+
       {drawn && naming && (
         <form
           className="planner-block" data-testid="planner-save-form"
@@ -308,5 +329,34 @@ export default function PlannerPanel(props: PlannerPanelProps) {
         </div>
       )}
     </section>
+  );
+}
+
+/** What tells two proposals apart, besides the distance. */
+function OptionFacts({ facts }: { facts: LineFacts | undefined }) {
+  const t = useT();
+  if (!facts) return null;
+  const { relief, surface } = facts;
+  return (
+    <>
+      {relief && <span style={{ display: 'block' }}>↗ {Math.round(relief.ascentM)} m</span>}
+      {surface && surface.pct.unknown < 50 && (
+        <span style={{ display: 'block' }}>{t('planner.facts.offRoad', { n: surface.pct.unpaved + surface.pct.trail })}</span>
+      )}
+    </>
+  );
+}
+
+function Ground({ facts }: { facts: LineFacts | undefined }) {
+  const t = useT();
+  const muted = { color: '#4b5563' };
+  if (!facts) return <span style={muted}>{t('planner.facts.looking')}</span>;
+  const { relief, surface } = facts;
+  if (!relief && !surface) return <span style={muted} data-testid="planner-no-facts">{t('planner.facts.unavailable')}</span>;
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      {relief ? <ReliefProfile relief={relief} /> : <span style={muted}>{t('planner.facts.noRelief')}</span>}
+      {surface ? <SurfaceBar surface={surface} /> : <span style={muted}>{t('planner.facts.noSurface')}</span>}
+    </div>
   );
 }

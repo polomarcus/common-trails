@@ -3,14 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import PlannerPanel from '@/components/planner/PlannerPanel';
+import SendToDeviceHelp from '@/components/planner/SendToDeviceHelp';
 import { usePlannerSession } from '@/hooks/usePlannerSession';
+import { useRouteFacts } from '@/hooks/useRouteFacts';
 import { getToken } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
 import { gpxFileName, planToGpx } from '@/lib/planner/gpx';
 import { PlannerMapView } from '@/lib/planner/map-view';
 import { isLoop, lineMetres, planLine } from '@/lib/planner/plan';
+import { factsWithin, type LineFacts } from '@/lib/planner/route-facts';
 import { saveRoute, withAltitudes } from '@/lib/planner/saved-routes';
-import type { PlannerSport } from '@/lib/planner/types';
+import type { LngLat, PlannerSport } from '@/lib/planner/types';
 
 export type SaveState = { status: 'idle' | 'saving' | 'saved' | 'error' } | { status: 'refused'; reason: string };
 
@@ -37,6 +40,8 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
   const { plan, sport } = state;
   const [selected, setSelected] = useState<number | null>(null);
   const [save, setSave] = useState<SaveState>({ status: 'idle' });
+  const [helping, setHelping] = useState(false);
+  const facts = useRouteFacts(plan, state.busy);
   const view = useRef<PlannerMapView | null>(null);
 
   // The heatmap shows the traces that the drawing can follow.
@@ -102,8 +107,14 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
   const km = Math.round(lineMetres(planLine(plan)) / 1000);
   const suggestedName = state.name || t(isLoop(plan) ? 'planner.loopName' : 'planner.defaultName', { km });
 
-  const downloadGpx = () => {
-    const file = new Blob([planToGpx(suggestedName, sport, withAltitudes(planLine(plan), null))], { type: 'application/gpx+xml' });
+  /** Clicked before the altitudes came: worth a short wait, not a long one. */
+  const factsNow = async (line: LngLat[]): Promise<LineFacts> => (
+    facts.whole?.relief ? facts.whole : factsWithin(line, 4000));
+
+  const downloadGpx = async () => {
+    const line = planLine(plan);
+    const { relief } = await factsNow(line);
+    const file = new Blob([planToGpx(suggestedName, sport, withAltitudes(line, relief?.elevations ?? null))], { type: 'application/gpx+xml' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(file);
     link.download = gpxFileName(suggestedName);
@@ -120,7 +131,7 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
     if (!getToken()) { logIn(); return; }
     setSave({ status: 'saving' });
     const content = { ...session.getState(), name };
-    const result = await saveRoute(content, { altitudes: null, climb: null, surface: null });
+    const result = await saveRoute(content, await factsNow(planLine(content.plan)));
     if (result.status === 'login') { logIn(); return; }
     if (result.status === 'saved') {
       attach(result.route, name, content.plan);
@@ -130,8 +141,10 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
   };
 
   return (
+    <>
     <PlannerPanel
       state={state}
+      facts={facts}
       opening={opening}
       restored={restored}
       selected={plan.points.findIndex((p) => p.id === selected)}
@@ -149,9 +162,11 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
       onClear={() => { setSelected(null); setSave({ status: 'idle' }); session.clear(); }}
       onRemoveSelected={removeSelected}
       onUnselect={() => setSelected(null)}
-      onDownload={downloadGpx}
+      onDownload={() => { void downloadGpx(); }}
+      onHelp={() => setHelping(true)}
       onSave={saveAs}
-      onLogIn={logIn}
     />
+    {helping && <SendToDeviceHelp onDownload={() => { void downloadGpx(); }} onClose={() => setHelping(false)} />}
+    </>
   );
 }
