@@ -96,6 +96,21 @@ def test_single_byte_range(client, store, rng, start, end):
     assert int(r.headers["content-length"]) == end - start + 1
 
 
+def test_trace_network_is_read_by_ranges(client, store):
+    """What the itineraries read: a few tiles of the file ``build_pmtiles`` published
+    (these are the headers it sets), from any site."""
+    name = "trace-network-v496000-0123abcd.bin"
+    data = b"CTRN" + bytes(range(250)) * 8
+    store.objects[name] = (data, "application/octet-stream", "public, max-age=31536000, immutable", 4)
+    r = client.get(f"/tiles/{name}", headers={"range": "bytes=0-99", "origin": "https://other.example"})
+    assert r.status_code == 206 and r.content == data[:100]
+    assert r.headers["content-range"] == f"bytes 0-99/{len(data)}"
+    assert r.headers["content-type"] == "application/octet-stream"
+    assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert r.headers["access-control-allow-origin"] == "*"
+    assert "content-encoding" not in r.headers
+
+
 def test_unsupported_range_serves_the_whole_file(client, store):
     r = client.get("/tiles/heatmap-display-v1.pmtiles", headers={"range": "bytes=0-1,5-6"})
     assert r.status_code == 200 and r.content == PMTILES
