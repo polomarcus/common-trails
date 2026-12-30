@@ -7,8 +7,6 @@ from app.services.ingest import (
     store_dfci_edges,
 )
 
-pytestmark = pytest.mark.slow
-
 
 @pytest.fixture(autouse=True)
 def _preserve_dfci():

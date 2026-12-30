@@ -32,12 +32,12 @@ Compte admin auto-créé : `admin@admin` / `admin`
 ## Lancer les tests
 
 ```bash
-# Backend (pytest) — sous-ensemble rapide (celui de la CI)
+# Backend (pytest) — exactement ce que lance la CI, en conteneurs jetables
 make test
-# ou directement :
-docker compose exec backend pytest -q -m "not slow"
+# un fichier, ou toute autre option de pytest :
+scripts/test-backend.sh tests/test_reminders.py
 
-# Backend complet (slow tests inclus) — uniquement sur DB fraîche
+# Avec les tests de temps de réponse et de débit — sur une machine au calme
 make test-slow
 
 # Frontend build (static export)
@@ -50,10 +50,9 @@ cd frontend && npm run test
 cd e2e && npx playwright test
 ```
 
-**Pourquoi `-m "not slow"` par défaut ?** Les tests marqués `slow` exercent des
-scans complets des tables héritées `heat_edges` et peuvent OOM-kill le container
-backend sur une DB de dev chargée. Pour les lancer, partir d'une DB neuve
-(`docker compose down -v`). Détails : [`local-testing.md`](local-testing.md).
+Les tests marqués `slow` sont ceux qui **chronomètrent** : sur une machine chargée
+ils échouent sans que rien ne soit cassé. Ne pas marquer un test « slow » parce
+qu'il est long : la CI ne le lancerait plus. Détails : [`local-testing.md`](local-testing.md).
 
 ## Principes de développement
 

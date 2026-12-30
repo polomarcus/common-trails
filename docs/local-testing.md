@@ -17,16 +17,18 @@ Open **http://localhost:3787** (demo account seeded automatically).
 
 | Tier | What it covers | Command | Needs |
 |---|---|---|---|
-| **Backend unit / fast** | pure logic, handlers (the `not slow` subset CI runs) | `make test` | clean test DB (auto) |
-| **Backend slow** | the `slow`-marked tests (throughput, DFCI store) | `make test-slow` | clean test DB (auto) |
+| **Backend** | parsers, handlers, jobs, migrations: exactly what CI runs | `make test` | docker |
+| **Backend + timing** | the same plus the `slow` tests (response times, drain throughput) | `make test-slow` | docker, a quiet machine |
 | **Frontend unit** | Vitest: components + `lib/` modules (jsdom) | `cd frontend && npm run test` | node 22 |
 | **E2E** | real browser: home, /map layers, import, auth, i18n | `cd e2e && npx playwright test` | `make up` + a fresh `frontend` build |
 
-- **`make test`** uses `.env.test` (a clean DB, `TEST_MODE=true`) and runs `-m "not slow"`.
-- Run one file directly against the dev DB:
+- **`make test`** runs `scripts/test-backend.sh`: throwaway containers, 4 workers, one fresh database per worker. It never touches the dev stack, which may stay up.
+- Some files only, or any other pytest option:
   ```bash
-  docker compose run --rm --no-deps backend pytest -ra tests/test_archive_import_e2e.py
+  scripts/test-backend.sh tests/test_archive_import_e2e.py -k strava
   ```
+- `WORKERS=0` runs in one process (easier to read when a test hangs); `WORKERS=2` on a busy machine.
+- A test must not count on another file's data: files land on the workers in any order.
 
 ## 3. Rebuild the heatmap + see it
 
