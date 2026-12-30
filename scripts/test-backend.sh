@@ -8,7 +8,7 @@
 # Isolation: a docker network created --internal (no internet, no host port), its
 # own PostGIS kept in memory, the working tree mounted read-only. The shared dev
 # stack (8787/3787/5487) is never touched; everything is removed on exit.
-# Speed: pytest-xdist, one database per worker (backend/tests/conftest.py).
+# Speed: pytest-xdist; every test file gets a fresh database (backend/tests/conftest.py).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"

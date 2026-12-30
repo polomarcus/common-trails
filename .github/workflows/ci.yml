@@ -50,8 +50,8 @@ jobs:
         run: npx vitest run
         working-directory: frontend
 
-  # The same recipe as on a laptop: throwaway PostGIS, one database per worker,
-  # 4 workers (the runner has 4 CPUs). See docs/local-testing.md.
+  # The same recipe as on a laptop: throwaway PostGIS, a fresh database per test
+  # file, 4 workers (the runner has 4 CPUs). See docs/local-testing.md.
   backend-test:
     name: Backend tests
     runs-on: ubuntu-24.04

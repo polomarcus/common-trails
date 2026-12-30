@@ -22,13 +22,13 @@ Open **http://localhost:3787** (demo account seeded automatically).
 | **Frontend unit** | Vitest: components + `lib/` modules (jsdom) | `cd frontend && npm run test` | node 22 |
 | **E2E** | real browser: home, /map layers, import, auth, i18n | `cd e2e && npx playwright test` | `make up` + a fresh `frontend` build |
 
-- **`make test`** runs `scripts/test-backend.sh`: throwaway containers, 4 workers, one fresh database per worker. It never touches the dev stack, which may stay up.
+- **`make test`** runs `scripts/test-backend.sh`: throwaway containers, 4 workers, a freshly migrated database for every test file. It never touches the dev stack, which may stay up.
 - Some files only, or any other pytest option:
   ```bash
   scripts/test-backend.sh tests/test_archive_import_e2e.py -k strava
   ```
 - `WORKERS=0` runs in one process (easier to read when a test hangs); `WORKERS=2` on a busy machine.
-- A test must not count on another file's data: files land on the workers in any order.
+- A test never sees another file's data: create what it needs, and check that the result is not empty before comparing it.
 
 ## 3. Rebuild the heatmap + see it
 

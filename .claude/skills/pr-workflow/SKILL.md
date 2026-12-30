@@ -80,8 +80,8 @@ cd backend && ruff check app tests
 cd frontend && npx tsc --noEmit && npx vitest run
 ```
 
-Backend tests: the recipe CI runs (throwaway PostGIS, 4 workers, one database per
-worker, no host port, nothing shared, all removed on exit):
+Backend tests: the recipe CI runs (throwaway PostGIS, 4 workers, a fresh database
+per test file, no host port, nothing shared, all removed on exit):
 
 ```bash
 scripts/test-backend.sh                                    # the whole suite

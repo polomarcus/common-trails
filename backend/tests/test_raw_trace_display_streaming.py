@@ -23,6 +23,7 @@ import json
 import math
 import os
 import tracemalloc
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import text as sa_text
@@ -55,6 +56,7 @@ _LON_REPEAT = -45.6   # user A twice → 1 user, 2 passes
 _USER_A = "stream-user-a"
 _USER_B = "stream-user-b"
 _USERS = (_USER_A, _USER_B)
+_DAY = datetime(2024, 5, 4, tzinfo=UTC)  # an undated ride is not on the community map
 
 
 def _line(n: int, lon: float) -> str:
@@ -218,16 +220,21 @@ def seeded_mixed():
     db.commit()
     acts = [
         Activity(user_id=_USER_A, provider="file", sport="gravel", source=_MANUAL,
-                 geometry_geojson=_line(200, _LON_SHARED), contribute_heatmap=True),
+                 geometry_geojson=_line(200, _LON_SHARED), contribute_heatmap=True,
+                 activity_date=_DAY),
         Activity(user_id=_USER_B, provider="file", sport="gravel", source=_MANUAL,
-                 geometry_geojson=_line(200, _LON_SHARED), contribute_heatmap=True),
+                 geometry_geojson=_line(200, _LON_SHARED), contribute_heatmap=True,
+                 activity_date=_DAY),
         Activity(user_id=_USER_A, provider="file", sport="gravel", source=_MANUAL,
-                 geometry_geojson=_line(200, _LON_SOLO), contribute_heatmap=True),
+                 geometry_geojson=_line(200, _LON_SOLO), contribute_heatmap=True,
+                 activity_date=_DAY),
         # same user twice on the repeat corridor → user_count 1, pass_count 2
         Activity(user_id=_USER_A, provider="file", sport="road", source=_MANUAL,
-                 geometry_geojson=_line(200, _LON_REPEAT), contribute_heatmap=True),
+                 geometry_geojson=_line(200, _LON_REPEAT), contribute_heatmap=True,
+                 activity_date=_DAY),
         Activity(user_id=_USER_A, provider="file", sport="road", source=_MANUAL,
-                 geometry_geojson=_line(200, _LON_REPEAT), contribute_heatmap=True),
+                 geometry_geojson=_line(200, _LON_REPEAT), contribute_heatmap=True,
+                 activity_date=_DAY),
     ]
     for a in acts:
         db.add(a)
@@ -258,6 +265,7 @@ def test_streaming_equivalent_to_materialized(tmp_path, monkeypatch, seeded_mixe
     finally:
         db.close()
 
+    assert _canonical(stream_path), "nothing exported: the comparison proves nothing"
     assert _canonical(stream_path) == _canonical(ref_path)
 
 
@@ -349,7 +357,7 @@ def test_streaming_peak_memory_does_not_scale_with_corpus(tmp_path, monkeypatch)
         f"streaming peak not below materialised: {stream_big} vs {mat_big}")
 
 
-def test_two_streaming_passes_no_corpus_materialization(tmp_path, monkeypatch):
+def test_two_streaming_passes_no_corpus_materialization(tmp_path, monkeypatch, seeded_mixed):
     """The build consumes ``iter_masked_runs`` LAZILY across exactly TWO passes
     (accumulate, then emit) and never turns it into a full list — the old code
     called it once and materialised. We spy the generator to assert both the

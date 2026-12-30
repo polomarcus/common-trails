@@ -7,7 +7,7 @@ Trois workflows GitHub Actions dans `.github/workflows/`.
 | Job (nom affiché) | Contenu | Requis pour merger |
 |---|---|---|
 | **Lint** | `ruff check backend` (`astral-sh/ruff-action`) | oui |
-| **Backend tests** | `scripts/test-backend.sh`, la même commande qu'en local : PostGIS jetable, 4 processus, une base par processus — timeout 15 min | oui |
+| **Backend tests** | `scripts/test-backend.sh`, la même commande qu'en local : PostGIS jetable, 4 processus, une base neuve par fichier de tests — timeout 15 min | oui |
 | **E2E tests (shard 1/2)**, **E2E tests (shard 2/2)** | Backend en compose + `npm run build` du frontend + fixture `e2e/fixtures/heatmap-display.pmtiles` copiée dans `out/`, puis Playwright (`e2e/`) en 2 shards — timeout 20 min | oui |
 | **Frontend unit** | `npx tsc --noEmit` + Vitest (`npm run test`), sans Docker, ~1 min | **non** (pas encore dans la protection de branche) |
 
