@@ -178,7 +178,7 @@ def store_member(user_id: str, member_id: str, filename: str, content: bytes) ->
     if UPLOADS_BUCKET:
         client = _get_client()
         bucket = client.bucket(UPLOADS_BUCKET)
-        bucket.blob(f"archive-intake/{key}").upload_from_string(content)
+        bucket.blob(member_object_path(key)).upload_from_string(content)
         return "gcs", key
     # Local fallback.
     path = os.path.join(ARCHIVE_INTAKE_DIR, key)
@@ -188,12 +188,32 @@ def store_member(user_id: str, member_id: str, filename: str, content: bytes) ->
     return "local", key
 
 
+def member_object_path(storage_key: str) -> str:
+    """Object path of a member in the uploads bucket."""
+    return f"archive-intake/{storage_key}"
+
+
+def delete_member(backend: str, storage_key: str) -> None:
+    """Delete raw member bytes stored by :func:`store_member` (the activity read
+    from them was deleted by its owner). Already absent = fine; raises when
+    storage refuses — the caller must know that a personal file is still there.
+    """
+    if backend != "gcs":
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(ARCHIVE_INTAKE_DIR, storage_key))
+        return
+    from google.api_core.exceptions import NotFound
+
+    with contextlib.suppress(NotFound):
+        _get_client().bucket(_require_bucket()).blob(member_object_path(storage_key)).delete()
+
+
 def load_member(backend: str, storage_key: str) -> bytes:
     """Reload raw member bytes stored by :func:`store_member`."""
     if backend == "gcs":
         client = _get_client()
         bucket = client.bucket(UPLOADS_BUCKET)
-        return bucket.blob(f"archive-intake/{storage_key}").download_as_bytes()
+        return bucket.blob(member_object_path(storage_key)).download_as_bytes()
     path = os.path.join(ARCHIVE_INTAKE_DIR, storage_key)
     with open(path, "rb") as fh:
         return fh.read()

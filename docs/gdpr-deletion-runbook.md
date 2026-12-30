@@ -3,14 +3,26 @@
 Audience: the operator (Paul) handling a "supprimez mon compte et toutes mes
 données" request received at the privacy-policy contact address.
 
-Scope: **full account deletion**. Single-activity deletion exists as an API
-endpoint (`DELETE /me/activities/{id}`, `backend/app/api/me_activities.py`) but
-there is **no button for it in the UI**, so an operator may have to run it on the
-user's behalf. That endpoint does not delete the raw file of the activity: remove
-it by hand (step 3).
+Scope: **full account deletion**. A user deletes a single activity alone: on
+`/map`, click the trace, « Supprimer cette trace » (`DELETE /me/activities/{id}`,
+`backend/app/services/activity_deletion.py`). That removes the row and the raw file
+it was read from, and asks for a map rebuild. Three cases still need you:
 
-Nothing here is automatic: no endpoint, script or job deletes an account. Skipping
-a step leaves the data in place.
+- **Whole upload kept.** An activity that came in a `.zip`, an export folder or a large
+  batch leaves that upload in place, because it holds the user's other rides. On request,
+  delete the object by hand (step 3, `archive-intake/USER_ID/` or
+  `gpx-archive/USER_ID/bundle-…/`); the activities already imported stay.
+- **Storage refused.** The error `raw file NOT deleted with its activity: <path>` (server
+  logs, Sentry) names the object or the folder left in the bucket: delete it by hand.
+- **Merged accounts.** `app/services/account_merge.py` moves the rows of an old account
+  without a login, not its files: they stay under that account's id, where the deletion
+  does not look. Find them with `gsutil ls "gs://<UPLOADS_BUCKET>/gpx-archive/*/ACTIVITY_ID/"`
+  (the id is in the log line `activity deleted: id=…`). The folder found names the old
+  account; its second copy, if any, is `OLD_USER_ID/<sha256 of that file>.gpx`. For a whole
+  account, list the activity ids **before** step 2: nothing leads to those files after it.
+
+For a whole account, nothing is automatic: no endpoint, script or job deletes it.
+Skipping a step leaves the data in place.
 
 Time budget: ~15 min. Everything below is copy-paste-able; replace the
 placeholder `:USER_ID` / `USER_ID` with the user's UUID (string form).
