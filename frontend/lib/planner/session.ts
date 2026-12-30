@@ -25,10 +25,21 @@ export interface SessionState {
   dirty: boolean;
 }
 
-/** `name`: the one in the account. The drawing may have been renamed since. */
-export interface SavedRoute { id: string; name: string; visibility: Visibility; sport: string }
+export interface SavedRoute {
+  id: string;
+  /** The one in the account. The drawing may have been renamed since. */
+  name: string;
+  visibility: Visibility;
+  sport: string;
+  /** The trace this drawing started from: the server refuses to replace another one. */
+  revision?: string | null;
+}
 
 export type SessionContent = Pick<SessionState, 'plan' | 'sport' | 'name' | 'route' | 'copiedFrom' | 'dirty'>;
+
+/** What is worth keeping of a session: not a search under way, nor a message. */
+export const contentOf = ({ plan, sport, name, route, copiedFrom, dirty }: SessionContent): SessionContent => (
+  { plan, sport, name, route, copiedFrom, dirty });
 
 /** Whose drawing it is. "Clear" starts another one, "undo" comes back to the first. */
 type Identity = Pick<SessionState, 'name' | 'route' | 'copiedFrom' | 'dirty'>;
@@ -208,22 +219,33 @@ export class PlannerSession {
     this.set({ route, name: route.name, copiedFrom: null, dirty: plan !== this.state.plan });
   }
 
-  /** The route as the account has it now: it may have been renamed or shared elsewhere since. */
+  /** The route as the account has it now: it may have been renamed or shared elsewhere since.
+   *  The trace on screen is still the one it started from. */
   setRoute(route: SavedRoute): void {
     const { route: before, name } = this.state;
-    if (before?.id === route.id) this.set({ route, name: name === before.name ? route.name : name });
+    if (before?.id !== route.id) return;
+    this.set({ route: { ...route, revision: before.revision }, name: name === before.name ? route.name : name });
   }
 
   /** The route is no longer in the account: this is a new drawing, to save as such. */
   forgetRoute(): void { this.set({ route: null, dirty: true }); }
 
+  /** Another trace was saved for this route elsewhere: this one goes on as a copy, and both remain. */
+  becomeCopy(name: string): void {
+    this.set({ route: null, copiedFrom: this.state.route?.id ?? null, name, dirty: true });
+  }
+
   setName(name: string): void { this.set({ name, dirty: true }); }
 
   setSport(sport: PlannerSport): void {
-    if (sport !== this.state.sport) this.set({ sport, dirty: this.state.dirty || this.state.plan.points.length > 0 });
+    const { sport: before, plan, dirty, follow } = this.state;
+    if (sport === before) return;
+    // The line stays: it was chosen. But it may not be a way for this sport.
+    this.set({ sport, dirty: dirty || plan.points.length > 0, notice: follow && plan.legs.length ? 'other-sport' : null });
   }
 
   setFollow(follow: boolean): void { this.set({ follow, notice: null }); }
 
-  dismissNotice(): void { this.set({ notice: null }); }
+  /** Known before the first click: the lines will be straight. */
+  warnUnavailable(): void { this.set({ notice: 'unavailable' }); }
 }

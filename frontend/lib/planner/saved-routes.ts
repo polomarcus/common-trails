@@ -18,7 +18,7 @@ export function plannerSportOf(sport: string): PlannerSport {
 /** Longest name taken. */
 export const MAX_NAME = 200;
 
-const savedRoute = ({ id, name, visibility, sport }: SavedRoute): SavedRoute => ({ id, name, visibility, sport });
+const savedRoute = ({ id, name, visibility, sport, revision }: SavedRoute): SavedRoute => ({ id, name, visibility, sport, revision });
 
 export type LoadedRoute =
   | { status: 'ready'; content: SessionContent }
@@ -54,8 +54,9 @@ export async function loadRouteToEdit(id: string, copyName: (name: string) => st
 
 export type SaveResult =
   | { status: 'saved'; route: SavedRoute }
-  /** `login`: the session has ended. `full`: a limit of the account. `gone`: deleted elsewhere since. */
-  | { status: 'login' | 'full' | 'gone' | 'error' };
+  /** `login`: the session has ended. `full`: a limit of the account. `gone`: deleted elsewhere since.
+   *  `changed`: another trace was saved elsewhere since. */
+  | { status: 'login' | 'full' | 'gone' | 'changed' | 'error' };
 
 /** Creates the route, or replaces the one being edited. */
 export async function saveRoute(content: SessionContent, { relief, surface }: LineFacts): Promise<SaveResult> {
@@ -66,7 +67,7 @@ export async function saveRoute(content: SessionContent, { relief, surface }: Li
     sport: route && plannerSportOf(route.sport) === sport ? route.sport : SPORT_TO_SAVE[sport],
     // Not sent for a route that exists, like its description: the server leaves them
     // alone, and sharing stopped in another tab must not start again here.
-    ...(route ? {} : { visibility: 'private' }),
+    ...(route ? { based_on: route.revision } : { visibility: 'private' }),
     status: 'published',
     geometry_geojson: JSON.stringify({ type: 'LineString', coordinates: withAltitudes(planLine(plan), relief?.elevations ?? null) }),
     waypoints_json: JSON.stringify(plan.points.map((p) => p.at.map(round5))),
@@ -85,6 +86,7 @@ export async function saveRoute(content: SessionContent, { relief, surface }: Li
     if (response.status === 401) return { status: 'login' };
     if (response.status === 409) return { status: 'full' };
     if (response.status === 404 && route) return { status: 'gone' };
+    if (response.status === 412) return { status: 'changed' };
     if (!response.ok) return { status: 'error' };
     return { status: 'saved', route: savedRoute(await response.json()) };
   } catch {

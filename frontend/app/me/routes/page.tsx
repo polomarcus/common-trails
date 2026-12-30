@@ -8,6 +8,7 @@ import EmailLoginForm from '@/components/EmailLoginForm';
 import TopNav from '@/components/TopNav';
 import { ApiError } from '@/lib/api-client';
 import { isAuthenticated } from '@/lib/auth';
+import { useTraceNetwork } from '@/hooks/useTraceNetwork';
 import { useT } from '@/lib/i18n';
 import { fetchMyRoutes, type MyRoute } from '@/lib/my-routes';
 import { NEW_ROUTE_URL } from '@/lib/shared-route';
@@ -71,7 +72,8 @@ export default function MeRoutesPage() {
       .sort((a, b) => SORTS[sort](b) - SORTS[sort](a));
   }, [listed, search, sport, sort]);
 
-  const drawLink = (
+  const canDraw = useTraceNetwork();
+  const drawLink = canDraw && (
     <Link href={NEW_ROUTE_URL} data-testid="me-routes-draw" style={{ ...tapPrimary, padding: '10px 18px' }}>{t('meRoutes.draw')}</Link>
   );
 
@@ -103,7 +105,7 @@ export default function MeRoutesPage() {
 
         {state === 'ready' && listed.length === 0 && (
           <div data-testid="me-routes-empty" style={panel}>
-            <p><strong>{t('meRoutes.empty')}</strong><br />{t('meRoutes.emptyHint')}</p>
+            <p><strong>{t('meRoutes.empty')}</strong>{canDraw && <><br />{t('meRoutes.emptyHint')}</>}</p>
             {drawLink}
           </div>
         )}

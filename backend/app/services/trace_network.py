@@ -100,7 +100,10 @@ def recorded_parts(run: Sequence[Sequence[float]]) -> Iterator[Sequence[Sequence
 
 # ── Temporary file between the two processes ─────────────────────────────────
 # /tmp is the job's RAM: per run a header, then the zlib'd int32 differences
-# between successive points in 1e-7 degree (~1 cm). About 4 bytes a point.
+# between successive points in 1e-7 degree (~1 cm). About 4 bytes a point: some 30 MB
+# for the 88 000 km of December 2026. The export fills most of that RAM: past the
+# ceiling below, the file goes rather than the whole job.
+MAX_RUNS_BYTES = 400 * 1024**2
 _RUN_HEADER = struct.Struct("<IIBI")  # ride rank, contributor rank, group, bytes that follow
 _UNITS_PER_DEG = 10_000_000
 
@@ -123,6 +126,7 @@ class NetworkRunWriter:
         self._file = None
         self._last_activity: object = None
         self._ride = -1
+        self._bytes = 0
         self._contributors: dict[object, int] = {}
         try:
             self._file = open(path, "wb")  # noqa: SIM115 — closed by close() / _give_up()
@@ -144,6 +148,9 @@ class NetworkRunWriter:
                 points = resample(part)
                 if len(points) >= 2:
                     blob = _pack_points(points)
+                    self._bytes += _RUN_HEADER.size + len(blob)
+                    if self._bytes > MAX_RUNS_BYTES:
+                        raise MemoryError(f"the runs file would exceed {MAX_RUNS_BYTES} bytes")
                     self._file.write(_RUN_HEADER.pack(self._ride, contributor, group, len(blob)) + blob)
         except Exception:  # noqa: BLE001 — see the class docstring
             self._give_up()

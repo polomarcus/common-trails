@@ -31,6 +31,8 @@ let calls: { method: string; path: string; body: unknown }[];
 /** Set to make the next write fail: a status, or 'offline'. */
 let refuse: number | 'offline' | null;
 let listStatus: number;
+/** The pointer of the heatmap build. */
+let build: Record<string, string>;
 
 const route = (over: Partial<MyRoute> = {}): MyRoute => ({
   id: 'r-1', name: 'Boucle des vignes', sport: 'gravel', visibility: 'private', status: 'published',
@@ -42,6 +44,7 @@ async function api(input: RequestInfo | URL, init: RequestInit = {}): Promise<Re
   const path = url.pathname;
   const method = init.method ?? 'GET';
   const body = init.body ? JSON.parse(String(init.body)) : undefined;
+  if (path.endsWith('/heatmap-display.json')) return json(build);
   if (path === '/me/routes') {
     return listStatus === 200 ? json(db.filter((r) => !r.deleted_at || url.searchParams.get('include_deleted') === 'true')) : json({ detail: 'x' }, listStatus);
   }
@@ -90,6 +93,7 @@ beforeEach(() => {
   calls = [];
   refuse = null;
   listStatus = 200;
+  build = { latest_url: 'https://tiles.test/a.pmtiles', network_url: 'https://tiles.test/network.bin' };
   globalThis.fetch = vi.fn(api) as unknown as typeof fetch;
   window.matchMedia = vi.fn().mockReturnValue({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as typeof window.matchMedia;
   writeText = vi.fn(async () => {});
@@ -136,10 +140,20 @@ describe('/me/routes', () => {
     expect($('me-routes-draw', $('me-routes-empty')!)?.getAttribute('href')).toBe('/map?tracer=1');
   });
 
+  it('does not offer to draw while the heatmap has no network to follow', async () => {
+    db = [];
+    build = { latest_url: 'https://tiles.test/a.pmtiles' };
+    await open();
+    expect($('me-routes-empty')).not.toBeNull();
+    expect($('me-routes-draw')).toBeNull();
+    expect($('me-routes-empty')!.textContent).not.toContain('Dessine');
+  });
+
   it('asks to sign in, and comes back here afterwards', async () => {
     localStorage.clear();
     await open();
-    expect(fetch).not.toHaveBeenCalled();
+    const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(asked.filter((url) => !url.includes('heatmap-display.json'))).toEqual([]);
     act(() => root!.unmount());
     container.remove();
     localStorage.setItem('user_id', 'u-1'); // the browser remembers, the session is over

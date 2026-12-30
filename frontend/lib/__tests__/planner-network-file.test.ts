@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { at, networkFile, type Way } from './helpers/trace-network';
 import { httpRangeReader, NetworkStore } from '@/lib/planner/network-store';
 import { answerRequest, type PlannerRequest } from '@/lib/planner/service';
-import { resolveTraceNetworkUrl } from '@/lib/cdn-cache';
+import { hasTraceNetwork, resolveTraceNetworkUrl } from '@/lib/cdn-cache';
 import { startPlanner } from '@/lib/planner/client';
 import { lineMetres } from '@/lib/planner/plan';
 import type { Leg, LngLat, PlannerSport } from '@/lib/planner/types';
@@ -168,5 +168,16 @@ describe('where the network is', () => {
     expect(await resolveTraceNetworkUrl('https://site.test')).toBeNull();
     vi.stubGlobal('fetch', async () => { throw new TypeError('offline'); });
     expect(await resolveTraceNetworkUrl('https://site.test')).toBeNull();
+  });
+
+  it('the drawing tool is hidden only when the build says it has none', async () => {
+    pointer({ latest_url: 'https://tiles.test/a.pmtiles' });
+    expect(await hasTraceNetwork('https://site.test')).toBe(false);
+    pointer({ latest_url: 'https://tiles.test/a.pmtiles', network_url: '/tiles/trace-network-v1.bin' });
+    expect(await hasTraceNetwork('https://site.test')).toBe(true);
+    pointer({}, 404);
+    expect(await hasTraceNetwork('https://site.test')).toBe(true);
+    vi.stubGlobal('fetch', async () => { throw new TypeError('offline'); });
+    expect(await hasTraceNetwork('https://site.test')).toBe(true);
   });
 });

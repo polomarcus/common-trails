@@ -29,7 +29,7 @@ export interface Plan {
 export const EMPTY_PLAN: Plan = { points: [], legs: [], choice: null, nextId: 1 };
 
 /** `no-trace`: nobody went that way in this sport, (part of) the leg is a straight line. */
-export type PlanNotice = 'no-trace' | PlannerFailure | null;
+export type PlanNotice = 'no-trace' | 'other-sport' | PlannerFailure | null;
 
 export interface Edited { plan: Plan; notice: PlanNotice }
 

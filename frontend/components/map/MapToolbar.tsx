@@ -14,6 +14,7 @@ import PlaceSearch from '@/components/PlaceSearch';
 import MyHeatmapShare from '@/components/map/MyHeatmapShare';
 import LanguageToggle from '@/components/LanguageToggle';
 import type { LayerToggles, WaymarkedToggles } from '@/hooks/useLayerToggles';
+import { useTraceNetwork } from '@/hooks/useTraceNetwork';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -75,6 +76,7 @@ export interface MapToolbarProps {
 
 export default function MapToolbar(props: MapToolbarProps) {
   const { t } = useI18n();
+  const canDraw = useTraceNetwork();
   const appearance = useHeatmapAppearance();
   const router = useRouter();
 
@@ -536,7 +538,7 @@ export default function MapToolbar(props: MapToolbarProps) {
       <span className="mt-hide-mobile" style={{ color: '#e0e0e0', fontSize: 14 }}>|</span>
 
       {/* Draw a route by following the traces */}
-      <button
+      {(canDraw || drawing) && <button
         type="button"
         onClick={onDraw}
         aria-pressed={drawing}
@@ -549,7 +551,7 @@ export default function MapToolbar(props: MapToolbarProps) {
       >
         <span className="mt-label-long">{t('map.toolbar.draw')}</span>
         <span className="mt-label-short">{t('map.toolbar.drawShort')}</span>
-      </button>
+      </button>}
 
       {/* Explore mode toggle — read-only heatmap inspection */}
       <button

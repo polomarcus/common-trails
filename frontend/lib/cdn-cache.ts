@@ -70,6 +70,15 @@ export async function resolveTraceNetworkUrl(origin: string): Promise<string | n
   return url ? new URL(url, base).href : null;
 }
 
+/** False when the last build published no network. A pointer that cannot be read says nothing: true. */
+export async function hasTraceNetwork(origin: string): Promise<boolean> {
+  const base = resolveStablePmtilesUrl(
+    process.env.NEXT_PUBLIC_HEATMAP_URL || undefined, origin, IS_PROD,
+  );
+  const pointer = base && await readPointer(base);
+  return !immutableUrlFromPointer(pointer) || networkUrlFromPointer(pointer) !== null;
+}
+
 /** F7: safe API fallback — checks r.ok before parsing JSON */
 async function apiFallback(url: string): Promise<unknown> {
   try {

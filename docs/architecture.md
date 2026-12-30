@@ -73,8 +73,8 @@ flowchart LR
    Mêmes traces masquées et même plancher que la carte ; aucun identifiant.
    L'export écrit les sous-parcours dans un fichier temporaire, puis un autre
    processus en fait le graphe (`backend/app/jobs/build_trace_network.py`) :
-   environ 1,5 Go et 1 min 30 à 3 min pour 10 millions de points synthétiques,
-   15 Mo publiés. S'il échoue, la heatmap se publie sans lui (erreur
+   sur un portable, 1,2 Go et 42 s pour 159 000 km synthétiques, 14 Mo publiés
+   (pour le double, 2 Go et 82 s). S'il échoue, la heatmap se publie sans lui (erreur
    `trace network: …` dans les logs) ; `HEATMAP_TRACE_NETWORK=false` le coupe.
 4. **Publication + pointeur.** Snapshot immuable
    `heatmap-display-<version>.pmtiles` → pointeur `heatmap-display.json` publié

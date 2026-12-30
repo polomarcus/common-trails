@@ -182,7 +182,9 @@ beforeEach(() => {
       sent.push({ method, url, body });
       if (saveStatus >= 400) return json({ detail: 'Limite atteinte : 500 itinéraires par compte' }, saveStatus);
       const id = method === 'POST' ? 'r-new' : url.split('/').pop()!;
-      routes[id] = { ...routes[id], ...body, id, owner_id: 'u-1' };
+      if (body.based_on && body.based_on !== routes[id].revision) return json({}, 412);
+      const revision = body.geometry_geojson ? `rev-${sent.length}` : routes[id].revision;
+      routes[id] = { ...routes[id], ...body, id, owner_id: 'u-1', revision };
       return json(routes[id], saveStatus);
     }
     if (url.includes('/auth/email/request')) { sent.push({ method, url, body: JSON.parse(String(init!.body)) }); return json({ ok: true }); }
@@ -259,10 +261,36 @@ describe('drawing a route on /map', () => {
     localStorage.clear();
     delete pointer.network_url;
     await openMap('?tracer=1');
+    expect($('planner-notice-unavailable')).not.toBeNull(); // before the first tap
     await tap(0, 0);
     await tap(1500, 0);
     expect($('planner-notice-unavailable')).not.toBeNull();
     expect($('planner-distance')!.textContent).toBe('1.5 km'); // drawing goes on
+  });
+
+  it('is not offered while the heatmap has no network to follow, but never disappears from a drawing', async () => {
+    await openMap();
+    expect($('map-draw-btn')).not.toBeNull();
+    await leave();
+    delete pointer.network_url;
+    await openMap();
+    expect($('map-draw-btn')).toBeNull();
+    await leave();
+    await openMap('?tracer=1');
+    expect($('map-draw-btn')).not.toBeNull(); // it closes the drawing
+  });
+
+  it('another sport: says that the line already there has not changed', async () => {
+    await openMap('?tracer=1');
+    await click('planner-sport-running');
+    expect($('planner-notice-other-sport')).toBeNull();
+    await click('planner-sport-offroad');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    const line = drawn();
+    await click('planner-sport-running');
+    expect($('planner-notice-other-sport')).not.toBeNull();
+    expect(drawn()).toEqual(line);
   });
 
   it('shows the ways to choose from when they are off the screen, and never moves the map for an edit', async () => {
@@ -417,6 +445,16 @@ describe('drawing a route on /map', () => {
     fake.screen.at = { x: 100, y: -9000 };
     await openMap('?tracer=1&lat=48&lon=2&zoom=12');
     expect(fake.fits).toHaveLength(1);
+  });
+
+  it('this browser keeps the drawing, not what the screen was doing', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await click('planner-follow');
+    window.dispatchEvent(new Event('pagehide'));
+    const { content } = JSON.parse(localStorage.getItem('cc_planner:new')!);
+    expect(Object.keys(content).sort()).toEqual(['copiedFrom', 'dirty', 'name', 'plan', 'route', 'sport']);
   });
 
   it('a tab left open never brings back a drawing that another tab has saved', async () => {
@@ -689,6 +727,41 @@ describe('opening a saved route', () => {
     await click('planner-save');
     expect(($('planner-name') as HTMLInputElement).value).toBe('Tour du lac');
     expect($('planner-save-form')!.textContent).toContain('personnes qui ont le lien');
+  });
+
+  it('mine, saved from another tab since: both remain, this one as a copy', async () => {
+    routes['r-1'] = { ...saved('u-1'), revision: 'seen' };
+    await openMap('?tracer=r-1');
+    await click('planner-reverse');
+    await leave(); // kept in this browser, with what it started from…
+    routes['r-1'] = { ...saved('u-1'), revision: 'elsewhere' };
+    await openMap('?tracer=r-1'); // …and not with what the account has now
+    const line = drawn();
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(sent[0]).toMatchObject({ method: 'PUT', body: { based_on: 'seen' } });
+    expect(routes['r-1'].revision).toBe('elsewhere');
+    expect($('planner-save-error')!.textContent).toContain('modifié ailleurs');
+    expect(drawn()).toEqual(line);
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(sent[1]).toMatchObject({ method: 'POST', body: { name: 'Boucle des vignes (copie)', visibility: 'private', forked_from_id: 'r-1' } });
+    expect($('planner-saved')).not.toBeNull();
+    expect(routes['r-1'].revision).toBe('elsewhere');
+  });
+
+  it('mine, saved several times from this tab: always in place, shared in between or not', async () => {
+    routes['r-1'] = { ...saved('u-1'), visibility: 'private', revision: 'seen' };
+    await openMap('?tracer=r-1');
+    for (let i = 0; i < 2; i++) {
+      await click('planner-reverse');
+      await click('planner-save');
+      await click('planner-save-confirm');
+      await click('planner-share');
+      await click(i ? 'route-share-stop' : 'route-share-start');
+    }
+    expect(sent.map((s) => s.method)).toEqual(['PUT', 'PATCH', 'PUT', 'PATCH']);
+    expect($('planner-save-error')).toBeNull();
   });
 
   it('someone else’s: a private copy of my own', async () => {

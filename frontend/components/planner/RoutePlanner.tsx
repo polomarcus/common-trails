@@ -12,7 +12,7 @@ import { gpxFileName, planToGpx } from '@/lib/planner/gpx';
 import { PlannerMapView } from '@/lib/planner/map-view';
 import { isLoop, lineMetres, planLine } from '@/lib/planner/plan';
 import { factsWithin, type LineFacts } from '@/lib/planner/route-facts';
-import { saveRoute, withAltitudes, type SaveResult } from '@/lib/planner/saved-routes';
+import { MAX_NAME, saveRoute, withAltitudes, type SaveResult } from '@/lib/planner/saved-routes';
 import { drawingKey } from '@/lib/planner/session';
 import type { LngLat, PlannerSport } from '@/lib/planner/types';
 
@@ -162,6 +162,7 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onAdd
     if (result.status === 'saved') attach(result.route, content.plan);
     else session.setName(name);
     if (result.status === 'gone') session.forgetRoute();
+    if (result.status === 'changed') session.becomeCopy(t('planner.copyName', { name }).slice(0, MAX_NAME));
     keep();
     setSave(result.status);
   };

@@ -305,3 +305,51 @@ def test_my_list_is_light_and_the_route_itself_complete(client, auth_headers):
     full = client.get(f"/routes/{route['id']}", headers=auth_headers).json()
     assert len(json.loads(full["geometry_geojson"])["coordinates"]) == 500
     assert full["waypoints_json"] == "[[3,43]]"
+
+
+class TestTwoEditorsOnOneRoute:
+    """A route open in two tabs, or on a phone and a computer: the second save must
+    not silently replace the first one (there is no older version to go back to)."""
+
+    def test_the_second_save_is_refused_and_the_first_one_stays(self, client, auth_headers):
+        opened = _create(client, auth_headers, waypoints_json="[[3.5,43.5],[3.7,43.7]]")
+        route_id, seen = opened["id"], opened["revision"]
+        assert client.get(f"/routes/{route_id}", headers=auth_headers).json()["revision"] == seen
+        first = _put(client, auth_headers, route_id, based_on=seen)
+        assert first.status_code == 200
+        assert first.json()["revision"] != seen
+        other = json.dumps({"type": "LineString", "coordinates": [START, [3.9, 43.9]]})
+        assert _put(client, auth_headers, route_id, based_on=seen, geometry_geojson=other).status_code == 412
+        assert client.get(f"/routes/{route_id}", headers=auth_headers).json()["geometry_geojson"] == NEW
+        # From what is there now, it goes on.
+        assert _put(client, auth_headers, route_id, based_on=first.json()["revision"],
+                    geometry_geojson=other).status_code == 200
+
+    def test_a_save_sent_again_after_its_answer_got_lost(self, client, auth_headers):
+        opened = _create(client, auth_headers)
+        for _ in range(2):
+            assert _put(client, auth_headers, opened["id"], based_on=opened["revision"]).status_code == 200
+
+    def test_reading_renaming_and_sharing_are_not_a_new_trace(self, client, auth_headers):
+        opened = _create(client, auth_headers, visibility="private")
+        url = f"/routes/{opened['id']}"
+        client.get(url, headers=auth_headers)
+        client.patch(url, json={"name": "Autre nom", "visibility": "unlisted"}, headers=auth_headers)
+        assert client.get(url, headers=auth_headers).json()["revision"] == opened["revision"]
+        assert _put(client, auth_headers, opened["id"], based_on=opened["revision"]).status_code == 200
+
+
+def test_the_owner_is_an_internal_id_that_only_they_receive(client, auth_headers, other_headers):
+    source = _create(client, auth_headers, visibility="public")
+    route = _create(client, auth_headers, visibility="public", forked_from_id=source["id"])
+    url = f"/routes/{route['id']}"
+    assert client.get(url, headers=auth_headers).json()["owner_id"] == route["owner_id"] is not None
+    for headers in ({}, other_headers):
+        answers = [
+            client.get(url, headers=headers), client.get(f"/routes/batch?ids={route['id']}", headers=headers),
+            client.get("/routes", headers=headers), client.get(f"/routes/{source['id']}/forks", headers=headers),
+        ]
+        for answer in answers:
+            assert answer.status_code == 200
+            assert route["id"] in answer.text
+            assert route["owner_id"] not in answer.text

@@ -101,6 +101,11 @@ def _no_file(monkeypatch, _store):
     monkeypatch.setattr("app.services.trace_network._pack_points", full_disk)
 
 
+def _too_many_runs(monkeypatch, _store):
+    """/tmp is the RAM of the job, and the export is using most of it."""
+    monkeypatch.setattr("app.services.trace_network.MAX_RUNS_BYTES", 100)
+
+
 def _no_fusion(monkeypatch, _store):
     def broken(*_a, **_k):
         raise MemoryError
@@ -111,7 +116,7 @@ def _no_upload(_monkeypatch, store):
     store.refuse_uploads = "trace-network-"
 
 
-@pytest.mark.parametrize("failure", [_no_file, _no_fusion, _no_upload])
+@pytest.mark.parametrize("failure", [_no_file, _too_many_runs, _no_fusion, _no_upload])
 def test_a_failed_network_never_stops_the_heatmap(build, store, monkeypatch, caplog, failure):
     """The pointer then has no network at all: not the previous build's either,
     which is deleted like the previous snapshot (GDPR)."""

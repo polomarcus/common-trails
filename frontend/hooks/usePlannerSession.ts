@@ -5,7 +5,7 @@ import { resolveTraceNetworkUrl } from '@/lib/cdn-cache';
 import { startPlanner, type AskPlanner, type PlannerClient } from '@/lib/planner/client';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/planner/draft';
 import { loadRouteToEdit } from '@/lib/planner/saved-routes';
-import { drawingKey, PlannerSession, type SavedRoute, type SessionState } from '@/lib/planner/session';
+import { contentOf, drawingKey, PlannerSession, type SavedRoute, type SessionContent, type SessionState } from '@/lib/planner/session';
 
 export type OpeningStatus = 'loading' | 'ready' | 'missing' | 'error';
 
@@ -14,7 +14,6 @@ interface Engine {
   url: string | null;
   client: PlannerClient;
 }
-const SAVED_FIELDS = ['plan', 'sport', 'name', 'route', 'copiedFrom', 'dirty'] as const;
 const UNAVAILABLE = { ok: false, failure: 'unavailable' } as const;
 
 /** One drawing: a new one (`routeId` null), or a saved route. Kept in the browser as it changes. */
@@ -40,7 +39,7 @@ export function usePlannerSession(routeId: string | null, copyName: (name: strin
   /** The drawing comes from this browser: say so, nobody expects it. */
   const [restored, setRestored] = useState(false);
   /** What this browser keeps, as this tab last read or wrote it. */
-  const kept = useRef<{ key: string | null; state: SessionState } | null>(null);
+  const kept = useRef<{ key: string | null; content: SessionContent } | null>(null);
   const copyNameRef = useRef(copyName);
   copyNameRef.current = copyName;
 
@@ -50,7 +49,7 @@ export function usePlannerSession(routeId: string | null, copyName: (name: strin
   }, []);
 
   const open = useCallback(async (isCurrent: () => boolean) => {
-    const ready = () => { kept.current = { key: routeId, state: session.getState() }; setOpening('ready'); };
+    const ready = () => { kept.current = { key: routeId, content: contentOf(session.getState()) }; setOpening('ready'); };
     const draft = loadDraft(routeId);
     setRestored(!!draft);
     if (draft || !routeId) {
@@ -75,15 +74,22 @@ export function usePlannerSession(routeId: string | null, copyName: (name: strin
     return () => { current = false; };
   }, [open]);
 
+  // No network at all: better to know it before drawing.
+  useEffect(() => {
+    if (opening !== 'ready') return;
+    const starting = engine.current;
+    void starting?.then(({ url }) => { if (!url && engine.current === starting) session.warnUnavailable(); });
+  }, [opening, session]);
+
   // Only what changed in this tab: another one may have saved the drawing, or gone further.
   const keep = useCallback(() => {
-    const state = session.getState();
+    const content = contentOf(session.getState());
     const last = kept.current;
-    if (!last || SAVED_FIELDS.every((field) => state[field] === last.state[field])) return;
-    const key = drawingKey(state);
+    if (!last || (Object.keys(content) as (keyof SessionContent)[]).every((field) => content[field] === last.content[field])) return;
+    const key = drawingKey(content);
     if (key !== last.key) clearDraft(last.key);
-    saveDraft(key, state);
-    kept.current = { key, state };
+    saveDraft(key, content);
+    kept.current = { key, content };
   }, [session]);
   useEffect(() => {
     if (opening !== 'ready') return;

@@ -683,6 +683,19 @@ job_memory_for() {
   esac
 }
 
+# ── Per-job timeout assertion ─────────────────────────────────────────────────
+# The PMTiles build took 47 to 49 min in December 2026 for a limit of 60, and the
+# trace network adds a few: cut short, it would leave the exports, the raster layer
+# and the statistics of the previous build. Echoes the duration for $1, or empty.
+job_timeout_for() {
+  case "$1" in
+    "common-trails-build-pmtiles-${ENV}")
+      echo "5400s" ;;
+    *)
+      echo "" ;;
+  esac
+}
+
 # ── Per-job SECRET assertion (audit gap 2026-08-06) ──────────────────────────
 # Jobs get secrets at CREATE via --set-secrets and the sync loop only ever
 # touched --image/--memory/--update-env-vars — so a secret NEEDED by a job but
@@ -749,6 +762,15 @@ for job in "${JOBS[@]}"; do
       echo "     ↳ memory asserted: ${job_mem}"
     else
       echo "   ✗ ${job}: memory assertion FAILED (${job_mem})" >&2
+      sync_failures=$((sync_failures + 1))
+    fi
+  fi
+  job_timeout="$(job_timeout_for "$job")"
+  if [[ -n "$job_timeout" ]]; then
+    if gcloud run jobs update "$job" --project="$PROJECT" --region="$REGION" --task-timeout="$job_timeout" >/dev/null 2>&1; then
+      echo "     ↳ timeout asserted: ${job_timeout}"
+    else
+      echo "   ✗ ${job}: timeout assertion FAILED (${job_timeout})" >&2
       sync_failures=$((sync_failures + 1))
     fi
   fi

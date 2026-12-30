@@ -21,6 +21,7 @@ Endpoints:
   GET    /routes/{id}/gpx             export GPX
 """
 import gzip
+import hashlib
 import io
 import json
 import threading
@@ -88,11 +89,13 @@ class RouteCreate(BaseModel):
     elevation_gain_m: float | None = None
     forked_from_id: str | None = None
     surface_pct: SurfaceText | None = None  # JSON {"asphalt": 72.5, …}
+    # PUT only: the ``revision`` the editor started from. 412 if the trace changed since.
+    based_on: Annotated[str, Field(max_length=64)] | None = None
 
 
 class RouteOut(BaseModel):
     id: str
-    owner_id: str
+    owner_id: str | None  # null for everyone but the owner
     name: str
     description: str | None
     sport: str
@@ -108,6 +111,7 @@ class RouteOut(BaseModel):
     fork_count: int = 0
     center: list[float] | None = None
     created_at: str | None = None
+    revision: str | None = None  # of the trace, for its owner's editor (see ``based_on``)
 
 
 class MyRouteOut(RouteOut):
@@ -238,6 +242,25 @@ def _route_to_out(r: Route, db: Session | None = None) -> RouteOut:
         center=_compute_center(r.geometry_geojson),
         created_at=r.created_at.isoformat() if r.created_at else None,
     )
+
+
+def _revision(geometry_geojson: str | None, waypoints_json: str | None) -> str:
+    """Identifies a trace: two tabs or devices editing one route must notice each other."""
+    return hashlib.sha256(f"{geometry_geojson or ''}\n{waypoints_json or ''}".encode()).hexdigest()[:16]
+
+
+def _route_to_owner_out(route: Route, db: Session) -> RouteOut:
+    """The complete route, as its owner's editor needs it."""
+    out = _route_to_out(route, db)
+    out.geometry_geojson = current_geometry(db, route)
+    out.revision = _revision(out.geometry_geojson, route.waypoints_json)
+    return out
+
+
+def _hide_from_others(out: RouteOut) -> None:
+    """What only the owner may read."""
+    out.owner_id = None
+    out.forked_from_id = None  # the id of an unlisted route is its link
 
 
 def _route_to_my_out(r: Route, db: Session) -> MyRouteOut:
@@ -509,7 +532,7 @@ async def create_route(
     db.add(route)
     db.commit()
     db.refresh(route)
-    return _route_to_out(route, db)
+    return _route_to_owner_out(route, db)
 
 
 # ── Route list ────────────────────────────────────────────────────────────────
@@ -560,7 +583,7 @@ def _routes_to_list_out(routes: Query, db: Session) -> list[RouteOut]:
         out = _route_to_out(r)
         out.fork_count = fork_counts.get(r.id, 0)
         out.waypoints_json = None  # editor data: GET /routes/{id} has it
-        out.forked_from_id = None  # the id of an unlisted route is its link
+        _hide_from_others(out)
         geometry = r.geometry_geojson or version_geometries.get(r.current_version_id)
         out.center = out.center or _compute_center(geometry)
         out.geometry_geojson = _light_geometry(geometry)
@@ -722,7 +745,7 @@ async def batch_routes(
     for r in routes:
         out = _route_to_out(r, db)
         out.geometry_geojson = current_geometry(db, r)
-        out.forked_from_id = None  # the id of an unlisted route is its link
+        _hide_from_others(out)
         results.append(out)
     return results
 
@@ -738,14 +761,13 @@ async def get_route(
     if route.visibility == "private" and (not current_user or route.owner_id != current_user.user_id):
         raise HTTPException(status_code=404, detail="Route not found")
     # Track last_accessed_at for owner
-    is_owner = current_user is not None and current_user.user_id == route.owner_id
-    if is_owner:
+    if current_user is not None and current_user.user_id == route.owner_id:
         route.last_accessed_at = datetime.now(UTC)
         db.commit()
+        return _route_to_owner_out(route, db)
     out = _route_to_out(route, db)
     out.geometry_geojson = current_geometry(db, route)
-    if not is_owner:
-        out.forked_from_id = None  # the id of an unlisted route is its link
+    _hide_from_others(out)
     return out
 
 
@@ -757,10 +779,22 @@ async def update_route(
     db: Annotated[Session, Depends(get_db)],
 ) -> RouteOut:
     """Save a route from the editor. A field that is not sent is left alone."""
+    # Two saves at once: the second one reads what the first one wrote.
+    db.query(Route.id).filter(Route.id == route_id).with_for_update().first()
     route = _get_route_or_404(db, route_id)
     _require_owner(route, current_user.user_id)
     body.geometry_geojson = _clean_geometry(body.geometry_geojson)
     body.waypoints_json = _clean_waypoints(body.waypoints_json)
+    if body.based_on is not None:
+        geometry = current_geometry(db, route)
+        stored = _revision(geometry, route.waypoints_json)
+        # The very trace being sent is fine: a save whose answer got lost, sent again.
+        sent = _revision(
+            geometry if body.geometry_geojson is None else body.geometry_geojson,
+            route.waypoints_json if body.waypoints_json is None else body.waypoints_json,
+        )
+        if stored not in (body.based_on, sent):
+            raise HTTPException(412, "Route changed since it was opened")
     _check_route_quota(db, current_user.user_id, _stored_bytes(
         route.geometry_geojson if body.geometry_geojson is None else body.geometry_geojson,
         route.waypoints_json if body.waypoints_json is None else body.waypoints_json,
@@ -786,7 +820,7 @@ async def update_route(
         _sync_current_version(db, route)
     db.commit()
     db.refresh(route)
-    return _route_to_out(route, db)
+    return _route_to_owner_out(route, db)
 
 
 @router.patch("/routes/{route_id}", response_model=RouteOut)
@@ -1053,7 +1087,10 @@ async def list_forks(
         Route.visibility == "public",
         Route.deleted_at.is_(None),
     ).all()
-    return [_route_to_out(r, db) for r in forks]
+    results = [_route_to_out(r, db) for r in forks]
+    for out in results:
+        out.owner_id = None
+    return results
 
 
 # ── My Routes ─────────────────────────────────────────────────────────────

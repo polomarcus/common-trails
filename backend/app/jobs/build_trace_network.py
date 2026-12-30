@@ -25,8 +25,8 @@ log = logging.getLogger(__name__)
 # Name in ``--output-dir``, and on the local site (``make pmtiles``).
 NETWORK_FILE_NAME = "trace-network.bin"
 
-# Ceilings far above need: 10 M synthetic points (3.3 M nodes) took 1.5 GB and 1.5 to
-# 3 min on a laptop. Past them the child fails alone, not the whole job with it; the
+# Ceilings far above need: 159 000 km of synthetic rides (3.3 M nodes) took 1.2 GB and
+# 42 s on a laptop, twice as much 2 GB and 82 s. Past them the child fails alone, not the whole job with it; the
 # map waits for it, hence not longer.
 MAX_MEMORY_BYTES = 4 * 1024**3
 MAX_SECONDS = 8 * 60
@@ -40,6 +40,7 @@ def network_enabled() -> bool:
 def build_network_file(runs_path: str, output_path: str) -> NetworkFileStats:
     """Runs file → published file. The output appears complete or not at all."""
     started = time.monotonic()
+    log.info("trace network: runs file of %.1f MB", os.path.getsize(runs_path) / 1e6)
     network = TraceNetwork()
     for run in read_runs(runs_path):
         network.add_run(run)
