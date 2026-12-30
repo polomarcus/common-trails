@@ -643,8 +643,10 @@ job_env_for() {
     # out-of-band) but nothing asserted it. Without it the build SUCCEEDS yet
     # skips the GCS upload + raster pyramid ("HEATMAP_GCS_BUCKET unset →
     # skipping") — a silent no-op heatmap on any job recreate.
+    # + HEATMAP_TRACE_NETWORK: false stops building the trace network
+    # (itineraries); the heatmap is unaffected.
     "common-trails-build-pmtiles-${ENV}")
-      echo "HEATMAP_MIN_USERS=1,TRACE_MASK_METERS=200,HEATMAP_RAW_BBOX=-12;34;32;62,HEATMAP_RASTER_PYRAMID=true,HEATMAP_PUBLIC_BASE_URL=${HEATMAP_PUBLIC_BASE_URL},HEATMAP_GCS_BUCKET=${HEATMAP_GCS_BUCKET}" ;;
+      echo "HEATMAP_MIN_USERS=1,TRACE_MASK_METERS=200,HEATMAP_RAW_BBOX=-12;34;32;62,HEATMAP_RASTER_PYRAMID=true,HEATMAP_TRACE_NETWORK=true,HEATMAP_PUBLIC_BASE_URL=${HEATMAP_PUBLIC_BASE_URL},HEATMAP_GCS_BUCKET=${HEATMAP_GCS_BUCKET}" ;;
     *)
       echo "" ;;
   esac
@@ -676,6 +678,19 @@ job_memory_for() {
     # The re-sync reminder emailer: one indexed query + N Resend POSTs, trivial.
     "common-trails-resync-reminder-${ENV}")
       echo "512Mi" ;;
+    *)
+      echo "" ;;
+  esac
+}
+
+# ── Per-job timeout assertion ─────────────────────────────────────────────────
+# The PMTiles build took 47 to 49 min in December 2026 for a limit of 60, and the
+# trace network adds a few: cut short, it would leave the exports, the raster layer
+# and the statistics of the previous build. Echoes the duration for $1, or empty.
+job_timeout_for() {
+  case "$1" in
+    "common-trails-build-pmtiles-${ENV}")
+      echo "5400s" ;;
     *)
       echo "" ;;
   esac
@@ -747,6 +762,15 @@ for job in "${JOBS[@]}"; do
       echo "     ↳ memory asserted: ${job_mem}"
     else
       echo "   ✗ ${job}: memory assertion FAILED (${job_mem})" >&2
+      sync_failures=$((sync_failures + 1))
+    fi
+  fi
+  job_timeout="$(job_timeout_for "$job")"
+  if [[ -n "$job_timeout" ]]; then
+    if gcloud run jobs update "$job" --project="$PROJECT" --region="$REGION" --task-timeout="$job_timeout" >/dev/null 2>&1; then
+      echo "     ↳ timeout asserted: ${job_timeout}"
+    else
+      echo "   ✗ ${job}: timeout assertion FAILED (${job_timeout})" >&2
       sync_failures=$((sync_failures + 1))
     fi
   fi

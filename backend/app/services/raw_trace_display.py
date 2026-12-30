@@ -53,6 +53,7 @@ from bisect import bisect_left, insort
 from sqlalchemy import text as sa_text
 
 from app.services.geo import haversine_m
+from app.services.trace_network import NetworkRunWriter
 from app.services.trace_privacy import _split_runs, mask_endpoints, mask_meters
 
 log = logging.getLogger(__name__)
@@ -1622,7 +1623,8 @@ def _emit_run_points(sub: list, sid: int, deg: float, pass_by_cell: dict,
 
 
 def export_raw_geojson(db, path: str, points_path: str | None = None,
-                       stats_out: dict | None = None) -> int:
+                       stats_out: dict | None = None,
+                       network_runs_path: str | None = None) -> int:
     """Stream masked raw traces as newline-delimited GeoJSON. Returns feature
     count (one ``LineString`` feature per surviving masked (sub-)run).
 
@@ -1634,6 +1636,12 @@ def export_raw_geojson(db, path: str, points_path: str | None = None,
     render the raster density heatmap over the points while keeping the crisp
     line/arrow layers over ``trails``. The return value stays the ``trails``
     feature count (backward-compatible with every existing caller/test).
+
+    When ``network_runs_path`` is given, the same surviving sub-runs also go,
+    compact, to the temporary file the trace network is built from
+    (``trace_network.NetworkRunWriter``, best effort: it never raises). The
+    graph itself is built later, in another process: the lattice below already
+    takes most of the job's memory.
 
     TWO STREAMING passes over the consented activities — neither the corpus of
     runs nor the feature list is ever materialised in RAM (see the module
@@ -1704,7 +1712,8 @@ def export_raw_geojson(db, path: str, points_path: str | None = None,
     with contextlib.ExitStack() as stack:
         f = stack.enter_context(open(path, "w"))
         fpts = stack.enter_context(open(points_path, "w")) if points_path else None
-        for _aid, _user_id, sport, run in iter_masked_runs(db):
+        network_runs = stack.enter_context(NetworkRunWriter(network_runs_path)) if network_runs_path else None
+        for aid, user_id, sport, run in iter_masked_runs(db):
             subruns = gate_run(run, sport, users_by_cell, deg, min_u)
             if not subruns:
                 suppressed += 1
@@ -1717,6 +1726,8 @@ def export_raw_geojson(db, path: str, points_path: str | None = None,
                     points_written += _emit_run_points(
                         sub, sid, deg, pass_by_cell, users_by_cell, cap,
                         log_norm, sport, stride_m, fpts)
+                if network_runs is not None:
+                    network_runs.add(aid, user_id, sport, _strip_interpolated(sub))
                 # Split the sub-run into local-count PIECES (a quiet stretch must
                 # NOT inherit a distant junction's pass_count / brightness).
                 # pass_count = passes (distinct activities); user_count =

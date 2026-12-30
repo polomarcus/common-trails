@@ -5,6 +5,9 @@ Generates ``heatmap-display.pmtiles`` for MapLibre rendering, straight from
   - ``trails`` LineString layer (user_count / heat_score / sport)
   - ``heat_points`` Point layer (density weights)
 
+and ``trace-network.bin``, the graph of paths already ridden that the browser
+proposes itineraries on (``app/jobs/build_trace_network.py``).
+
 Privacy = endpoint masking (``trace_privacy``) + the ``HEATMAP_MIN_USERS``
 floor — see docs/raw-trace-heatmap-prototype.md.
 
@@ -25,6 +28,8 @@ import subprocess
 import time
 
 from sqlalchemy import text as sa_text
+
+from app.jobs.build_trace_network import NETWORK_FILE_NAME, network_enabled, try_build_network_file
 
 log = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -47,10 +52,12 @@ def _isolated_export_enabled() -> bool:
     return "PYTEST_CURRENT_TEST" not in os.environ
 
 
-def _raw_export_child(geojson_path: str, points_path: str, stats_path: str) -> None:
+def _raw_export_child(geojson_path: str, points_path: str, stats_path: str,
+                      network_runs_path: str | None) -> None:
     """Child-process entrypoint for the raw export (spawned by
     ``_run_raw_export`` — see there for WHY). Opens its OWN DB session (a
-    spawn-child inherits no parent connection), writes the two geojsonl files,
+    spawn-child inherits no parent connection), writes the two geojsonl files
+    (+ the trace network's runs file when asked),
     and hands the scalar results back through a tiny JSON file."""
     from app.db.session import SessionLocal
     from app.services.raw_trace_display import export_raw_geojson
@@ -58,7 +65,7 @@ def _raw_export_child(geojson_path: str, points_path: str, stats_path: str) -> N
     try:
         stats: dict = {}
         written = export_raw_geojson(db, geojson_path, points_path=points_path,
-                                     stats_out=stats)
+                                     stats_out=stats, network_runs_path=network_runs_path)
         with open(stats_path, "w") as f:
             json.dump({"written": written,
                        "network_m": stats.get("network_m"),
@@ -68,7 +75,7 @@ def _raw_export_child(geojson_path: str, points_path: str, stats_path: str) -> N
 
 
 def _run_raw_export(db, geojson_path: str, points_path: str,
-                    stats_out: dict) -> int:
+                    stats_out: dict, network_runs_path: str | None = None) -> int:
     """Run the raw export, ISOLATED in a child process by default.
 
     WHY (the 2026-09-02 4Gi OOM, execution 22mkq, signal 9): the export's peak
@@ -89,12 +96,12 @@ def _run_raw_export(db, geojson_path: str, points_path: str,
     from app.services.raw_trace_display import export_raw_geojson
     if not _isolated_export_enabled():
         return export_raw_geojson(db, geojson_path, points_path=points_path,
-                                  stats_out=stats_out)
+                                  stats_out=stats_out, network_runs_path=network_runs_path)
     import multiprocessing
     stats_path = geojson_path + ".stats.json"
     ctx = multiprocessing.get_context("spawn")
     p = ctx.Process(target=_raw_export_child,
-                    args=(geojson_path, points_path, stats_path))
+                    args=(geojson_path, points_path, stats_path, network_runs_path))
     p.start()
     p.join()
     if p.exitcode != 0:
@@ -186,27 +193,34 @@ def main(output_dir: str, min_zoom: int, max_zoom: int, min_uc: int) -> None:
 
     from app.db.session import SessionLocal
     db = SessionLocal()
+    network_runs_path = os.path.join(output_dir, "trace_network.runs") if network_enabled() else None
+    network_output = os.path.join(output_dir, NETWORK_FILE_NAME)
     try:
+        # A previous local build's network must not pass for this one's.
+        with contextlib.suppress(OSError):
+            os.unlink(network_output)
         t0 = time.time()
         # Snapshot start, recorded BEFORE the export query: the pointer publish
         # is a compare-and-set on this timestamp, so a build that started
         # earlier (older DB snapshot) and finishes LATER can never overwrite a
         # newer pointer (overlapping builds — see _publish_pointer_cas).
         snapshot_started_at = _utc_now_iso()
-        geojson_path = "/tmp/heat_edges_display.geojsonl"
+        # Intermediate files: next to the output (/tmp in prod), so that two builds
+        # on one machine never share them.
+        geojson_path = os.path.join(output_dir, "heat_edges_display.geojsonl")
         # Precise masked raw traces. Emits BOTH the `trails` LineString layer
         # (user_count/heat_score/sport — crisp lines + arrows) AND a companion
         # `heat_points` Point layer (w/sport) that the frontend renders as a
         # maplibre `heatmap` density field. Privacy = endpoint masking
         # (trace_privacy), NOT K-anonymity — see
         # docs/raw-trace-heatmap-prototype.md.
-        points_path = "/tmp/heat_points_display.geojsonl"
+        points_path = os.path.join(output_dir, "heat_points_display.geojsonl")
         log.info("Building heatmap-display.pmtiles from RAW masked traces "
                  "— trails + heat_points layers...")
         # stats_out captures the occupied-lattice network estimate for the
         # home "km de chemins" banner.
         raw_stats: dict = {}
-        written = _run_raw_export(db, geojson_path, points_path, raw_stats)
+        written = _run_raw_export(db, geojson_path, points_path, raw_stats, network_runs_path)
         raw_network_m: float | None = raw_stats.get("network_m")
         pts_mb = (os.path.getsize(points_path) / 1024 / 1024
                   if os.path.exists(points_path) else 0.0)
@@ -240,13 +254,20 @@ def main(output_dir: str, min_zoom: int, max_zoom: int, min_uc: int) -> None:
             # phases returns that RAM to the budget (2026-09-02 OOM fix).
             if points_path and os.path.exists(points_path):
                 os.unlink(points_path)
+            # The trace network, now that the memory is free and before the
+            # pointer, which announces both files. None = built nothing (logged).
+            network_path = None
+            if network_runs_path is not None:
+                network_path = try_build_network_file(network_runs_path, network_output,
+                                                      isolated=_isolated_export_enabled())
             # PUBLISH THE PRIMARY ARTIFACT FIRST. The static heatmap-display.pmtiles
             # is what /map + the hero load; it MUST reach GCS before the best-effort
             # secondary artifacts (geojsonl, raster pyramid). The raster pyramid
             # re-materialises the whole corpus in RAM for ~8-10 min and could be
             # OOM-SIGKILL'd — which no try/except can catch — so if it ran first a
             # kill would strand /map on the PREVIOUS build with no error surfaced.
-            _upload_to_export_bucket(output, snapshot_started_at=snapshot_started_at)
+            _upload_to_export_bucket(output, snapshot_started_at=snapshot_started_at,
+                                     network_path=network_path)
             # Also publish the un-tiled geojsonl (gzipped) so the
             # community-EXPORT endpoints (export._query_aggregated_heat_edges)
             # can STREAM + bbox-clip this pre-built artifact instead of
@@ -291,6 +312,9 @@ def main(output_dir: str, min_zoom: int, max_zoom: int, min_uc: int) -> None:
         capture_heatmap_metrics_snapshot(db, source="rebuild", min_uc=min_uc,
                                          network_m_override=raw_network_m)
     finally:
+        if network_runs_path is not None:  # left there by an empty corpus or a failed build
+            with contextlib.suppress(OSError):
+                os.unlink(network_runs_path)
         db.close()
 
 
@@ -662,6 +686,7 @@ def _build_and_upload_raster_pyramid(geojson_path: str) -> None:
 
 _POINTER_NAME = "heatmap-display.json"
 _MUTABLE_NAME = "heatmap-display.pmtiles"
+_NETWORK_PREFIX = "trace-network-"
 
 
 def _parse_iso(value):
@@ -770,7 +795,61 @@ def _publish_pointer_cas(bucket, pointer: dict) -> bool:
     return False
 
 
-def _upload_to_export_bucket(pmtiles_path: str, snapshot_started_at: str | None = None) -> None:
+def _object_name(url: object) -> str:
+    """Bucket object behind one of our public URLs ('' when absent)."""
+    return str(url or "").rsplit("/", 1)[-1]
+
+
+def _upload_network(bucket, bucket_name: str, network_path: str) -> str | None:
+    """Publish the trace network as an immutable object, named like the PMTiles
+    snapshots (``trace-network-v{epoch_hour}-{sha8}.bin``). Returns its public
+    URL, or None: a failure here must not stop the heatmap."""
+    try:
+        with open(network_path, "rb") as fh:
+            data = fh.read()
+        name = f"{_NETWORK_PREFIX}{_pmtiles_version_id(data)}.bin"
+        blob = bucket.blob(name)
+        blob.cache_control = "public, max-age=31536000, immutable"
+        blob.upload_from_filename(network_path, content_type="application/octet-stream")
+    except Exception:  # noqa: BLE001
+        log.error("trace network: upload FAILED, the heatmap is published without it", exc_info=True)
+        return None
+    url = f"{_public_base_url(bucket_name)}/{name}"
+    log.info("Published trace network (%d bytes) → %s", len(data), url)
+    return url
+
+
+def _prune_old_snapshots(bucket, live: dict, keep: set[str], started) -> None:
+    """Delete the immutable files of previous builds, PMTiles and trace networks:
+    a GDPR-deleted trace must not survive in a frozen old one. Spared: ``keep``,
+    whatever the live pointer references, and any file created after OUR start
+    (an overlapping newer build may have uploaded it and not published its
+    pointer yet) or of unknown age. Leftovers go at the next build's prune."""
+    keep = keep | {_object_name(live.get("latest_url")), _object_name(live.get("network_url"))}
+    pruned = 0
+    # ``heatmap-display-`` matches the versioned names only: the mutable one has no
+    # trailing '-', and the geojsonl end in .geojsonl.gz.
+    for prefix, suffix in (("heatmap-display-", ".pmtiles"), (_NETWORK_PREFIX, ".bin")):
+        for old in bucket.list_blobs(prefix=prefix):
+            created = getattr(old, "time_created", None)
+            if (
+                old.name.endswith(suffix)
+                and old.name not in keep
+                and created is not None
+                and started is not None
+                and created < started
+            ):
+                try:
+                    old.delete()
+                    pruned += 1
+                except Exception:  # noqa: BLE001 — best-effort per-object
+                    pass
+    if pruned:
+        log.info("Pruned %d old snapshot file(s)", pruned)
+
+
+def _upload_to_export_bucket(pmtiles_path: str, snapshot_started_at: str | None = None,
+                             network_path: str | None = None) -> None:
     """Best-effort upload of the freshly-built PMTiles to the public
     heatmap-export GCS bucket.
 
@@ -784,6 +863,10 @@ def _upload_to_export_bucket(pmtiles_path: str, snapshot_started_at: str | None 
        edge_count. /map resolves the PMTiles URL THROUGH this pointer
        (``frontend/lib/cdn-cache.ts``); the mutable
        ``heatmap-display.pmtiles`` is the "always latest" fallback.
+    3. ``trace-network-{v{N}}.bin`` when ``network_path`` is given — immutable
+       too, announced by the pointer's ``network_url``. The field is absent when
+       THIS build has no network: never the previous build's, which held traces
+       that may have been deleted since.
 
     Overlapping builds (2026-11): the order is snapshot → pointer CAS →
     mutable copy → prune. ``snapshot_started_at`` (recorded by ``main`` BEFORE
@@ -839,6 +922,8 @@ def _upload_to_export_bucket(pmtiles_path: str, snapshot_started_at: str | None 
         log.info("Published immutable snapshot %s (%d bytes) → %s",
                  version_id, size, pinned_url)
 
+        network_url = _upload_network(bucket, bucket_name, network_path) if network_path else None
+
         # Step 2: pointer JSON, compare-and-set. Written AFTER the snapshot so
         # the pointer always references bytes already pushed. 5 min cache
         # (cdn-cache.ts) so consumers see new versions quickly.
@@ -856,6 +941,8 @@ def _upload_to_export_bucket(pmtiles_path: str, snapshot_started_at: str | None 
         # The gate the render used: min_users() (HEATMAP_MIN_USERS).
         from app.services.raw_trace_display import min_users
         pointer["k_anonymity"] = min_users()
+        if network_url:
+            pointer["network_url"] = network_url
 
         if not _publish_pointer_cas(bucket, pointer):
             # An overlapping NEWER build already published: touch nothing else.
@@ -885,37 +972,14 @@ def _upload_to_export_bucket(pmtiles_path: str, snapshot_started_at: str | None 
                 log.debug("could not delete tmp blob (already gone?)")
 
         # Prune OLD immutable snapshots — keep ONLY the latest (Paul 2026-08-07:
-        # "on doit l'écraser par la dernière version à chaque fois"). They used
-        # to accumulate forever, so a GDPR-deleted trace stayed retrievable in a
-        # frozen old snapshot indefinitely (right-to-erasure gap). Only while the
-        # pointer is still ours, and NEVER: the snapshot the live pointer
-        # references, nor one created after OUR start (an overlapping newer
-        # build may have uploaded it and not published its pointer yet — or
-        # time_created unknown). Leftovers go at the next build's prune.
-        # Matches heatmap-display-<version>.pmtiles ONLY (the mutable name has
-        # no trailing '-'; geojsonl end in .geojsonl.gz).
+        # "on doit l'écraser par la dernière version à chaque fois"), and only
+        # while the pointer is still ours. Runs without a network too: the
+        # previous build's network goes with the previous snapshot.
         _gen, live = _read_pointer(bucket)
         if not live or live.get("snapshot_started_at") != snapshot_started_at:
             return
-        keep = {pinned_name, str(live.get("latest_url") or "").rsplit("/", 1)[-1]}
-        started = _parse_iso(snapshot_started_at)
-        pruned = 0
-        for old in bucket.list_blobs(prefix="heatmap-display-"):
-            created = getattr(old, "time_created", None)
-            if (
-                old.name.endswith(".pmtiles")
-                and old.name not in keep
-                and created is not None
-                and started is not None
-                and created < started
-            ):
-                try:
-                    old.delete()
-                    pruned += 1
-                except Exception:  # noqa: BLE001 — best-effort per-object
-                    pass
-        if pruned:
-            log.info("Pruned %d old pmtiles snapshot(s), kept %s", pruned, pinned_name)
+        _prune_old_snapshots(bucket, live, keep={pinned_name, _object_name(network_url)},
+                             started=_parse_iso(snapshot_started_at))
     except Exception as exc:  # noqa: BLE001 — best-effort upload
         log.warning("PMTiles upload to gs://%s failed (build keeps local file): %s",
                     bucket_name, exc)
