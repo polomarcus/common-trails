@@ -17,10 +17,13 @@ import { requestMagicLink } from '@/lib/email-auth';
  * is rendered HERE so it disappears once the link is sent: the card then shows
  * only "Vérifie ta boîte mail" (Paul, 2026-11-11 — the leftover pitch
  * above the confirmation read as clutter).
+ *
+ * `redirect`: where the emailed link leads, when the page's address does not say it.
  */
-export default function EmailLoginForm({ variant = 'dark', intro }: {
+export default function EmailLoginForm({ variant = 'dark', intro, redirect: target }: {
   variant?: 'dark' | 'light';
   intro?: ReactNode;
+  redirect?: string;
 }) {
   const { t, locale } = useI18n();
   const [email, setEmail] = useState('');
@@ -36,7 +39,7 @@ export default function EmailLoginForm({ variant = 'dark', intro }: {
     setState('sending');
     // Carry ?redirect= (e.g. /?redirect=/map from the map's login buttons) into
     // the emailed link. Read in the handler, never at render (static export).
-    const redirect = new URLSearchParams(window.location.search).get('redirect');
+    const redirect = target ?? new URLSearchParams(window.location.search).get('redirect');
     const res = await requestMagicLink(email.trim(), locale, redirect);
     setState(res.ok ? 'sent' : res.rateLimited ? 'rateLimited' : 'error');
   };

@@ -119,7 +119,22 @@ let sent: { method: string; url: string; body: any }[];
 let saveStatus: number;
 const $ = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
-const click = async (id: string) => { await act(async () => { $(id)!.click(); }); await settle(); };
+/** The search and the save are over, however busy this computer is. */
+const calm = async () => {
+  await settle();
+  for (let i = 0; i < 100; i++) {
+    const confirm = $('planner-save-confirm') as HTMLButtonElement | null;
+    if ($('planner')?.getAttribute('aria-busy') !== 'true' && !confirm?.disabled) return;
+    await settle();
+  }
+};
+const click = async (id: string) => { await act(async () => { $(id)!.click(); }); await calm(); };
+const type = async (id: string, text: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call($(id), text);
+    $(id)!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+};
 const drawn = () => (fake.sources.planner?.data?.features ?? []) as { geometry: { coordinates: number[][] }; properties: { onTrace: boolean } }[];
 
 /** A click on the map, on whatever `hit` says is drawn there. */
@@ -133,6 +148,7 @@ async function tap(east: number, north: number, ...hit: { layer: string; propert
     }
   });
   await settle(80);
+  await calm();
 }
 
 async function openMap(search = '') {
@@ -165,6 +181,7 @@ beforeEach(() => {
       routes[id] = { ...routes[id], ...body, id, owner_id: 'u-1' };
       return json(routes[id], saveStatus);
     }
+    if (url.includes('/auth/email/request')) { sent.push({ method, url, body: JSON.parse(String(init!.body)) }); return json({ ok: true }); }
     if (url.includes('/me/activities')) return json({ type: 'FeatureCollection', features: [] });
     return json([]);
   });
@@ -287,7 +304,7 @@ describe('drawing a route on /map', () => {
     expect(fake.fits).toHaveLength(1); // and shown
   });
 
-  it('signed out: the GPX needs no account, saving sends to the sign-in and back', async () => {
+  it('signed out: the GPX needs no account, saving asks for an email without losing the drawing', async () => {
     await openMap('?tracer=1');
     await tap(-3000, 0);
     await tap(3000, 0);
@@ -301,10 +318,24 @@ describe('drawing a route on /map', () => {
     name.mockRestore();
     expect((await file!.text()).match(/<trkpt/g)!.length).toBeGreaterThan(200);
     await click('planner-save');
+    await type('planner-name', 'Ma boucle');
     await click('planner-save-confirm');
     expect(sent).toEqual([]);
-    expect(pushed).toEqual([`/?redirect=${encodeURIComponent('/map?tracer=1')}`]);
-    expect(localStorage.getItem('cc_planner:new')).toContain('"points"');
+    expect(pushed).toEqual([]); // still on the map, the drawing in sight
+    expect($('planner-distance')).not.toBeNull();
+    await type('email-login-input', 'toi@exemple.fr');
+    await click('email-login-submit');
+    expect(sent.map(({ url, body }) => [new URL(url, 'http://x').pathname, body.redirect])).toEqual([['/auth/email/request', '/map?tracer=1']]);
+    expect($('email-login-sent')).not.toBeNull();
+
+    // The link opens another tab of this browser: same drawing, same name.
+    await leave();
+    localStorage.setItem('user_id', 'me');
+    await openMap('?tracer=1');
+    await click('planner-save');
+    expect(($('planner-name') as HTMLInputElement).value).toBe('Ma boucle');
+    await click('planner-save-confirm');
+    expect(sent.at(-1)).toMatchObject({ method: 'POST', body: { name: 'Ma boucle' } });
   });
 
   it('signed in: saved as private, then changed in place', async () => {
@@ -362,6 +393,23 @@ describe('drawing a route on /map', () => {
     expect(sent.at(-1)).toMatchObject({ method: 'PATCH', body: { visibility: 'private' } });
     expect($('route-share-start')).not.toBeNull();
     expect($('planner-share-error')).toBeNull();
+  });
+
+  it('a session that ran out while drawing: signing in again loses nothing', async () => {
+    localStorage.setItem('user_id', 'me');
+    saveStatus = 401;
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect($('planner-login')).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem('cc_planner:new')!).content.plan.points).toHaveLength(2);
+    saveStatus = 201; // signed in again, in the tab the email opened
+    await click('planner-login-later');
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect($('planner-saved')).not.toBeNull();
   });
 
   it('a refused save says why and keeps the drawing', async () => {

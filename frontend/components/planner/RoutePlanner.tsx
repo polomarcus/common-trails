@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import PlannerPanel from '@/components/planner/PlannerPanel';
 import SendToDeviceHelp from '@/components/planner/SendToDeviceHelp';
 import { usePlannerSession } from '@/hooks/usePlannerSession';
@@ -16,7 +15,8 @@ import { factsWithin, type LineFacts } from '@/lib/planner/route-facts';
 import { saveRoute, withAltitudes } from '@/lib/planner/saved-routes';
 import type { LngLat, PlannerSport } from '@/lib/planner/types';
 
-export type SaveState = { status: 'idle' | 'saving' | 'saved' | 'error' } | { status: 'refused'; reason: string };
+/** `login`: an account is needed; the drawing stays on screen and in this browser. */
+export type SaveState = { status: 'idle' | 'saving' | 'saved' | 'error' | 'login' } | { status: 'refused'; reason: string };
 
 interface RoutePlannerProps {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -35,7 +35,6 @@ const HEATMAP_SPORT: Record<PlannerSport, string> = { route: 'road', offroad: 'o
 /** The "Tracer" mode of the map: draw a route by following the community's traces. */
 export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSaved, onSport }: RoutePlannerProps) {
   const { t } = useI18n();
-  const router = useRouter();
   const { session, state, opening, restored, keep, attach, retry } = usePlannerSession(
     routeId, (name) => t('planner.copyName', { name }));
   const { plan, sport } = state;
@@ -132,17 +131,17 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   };
 
-  const logIn = () => {
-    keep();
-    router.push(`/?redirect=${encodeURIComponent(`/map?tracer=${state.route?.id ?? routeId ?? '1'}`)}`);
-  };
-
   const saveAs = async (name: string) => {
-    if (!getToken()) { logIn(); return; }
+    if (!getToken()) {
+      session.setName(name);
+      keep(); // the link in the email opens another tab
+      setSave({ status: 'login' });
+      return;
+    }
     setSave({ status: 'saving' });
     const content = { ...session.getState(), name };
     const result = await saveRoute(content, await factsNow(planLine(content.plan)));
-    if (result.status === 'login') { logIn(); return; }
+    if (result.status === 'login') { session.setName(name); keep(); }
     if (result.status === 'saved') {
       attach(result.route, name, content.plan);
       onSaved(result.route.id);
@@ -186,6 +185,8 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
       onDownload={() => { void downloadGpx(); }}
       onHelp={() => setHelping(true)}
       onSave={saveAs}
+      loginReturn={`/map?tracer=${state.route?.id ?? routeId ?? '1'}`}
+      onLoginLater={() => setSave({ status: 'idle' })}
       shareError={shareError}
       onVisibility={share}
     />

@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { SaveState } from '@/components/planner/RoutePlanner';
 import { ReliefProfile, SurfaceBar } from '@/components/planner/RouteProfile';
+import EmailLoginForm from '@/components/EmailLoginForm';
 import RouteSharePanel from '@/components/route/RouteSharePanel';
 import type { OpeningStatus } from '@/hooks/usePlannerSession';
 import type { RouteFactsState } from '@/hooks/useRouteFacts';
@@ -40,6 +41,9 @@ export interface PlannerPanelProps {
   /** "Put it on my watch or GPS". */
   onHelp: () => void;
   onSave: (name: string) => void;
+  /** Where the link of the sign-in email leads: back to this drawing. */
+  loginReturn: string;
+  onLoginLater: () => void;
   shareError: string | null;
   /** Resolves to false when the change was refused. */
   onVisibility: (visibility: Visibility) => Promise<boolean>;
@@ -114,7 +118,8 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   const [name, setName] = useState('');
   const [sharing, setSharing] = useState(false);
   const [changingShare, setChangingShare] = useState(false);
-  useEffect(() => { if (save.status === 'saved') setNaming(false); }, [save.status]);
+  useEffect(() => { if (save.status === 'saved' || save.status === 'login') setNaming(false); }, [save.status]);
+  const signingIn = save.status === 'login';
 
   /** As the account has it: what a link shows is then what is on screen. */
   const saved = state.route && !state.dirty ? state.route : null;
@@ -300,7 +305,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
         </label>
       </div>
 
-      {drawn && !naming && (
+      {drawn && !naming && !signingIn && (
         <div className="planner-row planner-block">
           {saved ? (
             <button type="button" className="planner-action main" data-testid="planner-share" aria-expanded={sharing} onClick={() => setSharing((v) => !v)}>
@@ -352,6 +357,18 @@ export default function PlannerPanel(props: PlannerPanelProps) {
             <button type="button" className="planner-action" onClick={() => setNaming(false)}>{t('common.cancel')}</button>
           </div>
         </form>
+      )}
+
+      {drawn && signingIn && (
+        <div className="planner-block" data-testid="planner-login">
+          <EmailLoginForm variant="light" redirect={props.loginReturn} intro={
+            <p style={{ margin: '0 0 8px' }}>
+              <strong style={{ display: 'block' }}>{t('planner.login.title')}</strong>
+              {t('planner.login.how')}
+            </p>
+          } />
+          <button type="button" className="planner-link" data-testid="planner-login-later" onClick={props.onLoginLater}>{t('planner.login.later')}</button>
+        </div>
       )}
 
       {(save.status === 'error' || save.status === 'refused') && (
