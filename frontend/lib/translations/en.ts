@@ -1118,6 +1118,7 @@ const en: Translations = {
   'planner.saveError': 'Saving did not go through. Your drawing stays on this device: try again.',
   'planner.saveGone': 'This route is no longer in your account: it was deleted. Save again to create another one with this drawing.',
   'planner.saveChanged': 'This route was changed elsewhere in the meantime (another tab or device). Save again: this drawing will become a copy, and nothing will be lost.',
+  'planner.saveForeign': 'This route belongs to another account. Save again: your drawing will become a copy in yours, and nothing will be lost.',
   'map.toolbar.draw': '✏️ Draw a route',
   'map.toolbar.drawShort': '✏️ Draw',
   'map.toolbar.exploreModeOn': '🔍 Explore mode',

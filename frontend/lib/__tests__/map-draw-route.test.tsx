@@ -177,11 +177,17 @@ beforeEach(() => {
     const method = init?.method ?? 'GET';
     if (url.includes('heatmap-display.json')) return json(pointer);
     if (/\/routes(\/[\w-]+)?$/.test(url)) {
-      if (method === 'GET') { const id = url.split('/').pop()!; return routes[id] ? json(routes[id]) : json({}, 404); }
+      // Like the real one: the owner is told to the owner only, who alone may change the route.
+      const me = localStorage.getItem('user_id');
+      if (method === 'GET') {
+        const route = routes[url.split('/').pop()!];
+        return route ? json({ ...route, owner_id: route.owner_id === me ? me : null }) : json({}, 404);
+      }
       const body = JSON.parse(String(init!.body));
       sent.push({ method, url, body });
       if (saveStatus >= 400) return json({ detail: 'Limite atteinte : 500 itinéraires par compte' }, saveStatus);
       const id = method === 'POST' ? 'r-new' : url.split('/').pop()!;
+      if (method === 'PUT' && routes[id].owner_id !== me) return json({}, 403);
       if (body.based_on && body.based_on !== routes[id].revision) return json({}, 412);
       const revision = body.geometry_geojson ? `rev-${sent.length}` : routes[id].revision;
       routes[id] = { ...routes[id], ...body, id, owner_id: 'u-1', revision };
@@ -819,6 +825,44 @@ describe('opening a saved route', () => {
     await click('planner-save-confirm');
     expect(sent[0]).toMatchObject({
       method: 'POST', body: { name: 'Boucle des vignes (copie)', visibility: 'private', forked_from_id: 'r-1' } });
+  });
+
+  it('someone else’s, without an account: a copy all the same, saved once signed in', async () => {
+    localStorage.removeItem('user_id');
+    routes['r-1'] = saved('u-2');
+    await openMap('?tracer=r-1');
+    expect($('planner-share')).toBeNull();
+    await click('planner-reverse');
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(sent).toEqual([]);
+    expect($('planner-login')).not.toBeNull();
+    const address = window.location.search;
+    await leave();
+    localStorage.setItem('user_id', 'u-1');
+    await openMap(address);
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(sent[0]).toMatchObject({
+      method: 'POST', body: { name: 'Boucle des vignes (copie)', visibility: 'private', forked_from_id: 'r-1' } });
+    expect($('planner-saved')).not.toBeNull();
+  });
+
+  it('mine, kept in this browser, then another account signs in: a copy, not a dead end', async () => {
+    routes['r-1'] = saved('u-1');
+    await openMap('?tracer=r-1');
+    await click('planner-reverse');
+    await leave();
+    localStorage.setItem('user_id', 'u-2');
+    await openMap('?tracer=r-1');
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect($('planner-save-error')!.textContent).toContain('autre compte');
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(sent.map((s) => s.method)).toEqual(['PUT', 'POST']);
+    expect(sent[1].body).toMatchObject({ name: 'Boucle des vignes (copie)', visibility: 'private' });
+    expect($('planner-saved')).not.toBeNull();
   });
 
   it('gone or private: says so', async () => {

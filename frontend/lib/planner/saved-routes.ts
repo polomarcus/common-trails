@@ -35,7 +35,8 @@ export async function loadRouteToEdit(id: string, copyName: (name: string) => st
     const line = lineParts(JSON.parse(data.geometry_geojson ?? 'null')).flat().map(([lon, lat]): LngLat => [lon, lat]);
     if (line.length < 2) return { status: 'missing' };
     const points: LngLat[] = JSON.parse(data.waypoints_json || '[]');
-    const mine = data.owner_id === getCurrentUserId();
+    // The owner is told to the owner only: without an account, both are null.
+    const mine = !!data.owner_id && data.owner_id === getCurrentUserId();
     return {
       status: 'ready',
       content: {
@@ -55,8 +56,8 @@ export async function loadRouteToEdit(id: string, copyName: (name: string) => st
 export type SaveResult =
   | { status: 'saved'; route: SavedRoute }
   /** `login`: the session has ended. `full`: a limit of the account. `gone`: deleted elsewhere since.
-   *  `changed`: another trace was saved elsewhere since. */
-  | { status: 'login' | 'full' | 'gone' | 'changed' | 'error' };
+   *  `changed`: another trace was saved elsewhere since. `foreign`: it belongs to another account. */
+  | { status: 'login' | 'full' | 'gone' | 'changed' | 'foreign' | 'error' };
 
 /** Creates the route, or replaces the one being edited. */
 export async function saveRoute(content: SessionContent, { relief, surface }: LineFacts): Promise<SaveResult> {
@@ -86,6 +87,7 @@ export async function saveRoute(content: SessionContent, { relief, surface }: Li
     if (response.status === 401) return { status: 'login' };
     if (response.status === 409) return { status: 'full' };
     if (response.status === 404 && route) return { status: 'gone' };
+    if (response.status === 403 && route) return { status: 'foreign' };
     if (response.status === 412) return { status: 'changed' };
     if (!response.ok) return { status: 'error' };
     return { status: 'saved', route: savedRoute(await response.json()) };

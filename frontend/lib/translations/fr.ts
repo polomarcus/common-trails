@@ -1119,6 +1119,7 @@ const fr: Translations = {
   'planner.saveError': 'L’enregistrement n’a pas abouti. Ton tracé reste sur cet appareil : réessaie.',
   'planner.saveGone': 'Cet itinéraire n’est plus dans ton compte : il a été supprimé. Enregistre à nouveau pour en créer un autre avec ce tracé.',
   'planner.saveChanged': 'Cet itinéraire a été modifié ailleurs entre-temps (autre onglet ou autre appareil). Enregistre à nouveau : ce tracé-ci deviendra une copie, et rien ne sera perdu.',
+  'planner.saveForeign': 'Cet itinéraire appartient à un autre compte. Enregistre à nouveau : ton tracé deviendra une copie dans le tien, et rien ne sera perdu.',
   'map.toolbar.draw': '✏️ Tracer un itinéraire',
   'map.toolbar.drawShort': '✏️ Tracer',
   'map.toolbar.exploreModeOn': '🔍 Mode exploration',

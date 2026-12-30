@@ -126,7 +126,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   const [name, setName] = useState('');
   const [sharing, setSharing] = useState(false);
   const [changingShare, setChangingShare] = useState(false);
-  useEffect(() => { if (save === 'saved' || save === 'login' || save === 'changed') setNaming(false); }, [save]);
+  useEffect(() => { if (['saved', 'login', 'changed', 'foreign'].includes(save)) setNaming(false); }, [save]);
   const signingIn = save === 'login';
 
   /** As the account has it: what a link shows is then what is on screen. */
@@ -379,9 +379,9 @@ export default function PlannerPanel(props: PlannerPanelProps) {
         </div>
       )}
 
-      {(save === 'error' || save === 'full' || save === 'gone' || save === 'changed') && (
+      {(save === 'error' || save === 'full' || save === 'gone' || save === 'changed' || save === 'foreign') && (
         <div ref={bringIntoView} role="alert" className="planner-note warn planner-block" data-testid="planner-save-error">
-          {t({ full: 'meRoutes.failed.full', gone: 'planner.saveGone', changed: 'planner.saveChanged', error: 'planner.saveError' }[save])}
+          {t({ full: 'meRoutes.failed.full', gone: 'planner.saveGone', changed: 'planner.saveChanged', foreign: 'planner.saveForeign', error: 'planner.saveError' }[save])}
         </div>
       )}
       {save === 'saved' && !state.dirty && (

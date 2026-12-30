@@ -188,8 +188,19 @@ test('a route is shared by its link, adapted by a friend, then private again', a
   await expect(friend.getByTestId('shared-route-card')).toContainText('10', { timeout: 20_000 });
   await friend.getByTestId('shared-route-edit').click();
   await expect(distance(friend)).toHaveText(/^(9|10)\.\d km$/, { timeout: 20_000 });
-  await friend.getByTestId('planner-reverse').click(); // theirs to change, no account needed
-  await expect(friend.getByTestId('planner-save')).toBeEnabled();
+  // No account needed to change it. To save it, one is: the copy waits, then lands there.
+  await friend.getByTestId('planner-reverse').click();
+  await friend.getByTestId('planner-save').click();
+  await friend.getByTestId('planner-save-confirm').click();
+  await expect(friend.getByTestId('planner-login')).toBeVisible();
+  const { token } = await signIn(friend);
+  await friend.reload();
+  await expect(distance(friend)).toHaveText(/^(9|10)\.\d km$/, { timeout: 20_000 });
+  await friend.getByTestId('planner-save').click();
+  await friend.getByTestId('planner-save-confirm').click();
+  await expect(friend.getByTestId('planner-saved')).toBeVisible({ timeout: 20_000 });
+  const theirs = await (await request.newContext()).get(`${API_URL}/me/routes`, { headers: { Authorization: `Bearer ${token}` } });
+  expect((await theirs.json()).map((route: { visibility: string }) => route.visibility)).toEqual(['private']);
 
   await page.goto(`${BASE_URL}/me/routes`);
   await page.getByTestId('route-card-share').click({ timeout: 20_000 });

@@ -162,7 +162,7 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onAdd
     if (result.status === 'saved') attach(result.route, content.plan);
     else session.setName(name);
     if (result.status === 'gone') session.forgetRoute();
-    if (result.status === 'changed') session.becomeCopy(t('planner.copyName', { name }).slice(0, MAX_NAME));
+    if (result.status === 'changed' || result.status === 'foreign') session.becomeCopy(t('planner.copyName', { name }).slice(0, MAX_NAME));
     keep();
     setSave(result.status);
   };
