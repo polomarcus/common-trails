@@ -1,8 +1,10 @@
 """Editing a route after its creation: everyone gets the new trace, only its owner
 can read what it was before, and a bad value is a 422 that says so."""
+import asyncio
 import json
 import uuid
 
+import httpx
 import pytest
 
 from app.api import routes
@@ -324,6 +326,20 @@ class TestTwoEditorsOnOneRoute:
         # From what is there now, it goes on.
         assert _put(client, auth_headers, route_id, based_on=first.json()["revision"],
                     geometry_geojson=other).status_code == 200
+
+    def test_refused_at_the_same_time_they_do_not_wait_for_each_other(self, client, auth_headers):
+        """The first one must let go of the row before its session closes: that takes the
+        event loop, which the second one blocks while it waits (the whole API then froze)."""
+        opened = _create(client, auth_headers)
+
+        async def save_all() -> list[int]:
+            transport = httpx.ASGITransport(app=client.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test", headers=auth_headers) as browser:
+                body = {"name": "Boucle", "geometry_geojson": NEW, "based_on": "stale"}
+                answers = await asyncio.gather(*(browser.put(f"/routes/{opened['id']}", json=body) for _ in range(8)))
+                return [answer.status_code for answer in answers]
+
+        assert asyncio.run(save_all()) == [412] * 8
 
     def test_a_save_sent_again_after_its_answer_got_lost(self, client, auth_headers):
         opened = _create(client, auth_headers)

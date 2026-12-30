@@ -485,6 +485,22 @@ def _sync_current_version(db: Session, route: Route) -> None:
     })
 
 
+def _refuse_if_changed(db: Session, route: Route, body: RouteCreate) -> None:
+    """412 when the trace is no longer the one the editor started from. The row stays
+    locked until the end of the transaction, which the caller must end at once: another
+    save waits for it inside the event loop, where nothing else runs meanwhile."""
+    db.execute(text("SET LOCAL lock_timeout = '5s'"))
+    db.refresh(route, with_for_update=True)
+    geometry = current_geometry(db, route)
+    # The very trace being sent is fine: a save whose answer got lost, sent again.
+    sent = _revision(
+        geometry if body.geometry_geojson is None else body.geometry_geojson,
+        route.waypoints_json if body.waypoints_json is None else body.waypoints_json,
+    )
+    if _revision(geometry, route.waypoints_json) not in (body.based_on, sent):
+        raise HTTPException(412, "Route changed since it was opened")
+
+
 # ── CRUD ──────────────────────────────────────────────────────────────────────
 
 @router.post("/routes", response_model=RouteOut, status_code=201)
@@ -779,26 +795,27 @@ async def update_route(
     db: Annotated[Session, Depends(get_db)],
 ) -> RouteOut:
     """Save a route from the editor. A field that is not sent is left alone."""
-    # Two saves at once: the second one reads what the first one wrote.
-    db.query(Route.id).filter(Route.id == route_id).with_for_update().first()
     route = _get_route_or_404(db, route_id)
     _require_owner(route, current_user.user_id)
     body.geometry_geojson = _clean_geometry(body.geometry_geojson)
     body.waypoints_json = _clean_waypoints(body.waypoints_json)
-    if body.based_on is not None:
-        geometry = current_geometry(db, route)
-        stored = _revision(geometry, route.waypoints_json)
-        # The very trace being sent is fine: a save whose answer got lost, sent again.
-        sent = _revision(
-            geometry if body.geometry_geojson is None else body.geometry_geojson,
-            route.waypoints_json if body.waypoints_json is None else body.waypoints_json,
-        )
-        if stored not in (body.based_on, sent):
-            raise HTTPException(412, "Route changed since it was opened")
     _check_route_quota(db, current_user.user_id, _stored_bytes(
         route.geometry_geojson if body.geometry_geojson is None else body.geometry_geojson,
         route.waypoints_json if body.waypoints_json is None else body.waypoints_json,
     ), replaced=route)
+    try:
+        if body.based_on is not None:
+            _refuse_if_changed(db, route, body)
+        _apply_editor_save(db, route, body)
+        db.commit()
+    except BaseException:
+        db.rollback()  # the lock goes now: closing the session needs the event loop
+        raise
+    db.refresh(route)
+    return _route_to_owner_out(route, db)
+
+
+def _apply_editor_save(db: Session, route: Route, body: RouteCreate) -> None:
     # The schema's defaults are those of a creation (public, road).
     for field in body.model_fields_set & {"name", "description", "sport", "visibility"}:
         setattr(route, field, getattr(body, field))
@@ -818,9 +835,6 @@ async def update_route(
         route.surface_pct = body.surface_pct
     if body.geometry_geojson is not None:
         _sync_current_version(db, route)
-    db.commit()
-    db.refresh(route)
-    return _route_to_owner_out(route, db)
 
 
 @router.patch("/routes/{route_id}", response_model=RouteOut)
