@@ -95,6 +95,27 @@ class TestSavingFromTheEditor:
         route = client.get(f"/routes/{route_id}").json()
         assert {key: route[key] for key in sent} == sent
 
+    FIGURES = {"distance_m": 9000.0, "elevation_gain_m": 120.0, "surface_pct": '{"paved":62,"unpaved":38}'}
+
+    @pytest.mark.parametrize("sent", [{}, {"surface_pct": None, "elevation_gain_m": None}], ids=["absent", "null"])
+    def test_another_trace_without_figures_has_none(self, client, auth_headers, sent):
+        """The altitude or the ground could not be read: unknown, not the old ones."""
+        route_id = _create(client, auth_headers, **self.FIGURES)["id"]
+        assert _put(client, auth_headers, route_id, distance_m=4000.0, **sent).status_code == 200
+        route = client.get(f"/routes/{route_id}").json()
+        assert (route["distance_m"], route["elevation_gain_m"], route["surface_pct"]) == (4000.0, None, None)
+
+    @pytest.mark.parametrize("trace", [{}, {"geometry_geojson": OLD}], ids=["trace not sent", "same trace"])
+    def test_the_same_trace_keeps_its_figures(self, client, auth_headers, trace):
+        points = "[[3.5,43.5],[3.7,43.7]]"
+        route_id = _create(client, auth_headers, waypoints_json=points, **self.FIGURES)["id"]
+        body = {"name": "Renommée", **trace}
+        assert client.put(f"/routes/{route_id}", json=body, headers=auth_headers).status_code == 200
+        route = client.get(f"/routes/{route_id}").json()
+        assert route["name"] == "Renommée"
+        kept = {**self.FIGURES, "waypoints_json": points, "geometry_geojson": OLD}
+        assert {key: route[key] for key in kept} == kept
+
     def test_the_current_version_follows_without_piling_up(self, client, auth_headers):
         route = _create(client, auth_headers)
         for _ in range(3):
