@@ -103,4 +103,5 @@ seulement les variables qui leur sont nécessaires (`job_env_for`) :
 `build-pmtiles` reçoit le jeu heatmap raw + `HEATMAP_RASTER_PYRAMID` +
 `HEATMAP_TRACE_NETWORK` + `HEATMAP_PUBLIC_BASE_URL` ; `ingest-pending-archives` reçoit le jeu raw + uploads,
 `MAX_ARCHIVE_BYTES`, `BUILD_PMTILES_JOB_NAME`, `EMAIL_FROM`. Mémoire assertée :
-8Gi pour ces deux jobs, 512Mi pour les autres (`job_memory_for`).
+8Gi pour ces deux jobs, 512Mi pour les autres (`job_memory_for`). Durée maximale
+assertée : 90 min pour `build-pmtiles` (`job_timeout_for`).
