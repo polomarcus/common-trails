@@ -39,8 +39,9 @@ riders' own GPS traces.
 **Chemins Communs rebuilds that heatmap as an open commons.** You import your own rides; they
 enrich a shared, openly-licensed popularity map (ODbL 1.0); and you export the result — the
 raw, precise traces — into whatever router you already trust (gpx.studio, BRouter,
-GraphHopper…). The project's job is to be the **open heatmap and trace source**, not to be yet
-another routing engine — the ecosystem already routes better than we could.
+GraphHopper…). The project's job is to be the **open heatmap and trace source**, not yet
+another general-purpose routing engine: the drawing tool of the map only follows paths, and
+turns, that somebody already took.
 
 > **What we believe** — mapping is a commons · your traces are yours · the shared data is
 > public, auditable and re-usable.
@@ -70,6 +71,12 @@ Only activities you **explicitly upload and consent to share** feed the communit
 (`HEATMAP_MIN_USERS`, K=1 during the beta) can hide sparsely-ridden pixels. The map itself is
 public; only the bulk ODbL export requires a login.
 
+### ✏️ Draw a route
+Tap a start and a finish on the map: up to three ways to go, made only of paths already
+ridden or run in that sport, computed **in the browser** from a file published with the
+heatmap. Move, add or remove a point without disturbing the rest; go in a straight line where
+nobody went. GPX without an account, saved and shared by link with one.
+
 ### 🧭 Export to your router
 Export the community heatmap or your own activities as **GPX / GeoJSON / KML**, or add the
 live heatmap as a **map overlay** in gpx.studio / VisuGPX / any MapLibre app via a standard
@@ -79,7 +86,7 @@ raster XYZ tile URL.
 Distance, elevation, activity count, per-sport breakdown and personal records for your own
 history — computed from your activities, never from the shared layer.
 
-> **Status.** The maintained product is the import → heatmap → export loop above. Earlier
+> **Status.** The maintained product is the import → heatmap → draw / export loop above. Earlier
 > experiments that shipped in git history — an in-browser WASM router and a GitHub-style
 > route fork/PR model — are **retired/frozen** and not part of the current app.
 

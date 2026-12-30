@@ -12,7 +12,7 @@ Read the code before trusting this file: it was checked against `main` @ 30ba071
 
 - The community heatmap = **precise raw GPS traces** of consented, dated
   `manual_upload` activities, read straight from `activities` at build time. No
-  OSM map-matching, no `heat_edges`, no DEM, no routing, no live MVT: all of it
+  OSM map-matching, no `heat_edges`, no DEM, no server-side routing, no live MVT: all of it
   was removed in PRs #80–#85 (migration `0072` dropped the tables).
 - One build: `backend/app/jobs/build_pmtiles.py` → `backend/app/services/raw_trace_display.py`
   → tippecanoe → GCS bucket `common-trails-heatmap-prod`, served at

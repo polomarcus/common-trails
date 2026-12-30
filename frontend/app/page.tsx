@@ -82,6 +82,18 @@ function renderStep2Desc(desc: string, stravaLabel: string, garminLabel: string,
   });
 }
 
+/** Step 3 leads to the drawing tool: `{draw}` becomes the link. */
+function renderStep3Desc(desc: string, drawLabel: string): React.ReactNode {
+  const [before, after] = desc.split('{draw}');
+  return (
+    <>
+      {before}
+      <Link href="/map?tracer=1" data-testid="step3-draw" style={{ color: '#2d6a4f', fontWeight: 700, textDecoration: 'underline' }}>{drawLabel}</Link>
+      {after}
+    </>
+  );
+}
+
 // ── Calque overlay card — public discovery of the gpx.studio/VisuGPX layer ────
 function CalqueCard() {
   const { t } = useI18n();
@@ -613,7 +625,7 @@ export default function HomePage() {
             {[
               { n: '1', title: t('home.step1.title'), desc: t('home.step1.desc') as React.ReactNode },
               { n: '2', title: t('home.step2.title'), desc: renderStep2Desc(t('home.step2.desc'), t('home.step2.strava'), t('home.step2.garmin'), locale) },
-              { n: '3', title: t('home.step3.title'), desc: t('home.step3.desc') as React.ReactNode },
+              { n: '3', title: t('home.step3.title'), desc: renderStep3Desc(t('home.step3.desc'), t('home.step3.draw')) },
             ].map((step) => (
               <div key={step.n} style={{ textAlign: 'center' }}>
                 <div style={{

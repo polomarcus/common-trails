@@ -117,6 +117,22 @@ Extrémités masquées (`TRACE_MASK_METERS`, 200 m) et
 plancher `HEATMAP_MIN_USERS` (K = 1 pendant la bêta). Modèle complet :
 [`privacy-model.md`](privacy-model.md).
 
+## Tracer un itinéraire (`/map?tracer=1`)
+
+Tout se passe dans le navigateur, dans un worker (`frontend/lib/planner/`) : il lit
+par morceaux le réseau de traces publié avec la heatmap (`network_url` du
+pointeur), n'en garde que ce qui sert au sport choisi, et y cherche le chemin.
+Le serveur ne calcule rien ; il ne reçoit l'itinéraire que si on l'enregistre
+(`/routes`, privé par défaut).
+
+- Rien n'est proposé hors des traces : un chemin, ou un virage, que personne n'a
+  pris n'existe pas dans le réseau. À défaut, une ligne droite en pointillés.
+- `plan.ts` : le tracé et ses retouches (une retouche ne change que ce qui est
+  proche) ; `routing.ts` : les propositions ; `session.ts` : l'ordre des gestes et
+  l'annulation ; `map-view.ts` : la carte.
+- Un worker obéit à la politique de sécurité de sa propre réponse : les scripts ont
+  donc la leur (`_SCRIPT_CSP`, `app/main.py`).
+
 ## Déploiement
 
 Merge sur `main` → `deploy-gcp.yml` → `scripts/deploy-prod.sh` (gcloud, pas de
