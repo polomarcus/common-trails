@@ -36,6 +36,7 @@ ne reflète pas ces défauts (il met `TEST_MODE=false`) — ne pas s'y fier.
 | `HEATMAP_RAW_BBOX` | vide | — | `-12;34;32;62` | Écarte les traces entièrement hors région (corrompues) |
 | `HEATMAP_K_ANONYMITY` | `2` | `1` | `1` | **Hérité** : ne filtre plus le rendu. Valeur `k_anonymity` annoncée par `/export` et champ `min_uc` de `stats.json` (`make pmtiles`) |
 | `HEATMAP_RASTER_PYRAMID` | `false` | — | `true` | Publie la pyramide raster XYZ (calque) |
+| `HEATMAP_TRACE_NETWORK` | activé | — | `true` | `false` : ne construit plus le réseau de traces des itinéraires (`build_trace_network.py`) ; au build suivant, le pointeur ne l'annonce plus et l'ancien est effacé. La heatmap ne change pas |
 | `HEATMAP_GCS_BUCKET` | vide (pas d'upload) | vide | `common-trails-heatmap-prod` | Bucket de publication PMTiles / pointeur |
 | `HEATMAP_ARTEFACTS_BUCKET` | vide | — | `common-trails-heatmap-prod` | Bucket public déclaré : `MY_HEATMAP_BUCKET` ne doit pas l'égaler (`my_heatmap_files._resolve_bucket`) |
 | `HEATMAP_PUBLIC_BASE_URL` | `https://storage.googleapis.com/<bucket>` | — | `https://chemins-communs.fr/tiles` | Base des URLs publiées (pointeur, raster, emails) |
@@ -100,6 +101,6 @@ Les `NEXT_PUBLIC_*` sont figées **au build**. En prod elles sont posées par
 `deploy-prod.sh` synchronise l'image des 6 jobs et y **fusionne** (`--update-env-vars`)
 seulement les variables qui leur sont nécessaires (`job_env_for`) :
 `build-pmtiles` reçoit le jeu heatmap raw + `HEATMAP_RASTER_PYRAMID` +
-`HEATMAP_PUBLIC_BASE_URL` ; `ingest-pending-archives` reçoit le jeu raw + uploads,
+`HEATMAP_TRACE_NETWORK` + `HEATMAP_PUBLIC_BASE_URL` ; `ingest-pending-archives` reçoit le jeu raw + uploads,
 `MAX_ARCHIVE_BYTES`, `BUILD_PMTILES_JOB_NAME`, `EMAIL_FROM`. Mémoire assertée :
 8Gi pour ces deux jobs, 512Mi pour les autres (`job_memory_for`).

@@ -43,7 +43,7 @@ docker compose exec -T backend cat /tmp/heatmap-display.pmtiles > frontend/publi
 # then hard-reload the browser (Cmd-Shift-R)
 ```
 
-Write the host file **in place** (`cat … >`), never `docker compose cp` — see Trap #2. `make pmtiles` does the same two steps (it still passes `--min-uc ${HEATMAP_K_ANONYMITY}`, which is only stamped into `stats.json`).
+Write the host file **in place** (`cat … >`), never `docker compose cp` — see Trap #2. `make pmtiles` does the same two steps (it still passes `--min-uc ${HEATMAP_K_ANONYMITY}`, which is only stamped into `stats.json`), and also copies `stats.json` and the trace network (itineraries), which the local site serves at `/trace-network.bin`.
 
 ## 4. Lint before pushing
 

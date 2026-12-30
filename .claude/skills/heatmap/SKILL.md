@@ -146,6 +146,16 @@ frontend: cdn-cache.ts resolves pointer → pmtiles:// source `community-trails`
     vector tiles and the z15+ raster tiles are computed by the web service,
     `app/api/calque_tiles.py`), `stats.json` (home banner) and a `heatmap_metrics` row
     (`/admin` freshness). Empty corpus → tippecanoe skipped, published tiles untouched.
+11. **Trace network** (itineraries; `HEATMAP_TRACE_NETWORK`, on by default): pass 2 also
+    writes the masked, gated sub-runs to a temporary file (`trace_network.NetworkRunWriter`:
+    ride and contributor RANKS, never published nor logged); after tippecanoe, a second
+    child process melts them into a graph (`jobs/build_trace_network.py`) → immutable
+    `trace-network-v<H>-<sha8>.bin`, announced by the pointer's `network_url` (this
+    build's or absent), pruned with the old snapshots. It must NEVER block the heatmap:
+    failures log `trace network: …` as errors. A link exists only where somebody rode
+    from one node to the next: never infer a junction from two crossing traces. Changing
+    the fusion or the format = regenerate `e2e/fixtures/trace-network.bin`
+    (`python -m scripts.make_trace_network_fixture`) and check the browser reader.
 
 Env knobs that change the render (all read at build time, defaults in code):
 `HEATMAP_MIN_USERS` 1 · `TRACE_MASK_METERS` 200 · `HEATMAP_RAW_BBOX` off (prod Europe)
@@ -296,7 +306,7 @@ Always `--account=paleclercq@gmail.com --project=common-trails`; never
   listeners (com.docker.backend), don't `down -v` it under another session.
 - Backend tests need PostGIS: use the throwaway recipe in the `pr-workflow` skill.
   Relevant suites: `test_raw_trace_*`, `test_directional_heatmap`,
-  `test_heat_points_continuity`, `test_trace_privacy_mask`, `test_pmtiles_pointer_cas`,
+  `test_heat_points_continuity`, `test_trace_privacy_mask`, `test_pmtiles_pointer_cas`, `test_trace_network*`,
   `test_provenance_separation`, `test_sport_*`, `test_garmin_connect_summary`,
   `test_surface_inference`, `test_archive_*`, `test_drain_*`, `test_matched_pipeline_absent`
   (guards that the old pipeline stays gone). Frontend:
