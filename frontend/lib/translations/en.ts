@@ -157,7 +157,7 @@ const en: Translations = {
   // Placement-neutral label (footer + logged-in hero); the "no account"
   // acquisition variant is hero-only, for visitors without an account.
   'home.hero.exploreMap': 'Explore the heatmap →',
-  'home.hero.exploreMapNoAccount': 'Explore the heatmap — no account needed →',
+  'home.hero.exploreMapNoAccount': 'Explore and draw — no account needed →',
   'home.hero.contribute': 'Contribute to the map',
   'home.hero.connected': 'Connected',
   'home.hero.logout': 'Log out',
@@ -1048,7 +1048,7 @@ const en: Translations = {
   'planner.title': 'Draw a route',
   'planner.titleEdit': 'Edit “{name}”',
   'planner.close': 'Leave drawing',
-  'planner.more': 'More',
+  'planner.more': 'Details',
   'planner.less': 'Less',
   'planner.sport': 'Sport',
   'planner.sport.route': 'Road',
@@ -1060,6 +1060,9 @@ const en: Translations = {
   'planner.hint.edit': 'Tap the map to go on. To go another way: tap the route, then drag the point.',
   'planner.searching': 'Looking for paths…',
   'planner.choice': '{n} ways to get there',
+  'planner.choiceStep': 'Last step: {n} ways to get there',
+  'planner.choiceBack': 'Way back: {n} options',
+  'planner.hint.detour': 'Go another way? Tap the route, then drag the point.',
   'planner.point.start': 'Start',
   'planner.point.end': 'Finish',
   'planner.point.step': 'Stop {n}',

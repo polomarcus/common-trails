@@ -197,6 +197,11 @@ export default function PlannerPanel(props: PlannerPanelProps) {
     </div>
   );
 
+  // The distances of the proposals are those of one leg: say which.
+  const choiceLabel = plan.choice
+    ? t(plan.choice.leg === 0 ? 'planner.choice' : loop ? 'planner.choiceBack' : 'planner.choiceStep', { n: plan.choice.options.length })
+    : undefined;
+
   const hint = selected >= 0 ? null
     : count === 0 ? t(follow ? 'planner.hint.start' : 'planner.hint.startStraight')
     : count === 1 ? t('planner.hint.next')
@@ -239,21 +244,22 @@ export default function PlannerPanel(props: PlannerPanelProps) {
       </div>
 
       {plan.choice && (
-        <div role="status" style={{ marginTop: 6, fontWeight: 700 }}>{t('planner.choice', { n: plan.choice.options.length })}</div>
+        <div role="status" style={{ marginTop: 6, fontWeight: 700 }}>{choiceLabel}</div>
       )}
       {plan.choice && (
-        <div className="planner-row" style={{ marginTop: 6 }} role="group" aria-label={t('planner.choice', { n: plan.choice.options.length })}>
+        <div className="planner-row" style={{ marginTop: 6 }} role="group" aria-label={choiceLabel}>
           {plan.choice.options.map((leg, option) => (
             <button
               key={option} type="button" className="planner-option" data-testid={`planner-option-${option}`}
               aria-pressed={plan.choice!.picked === option} onClick={() => props.onPick(option)}
             >
               <strong>{formatDist(lineMetres(leg.line))}</strong>
-              <OptionFacts facts={facts.options[option]} />
+              <OptionFacts facts={facts.options[option]} sport={sport} />
             </button>
           ))}
         </div>
       )}
+      {plan.choice && selected < 0 && <div style={{ marginTop: 6, color: '#4b5563' }}>{t('planner.hint.detour')}</div>}
 
       {selected >= 0 && (
         <div className="planner-row planner-block" data-testid="planner-selected" style={{ alignItems: 'center' }}>
@@ -364,15 +370,19 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 }
 
 /** What tells two proposals apart, besides the distance. */
-function OptionFacts({ facts }: { facts: LineFacts | undefined }) {
+function OptionFacts({ facts, sport }: { facts: LineFacts | undefined; sport: PlannerSport }) {
   const t = useT();
   if (!facts) return null;
   const { relief, surface } = facts;
+  const offRoad = surface && surface.pct.unknown < 50 ? surface.pct.unpaved + surface.pct.trail : null;
   return (
     <>
       {relief && <span style={{ display: 'block' }}>↗ {Math.round(relief.ascentM)} m</span>}
-      {surface && surface.pct.unknown < 50 && (
-        <span style={{ display: 'block' }}>{t('planner.facts.offRoad', { n: surface.pct.unpaved + surface.pct.trail })}</span>
+      {offRoad !== null && (
+        // On a road bike this decides between two ways.
+        <span style={{ display: 'block', ...(sport === 'route' && offRoad >= 15 ? { color: '#b45309', fontWeight: 700 } : {}) }}>
+          {t('planner.facts.offRoad', { n: offRoad })}
+        </span>
       )}
     </>
   );
