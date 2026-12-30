@@ -10,7 +10,7 @@ la volée un export Strava et un export « Garmin » synthétiques qui reproduis
 tous les pièges connus : dossier racine `export_123/` + `__MACOSX/`,
 `activities.csv` aux vrais en-têtes (colonnes dupliquées, description de
 200 000 caractères, ligne sans `Filename`), types hors périmètre (Workout,
-Swim, Surf, Weight Training), GPX / FIT / FIT.gz dont le FIT « Invalid field
+Swim, Surf, Weight Training), GPX / FIT / FIT.gz / TCX.gz dont le FIT « Invalid field
 size 1 for type uint32 » (repli fitdecode) et un FIT tronqué, `routes/`
 (itinéraires sans horodatage, l'un typé `running`), doublon octet pour octet,
 trace sans géométrie, fichier absent du CSV, fichier listé sans horodatage

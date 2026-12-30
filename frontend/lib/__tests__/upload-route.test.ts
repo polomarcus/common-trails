@@ -69,4 +69,16 @@ describe('countUndeclaredSport', () => {
     ];
     expect(await countUndeclaredSport(files)).toBe(2);
   });
+
+  it('TCX: only "Running" says something; gzipped files are read too', async () => {
+    const tcx = (sport: string) => `<Activities><Activity Sport="${sport}"><Id>x</Id></Activity></Activities>`;
+    const gz = async (text: string) => new Response(
+      new Blob([text]).stream().pipeThrough(new CompressionStream('gzip')),
+    ).blob();
+    expect(await countUndeclaredSport([new File([tcx('Running')], 'a.tcx')])).toBe(0);
+    expect(await countUndeclaredSport([new File([tcx('Biking')], 'b.tcx'), new File([tcx('Other')], 'c.TCX')])).toBe(2);
+    expect(await countUndeclaredSport([new File([await gz(tcx('Running'))], 'd.tcx.gz')])).toBe(0);
+    expect(await countUndeclaredSport([new File([await gz('<gpx><trk/></gpx>')], 'e.gpx.gz')])).toBe(1);
+    expect(await countUndeclaredSport([new File(['not gzip'], 'f.gpx.gz')])).toBe(1);
+  });
 });

@@ -14,7 +14,8 @@ Strava (``build_strava_export``)
     (Workout, Swim, Surf, Weight Training), Ride / Run / Hike / E-Bike Ride /
     Mountain Bike Ride rows, a row with an empty ``Filename`` and a
     200 000-char ``Activity Description`` (> csv's default field limit);
-  * ``activities/*.gpx``, ``*.fit.gz`` and ``*.fit`` members, one FIT with the
+  * ``activities/*.gpx``, ``*.fit.gz``, ``*.fit`` and ``*.tcx.gz`` members (the
+    TCX starts with spaces, as Strava writes it), one FIT with the
     "Invalid field size 1 for type uint32" definition that only the fitdecode
     fallback reads, one truncated (corrupt) FIT;
   * ``routes/*.gpx`` planned routes (untimed, one typed ``running``);
@@ -104,6 +105,48 @@ def make_gpx(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<gpx creator="synthetic" version="1.1" xmlns="http://www.topografix.com/GPX/1/1">'
         f"{meta}<trk><name>{name}</name>{type_xml}<trkseg>{''.join(pts)}</trkseg></trk></gpx>\n"
+    )
+    return xml.encode()
+
+
+def make_tcx(
+    idx: int,
+    *,
+    start: datetime,
+    sport: str = "Biking",
+    n: int = N_POINTS,
+    positions: bool = True,
+    prefix: str = "",
+    creator: str = "Synthetic Edge",
+) -> bytes:
+    """A small one-activity TCX on the same lines as :func:`make_gpx`.
+    ``positions=False`` → an indoor session; ``prefix`` → what precedes the XML
+    declaration (Strava's exported .tcx start with ten spaces)."""
+    lat0 = _LAT0 + idx * 0.01
+    lon0 = _LON0 + idx * 0.01
+    pts = []
+    for i in range(n):
+        lat = lat0 + i * 0.0007
+        lon = lon0 + i * 0.0009 + (0.0002 if i % 2 else 0.0)
+        ts = (start + timedelta(seconds=10 * i)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        position = (
+            f"<Position><LatitudeDegrees>{lat:.6f}</LatitudeDegrees>"
+            f"<LongitudeDegrees>{lon:.6f}</LongitudeDegrees></Position>"
+            f"<AltitudeMeters>{1200 + (i % 7)}</AltitudeMeters>"
+        ) if positions else ""
+        pts.append(
+            f"<Trackpoint><Time>{ts}</Time>{position}"
+            "<HeartRateBpm><Value>120</Value></HeartRateBpm></Trackpoint>"
+        )
+    begin = start.strftime("%Y-%m-%dT%H:%M:%SZ")
+    xml = (
+        f'{prefix}<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" '
+        'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+        f'<Activities><Activity Sport="{sport}"><Id>{begin}</Id>'
+        f'<Lap StartTime="{begin}"><Track>{"".join(pts)}</Track></Lap>'
+        f'<Creator xsi:type="Device_t"><Name>{creator}</Name></Creator>'
+        "</Activity></Activities></TrainingCenterDatabase>\n"
     )
     return xml.encode()
 
@@ -272,6 +315,10 @@ def build_strava_export() -> tuple[bytes, dict]:
     add(1015, "Ride", "Sortie sans horodatage", "activities/1015.gpx",
         make_gpx("Sortie sans horodatage", 15, start=None, trk_type="cycling"),
         "imported", "road")
+
+    # An original TCX: only the CSV says it was a mountain bike ride.
+    add(1016, "Mountain Bike Ride", "Vieille sortie", "activities/1016.tcx.gz",
+        _gz(make_tcx(16, start=_ts(16), prefix=" " * 10)), "imported", "mtb")
 
     # Out-of-scope CSV types → skipped, bytes never parsed.
     add(1007, "Workout", "Renfo", "activities/1007.fit.gz",
