@@ -43,7 +43,7 @@ accepting less anonymity.
 ## Pipeline map
 
 ```
-/imports/files (1 file/request, GPX/FIT/small zip) ─┐
+/imports/files (1 trace/request, GPX/FIT/TCX/zip) ───┐
 /gpx/upload ────────────────────────────────────────┤→ ingest.ingest_activity → activities
 /imports/strava-archive/init → signed PUT to UPLOADS_BUCKET → /complete
    → job common-trails-ingest-pending-archives-prod (jobs/ingest_pending_archives.py)

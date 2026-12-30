@@ -111,7 +111,7 @@ Backend: **http://localhost:8787** · Postgres: **localhost:5487**
 
 ```mermaid
 graph LR
-    User["🚴 Rider"] -->|"GPX / FIT / .zip (consented)"| API["🚀 FastAPI<br/>Cloud Run"]
+    User["🚴 Rider"] -->|"GPX / FIT / TCX / .zip (consented)"| API["🚀 FastAPI<br/>Cloud Run"]
     API --> DB[("🐘 Cloud SQL<br/>Postgres 17 + PostGIS")]
     subgraph Jobs["Cloud Run Jobs"]
         Drain["ingest archive<br/>(streaming, GB-safe)"]

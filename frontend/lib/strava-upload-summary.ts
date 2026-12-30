@@ -38,7 +38,9 @@ export interface ImportAnswer {
 }
 
 /** Reason codes that mean "the file was SKIPPED" (not an error). */
-const SKIP_CODES = ['duplicate', 'out_of_scope', 'unknown_sport'] as const;
+const SKIP_CODES = [
+  'duplicate', 'out_of_scope', 'unknown_sport', 'no_track', 'planned_route', 'several_activities',
+] as const;
 /** Reason codes that mean "the file could NOT be imported". */
 const FAIL_CODES = ['unreadable', 'too_dense', 'server_error'] as const;
 

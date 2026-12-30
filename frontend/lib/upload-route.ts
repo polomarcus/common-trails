@@ -10,7 +10,7 @@
  *     (`lib/strava-archive-upload.ts`: init → PUT straight to GCS → complete),
  *     which bypasses the ~32–50 MB Cloud Run request cap. A `.zip` must NEVER
  *     be POSTed to `/imports/files`.
- *   - **files** — one or many loose GPX / FIT traces (small). These stream
+ *   - **files** — one or many loose GPX / FIT / TCX traces (small). These stream
  *     through `/imports/files`.
  *
  * Rule: if the picked set contains ANY `.zip`, take the archive path with the
@@ -49,16 +49,17 @@ export function chooseUploadPath<F extends NamedFile>(
   return { kind: 'files', files: arr };
 }
 
-/** Loose-trace extensions `/imports/files` accepts (the files-block picker's `accept`). */
+/** Loose traces `/imports/files` accepts, gzipped or not (mirror of the backend
+ *  `trace_files.TRACE_EXTENSIONS`). */
 export function isTraceName(name: string): boolean {
-  return /\.(gpx|fit)$/i.test(name.trim());
+  return /\.(gpx|fit|tcx)(\.gz)?$/i.test(name.trim());
 }
 
 /**
  * Split a picked/dropped set into what will actually be uploaded and what is
  * IGNORED, so the UI can say so instead of dropping files silently:
  *   - archive path: every file but the chosen `.zip` is ignored;
- *   - files path: anything that is not a `.gpx` / `.fit` is ignored.
+ *   - files path: anything that is not a trace (`isTraceName`) is ignored.
  */
 export function partitionUpload<F extends NamedFile>(
   files: ArrayLike<F> | null | undefined,
@@ -92,21 +93,45 @@ export function gpxDeclaresSport(text: string): boolean {
   return key.length > 0 && !GENERIC_GPX_TYPES.has(key);
 }
 
-/** Bytes read per GPX to find `<type>` (it sits in `<trk>`, near the top). */
-const GPX_HEAD_BYTES = 64 * 1024;
+/** True when a TCX says it is a run: its only other values, "Biking" and
+ *  "Other", leave the discipline open. */
+export function tcxDeclaresSport(text: string): boolean {
+  const m = /<Activity\s[^>]*Sport="([^"]*)"/i.exec(text);
+  return !!m && !/^(biking|other|)$/i.test(m[1].trim());
+}
+
+/** Bytes read per file to find its sport (it sits near the top). */
+const HEAD_BYTES = 64 * 1024;
+
+/** The first characters of a trace, gunzipped when needed. */
+async function headText(file: File): Promise<string> {
+  if (!/\.gz$/i.test(file.name.trim())) return file.slice(0, HEAD_BYTES).text();
+  const reader = file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  while (text.length < HEAD_BYTES) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    text += decoder.decode(value, { stream: true });
+  }
+  void reader.cancel().catch(() => {});
+  return text;
+}
 
 /**
  * How many loose traces don't declare their own sport (→ they will take the
- * chosen chip). A FIT carries its device sport, so it counts as declared; a
- * GPX counts when its `<type>` is missing or generic. Unreadable → undeclared.
+ * chosen chip, or be skipped without one). A FIT carries its device sport, so
+ * it counts as declared; a GPX or TCX counts when its sport is missing or
+ * generic. Unreadable → undeclared.
  */
 export async function countUndeclaredSport(files: File[]): Promise<number> {
   let n = 0;
   for (const f of files) {
-    if (!/\.gpx$/i.test(f.name.trim())) continue;
+    const kind = /\.(gpx|tcx)(\.gz)?$/i.exec(f.name.trim())?.[1].toLowerCase();
+    if (!kind) continue;
     try {
-      const head = await f.slice(0, GPX_HEAD_BYTES).text();
-      if (!gpxDeclaresSport(head)) n++;
+      const head = await headText(f);
+      if (!(kind === 'tcx' ? tcxDeclaresSport(head) : gpxDeclaresSport(head))) n++;
     } catch {
       n++;
     }
