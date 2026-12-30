@@ -49,9 +49,9 @@ async function signIn(page: Page) {
 /** Shown in the panel, or in its header on a phone. */
 const distance = (page: Page) => page.locator('[data-testid="planner-distance"]:visible');
 
-async function openTracer(page: Page) {
+async function openTracer(page: Page, routeId = '1') {
   await invent(page);
-  await page.goto(`${BASE_URL}/map?tracer=1&lat=42.94&lon=4.02&zoom=11`);
+  await page.goto(`${BASE_URL}/map?tracer=${routeId}&lat=42.94&lon=4.02&zoom=11`);
   await expect(page.getByTestId('planner')).toBeVisible({ timeout: 20_000 });
   // The layers of the drawing are on the map: it now listens to clicks.
   await expect.poll(() => page.evaluate(() => !!(window as unknown as MapWindow).__mapInstance?.getLayer('planner-line')), { timeout: 20_000 }).toBe(true);
@@ -124,6 +124,36 @@ test('a drawn route is saved, changed and opened again', async ({ page }) => {
   await expect(distance(page)).toHaveText(/^(9\.\d|10\.\d) km$/, { timeout: 20_000 });
   await expect(page.getByTestId('planner')).toContainText(`Sortie ${uid}`);
   await expect(page.getByTestId('planner-point')).toHaveCount(3, { timeout: 20_000 });
+});
+
+test('a route open on two devices: the later save replaces nothing', async ({ page, browser }) => {
+  const { token } = await signIn(page);
+  await openTracer(page);
+  await page.getByTestId('planner-sport-route').click();
+  await tap(page, 2, 0);
+  await tap(page, 5, 0);
+  await expect(distance(page)).toHaveText(/^[56]\.\d km$/, { timeout: 20_000 });
+  const save = async (on: Page) => {
+    await on.getByTestId('planner-save').click();
+    await on.getByTestId('planner-save-confirm').click();
+  };
+  await save(page);
+  await expect(page.getByTestId('planner-saved')).toBeVisible({ timeout: 20_000 });
+  const id = new URL(page.url()).searchParams.get('tracer')!;
+  const phone = await (await browser.newContext({ storageState: await page.context().storageState() })).newPage();
+  await openTracer(phone, id);
+
+  await page.getByTestId('planner-reverse').click();
+  await save(page);
+  await expect(page.getByTestId('planner-saved')).toBeVisible({ timeout: 20_000 });
+  await phone.getByTestId('planner-back').click();
+  await save(phone);
+  await expect(phone.getByTestId('planner-save-error')).toBeVisible({ timeout: 20_000 });
+  await save(phone);
+  await expect(phone.getByTestId('planner-saved')).toBeVisible({ timeout: 20_000 });
+  const mine = await (await request.newContext()).get(`${API_URL}/me/routes`, { headers: { Authorization: `Bearer ${token}` } });
+  expect(await mine.json()).toHaveLength(2);
+  await phone.context().close();
 });
 
 test('a route is shared by its link, adapted by a friend, then private again', async ({ page, browser }) => {
