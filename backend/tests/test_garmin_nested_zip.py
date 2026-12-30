@@ -2,8 +2,8 @@
 ``UploadedFiles_*.zip`` zips. The drain ingests archive members in a SINGLE pass,
 straight from the bytes ``archive_intake.iter_zip_members`` yields — so the
 load-bearing invariant is that iter_zip_members surfaces each nested member as
-``<inner.zip>!<member>`` WITH its real inner bytes (a bug here reproduced tester
-2's Garmin archive draining ``imported:0, failed:16361`` on 2026-08-13, before the
+``<inner.zip>!<member>`` WITH its real inner bytes (a bug here once drained
+a whole Garmin archive as ``imported:0``, every member failed, before the
 single-pass fix).
 
 Also pins the single-file size cap: real long Garmin rides run 12-20 MB, which the

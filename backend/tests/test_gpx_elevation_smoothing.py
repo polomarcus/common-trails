@@ -9,7 +9,7 @@ near-zero D+, and a real climb must still be counted.
 Smoothing strategy (in `gpx.py:_smoothed_elevation_gain`):
 - Rolling median, window=11 (kills single-point outliers)
 - Noise threshold 3 m (drops the residual ±1-2 m wobble)
-- Per Crouzet methodology: applied to AGGREGATE D+ only. The stored coords
+- Trace integrity: applied to AGGREGATE D+ only. The stored coords
   keep raw <ele> values — the renderer plots reality, the analytics gives
   an honest estimate.
 """
@@ -118,9 +118,9 @@ def test_parse_gpx_flat_with_noise_does_not_inflate() -> None:
     assert gain < 10, f"Flat noisy ride should yield ~0 gain, got {gain:.1f}"
 
 
-def test_parse_gpx_preserves_raw_coords_per_crouzet() -> None:
+def test_parse_gpx_preserves_raw_coords() -> None:
     """The stored coords keep RAW <ele> values — smoothing only affects the
-    aggregate `elevation_gain_m`. Verifies Crouzet trace-integrity rule."""
+    aggregate `elevation_gain_m`. Trace integrity."""
     pts = [(43.6, 3.87, 100.5), (43.601, 3.871, 100.7), (43.602, 3.872, 101.2)]
     out = parse_gpx(_gpx(pts))
     coords = json.loads(out["geometry_geojson"])["coordinates"]

@@ -21,7 +21,7 @@ Design (same shape as app.cli.backfill_display_coords):
   rerun only touches what's left.
 - Best-effort per row: an unparseable geometry just stays NULL (the endpoint's
   on-the-fly fallback treats it identically).
-- TRACE INTEGRITY (Crouzet): only ``display_geojson`` is written;
+- TRACE INTEGRITY: only ``display_geojson`` is written;
   ``geometry_geojson`` is read, never modified.
 """
 

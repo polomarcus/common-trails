@@ -256,7 +256,7 @@ def render_archive_done_email(
     (``imported == 0`` — typically every member was a duplicate of
     already-imported activities or out-of-scope).
 
-    The happy path must stay TRUTHFUL about timing (Thierry Crouzet, 2026-11):
+    The happy path must stay TRUTHFUL about timing (2026-11):
     the user's own rides show up at once in the "Ma heatmap" layer (served live
     from the DB), but the community heatmap is a static PMTiles rebuilt by a
     job (~30 min build + cold start + pointer cache, more for an archive whose
