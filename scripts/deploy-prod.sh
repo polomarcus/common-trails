@@ -628,7 +628,7 @@ job_env_for() {
     # verified domain (not Resend's onboarding sender). RESEND_API_KEY is a
     # SECRET (job_secrets_for).
     # FIRST_UPLOAD_REMINDER: the one email to confirmed accounts without any ride.
-    # Off until Paul says go: its first run writes to all of them at once. Check
+    # Off until Paul says go: it writes to all of them, 50 a day at most. Check
     # who is due first: run the job with `--dry-run` (docs/prod-deploy.md).
     "common-trails-resync-reminder-${ENV}")
       echo "EMAIL_FROM=Chemins Communs <no-reply@chemins-communs.fr>,FIRST_UPLOAD_REMINDER=false" ;;

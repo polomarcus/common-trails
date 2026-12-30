@@ -209,9 +209,12 @@ def test_default_cadence_is_once_a_year(monkeypatch):
         seven_months = _mk_user(db, f"m7-{uuid.uuid4().hex[:8]}@example.com", reminded_days_ago=None)
         reminded_7mo = _mk_user(db, f"r7-{uuid.uuid4().hex[:8]}@example.com", reminded_days_ago=210)
         over_a_year = _mk_user(db, f"y1-{uuid.uuid4().hex[:8]}@example.com", reminded_days_ago=None)
-        uids = [seven_months, reminded_7mo, over_a_year]
+        # The job runs every day: "a year" must not mean 360 days.
+        reminded_362d = _mk_user(db, f"r362-{uuid.uuid4().hex[:8]}@example.com", reminded_days_ago=362)
+        uids = [seven_months, reminded_7mo, over_a_year, reminded_362d]
         _mk_activity(db, seven_months, uploaded_days_ago=210)
         _mk_activity(db, reminded_7mo, uploaded_days_ago=500)
+        _mk_activity(db, reminded_362d, uploaded_days_ago=500)
         _mk_activity(db, over_a_year, uploaded_days_ago=400)
         db.commit()
         emails = {
@@ -224,6 +227,7 @@ def test_default_cadence_is_once_a_year(monkeypatch):
         assert emails[over_a_year] in sent
         assert emails[seven_months] not in sent
         assert emails[reminded_7mo] not in sent
+        assert emails[reminded_362d] not in sent
     finally:
         _cleanup(db, uids)
         db.close()

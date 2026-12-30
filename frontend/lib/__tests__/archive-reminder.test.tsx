@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ArchiveReminder from '@/components/ArchiveReminder';
+import { markArchivePending } from '@/lib/archive-pending';
 import { I18nProvider } from '@/lib/i18n';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -53,6 +54,15 @@ describe('ArchiveReminder', () => {
     dueAt = '2027-01-07T08:00:00+01:00';
     await show();
     expect(container.textContent).toContain('jeudi 7 janvier');
+  });
+
+  it('is gone once the archive was dropped on the same page', async () => {
+    dueAt = '2027-01-07T08:00:00+01:00';
+    await show();
+    dueAt = null; // what the server does when the archive arrives
+    await act(async () => markArchivePending());
+    expect($('archive-reminder-ask')).not.toBeNull();
+    expect(container.textContent).not.toContain('7 janvier');
   });
 
   it('never says it is set when the server refused', async () => {

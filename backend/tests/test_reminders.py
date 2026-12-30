@@ -12,8 +12,8 @@ from sqlalchemy import text as sa_text
 from app.db.models import PendingArchive, User
 from app.db.session import SessionLocal
 from app.jobs import resync_reminder
+from app.services import archive_intake, reminders
 from app.services import email as email_service
-from app.services import reminders
 
 
 @pytest.fixture
@@ -26,7 +26,8 @@ def db():
 def make_user(db):
     ids: list[str] = []
 
-    def make(*, days_old: float = 10, confirmed: bool = True, domain: str = "example.com", **columns) -> User:
+    def make(*, days_old: float = 10, confirmed_days_ago: float | None = 10,
+             domain: str = "example.com", **columns) -> User:
         user = User(
             id=str(uuid.uuid4()), email=f"r{uuid.uuid4().hex[:10]}@{domain}", username="r",
             created_at=datetime.now(UTC) - timedelta(days=days_old), **columns,
@@ -36,8 +37,9 @@ def make_user(db):
         db.flush()
         db.execute(
             sa_text("INSERT INTO magic_link_tokens (jti, user_id, email, expires_at, created_at, consumed_at) "
-                    "VALUES (gen_random_uuid(), :u, :e, now(), now(), CASE WHEN :c THEN now() END)"),
-            {"u": user.id, "e": user.email, "c": confirmed},
+                    "VALUES (gen_random_uuid(), :u, :e, now(), now(), :c)"),
+            {"u": user.id, "e": user.email, "c": None if confirmed_days_ago is None
+             else datetime.now(UTC) - timedelta(days=confirmed_days_ago)},
         )
         db.commit()
         return user
@@ -45,6 +47,7 @@ def make_user(db):
     yield make
     db.rollback()
     for table, col in (("activities", "user_id"), ("pending_archives", "user_id"),
+                       ("contribution_consents", "user_id"),
                        ("magic_link_tokens", "user_id"), ("users", "id")):
         db.execute(sa_text(f"DELETE FROM {table} WHERE {col}::text = ANY(:ids)"), {"ids": ids})
     db.commit()
@@ -113,7 +116,6 @@ def test_dropping_the_archive_cancels_the_reminder(client, auth_headers, db, mon
                          status="awaiting_upload")
     db.add(row)
     db.commit()
-    from app.services import archive_intake
     monkeypatch.setattr(archive_intake, "owns_key", lambda uid, k: True)
     monkeypatch.setattr(archive_intake, "archive_exists", lambda *a: True)
     monkeypatch.setattr(archive_intake, "archive_size", lambda *a: 10)
@@ -128,29 +130,58 @@ def test_dropping_the_archive_cancels_the_reminder(client, auth_headers, db, mon
 # ── Account without any ride ─────────────────────────────────────────────────
 
 
+def _archive(db, user: User, status: str, *, attempts: int = 0) -> None:
+    db.add(PendingArchive(id=str(uuid.uuid4()), user_id=user.id, storage_backend="local", bucket_key="k",
+                          status=status, attempts=attempts,
+                          consent_id=archive_intake.record_consent(
+                              db, user_id=user.id, source="manual_upload", consent_version="v",
+                              consent_text="t", locale="fr")))
+    db.commit()
+
+
 def test_first_upload_goes_only_to_confirmed_empty_accounts(make_user, db, monkeypatch, outbox):
     monkeypatch.setenv("FIRST_UPLOAD_REMINDER", "true")
-    empty = make_user()
+    empty, gave_up, gave_up_reaped = make_user(), make_user(), make_user()
+    _archive(db, gave_up, "awaiting_upload")
+    _archive(db, gave_up_reaped, "failed")
     others = {
-        "too recent": make_user(days_old=1),
-        "address never confirmed": make_user(confirmed=False),
+        "too recent": make_user(days_old=1, confirmed_days_ago=1),
+        "old address confirmed a moment ago": make_user(days_old=100, confirmed_days_ago=0),
+        "address never confirmed": make_user(confirmed_days_ago=None),
         "no real address": make_user(domain="strava.local"),
         "unsubscribed": make_user(reminders_off_at=datetime.now(UTC)),
         "waiting for its archive": make_user(archive_reminder_due_at=datetime.now(UTC) + timedelta(days=2)),
         "has a ride": make_user(),
         "archive being imported": make_user(),
+        "archive that could not be read": make_user(),
+        "sent files, then deleted the rides": make_user(),
     }
     db.execute(
         sa_text("INSERT INTO activities (id, user_id, provider, sport, distance_m) "
                 "VALUES (gen_random_uuid(), :u, 'test', 'road', 1)"), {"u": others["has a ride"].id})
-    db.add(PendingArchive(id=str(uuid.uuid4()), user_id=others["archive being imported"].id,
-                          storage_backend="local", bucket_key="k", status="uploaded"))
-    db.commit()
+    _archive(db, others["archive being imported"], "uploaded")
+    _archive(db, others["archive that could not be read"], "failed", attempts=1)
+    archive_intake.record_consent(
+        db, user_id=others["sent files, then deleted the rides"].id, source="manual_upload",
+        consent_version="v", consent_text="t", locale="fr")
 
     resync_reminder.send_reminders()
     resync_reminder.send_reminders()
-    assert len(outbox[empty.email]) == 1  # once, ever
+    assert [len(outbox[u.email]) for u in (empty, gave_up, gave_up_reaped)] == [1, 1, 1]  # once, ever
     assert [why for why, u in others.items() if u.email in outbox] == []
+
+
+def test_first_upload_is_spread_over_days(make_user, monkeypatch, outbox):
+    """The login links share the mail provider's daily quota."""
+    monkeypatch.setenv("FIRST_UPLOAD_REMINDER", "true")
+    monkeypatch.setattr(resync_reminder, "FIRST_UPLOAD_PER_RUN", 2)
+    resync_reminder.send_reminders()  # whatever the rest of the suite left
+    users = [make_user() for _ in range(3)]
+    assert resync_reminder.send_reminders(dry_run=True)["first-upload"].due >= 3
+    assert resync_reminder.send_reminders()["first-upload"].sent == 2
+    while resync_reminder.send_reminders()["first-upload"].sent:
+        pass
+    assert [len(outbox[u.email]) for u in users] == [1, 1, 1]
 
 
 def test_first_upload_is_off_by_default_but_counted_by_a_dry_run(make_user, monkeypatch, outbox):
@@ -168,6 +199,20 @@ def test_archive_reminder_replaces_the_first_upload_one(make_user, monkeypatch, 
     resync_reminder.send_reminders()
     assert len(outbox[user.email]) == 1
     assert "archive" in outbox[user.email][0][0]
+
+
+def test_archive_reminder_replaces_the_yearly_one(make_user, db, outbox):
+    """The rider who re-exports every year got both the same morning."""
+    user = make_user(archive_reminder_due_at=datetime.now(UTC) - timedelta(hours=1))
+    db.execute(
+        sa_text("INSERT INTO activities (id, user_id, provider, source, contribute_heatmap, sport, distance_m, "
+                "activity_date, geometry_geojson, created_at) VALUES (gen_random_uuid(), :u, 'manual_upload', "
+                "'manual_upload', true, 'road', 1, now() - interval '2 years', :g, now() - interval '2 years')"),
+        {"u": user.id, "g": '{"type":"LineString","coordinates":[[1,45],[1.01,45]]}'})
+    db.commit()
+    resync_reminder.send_reminders()
+    resync_reminder.send_reminders()
+    assert len(outbox[user.email]) == 1
 
 
 def test_one_failure_does_not_stop_the_others_and_is_retried(make_user, monkeypatch, outbox):
@@ -221,6 +266,15 @@ def test_every_reminder_can_be_stopped_from_the_email(make_user, client, db, out
     client.post(again)
     db.refresh(user)
     assert user.reminders_off_at is None
+
+
+def test_the_page_tells_of_an_archive_reminder_still_to_come(make_user, client, db):
+    """Unsubscribed, then asked for one: "no more reminders" was wrong."""
+    user = make_user(reminders_off_at=datetime.now(UTC), archive_reminder_due_at=datetime.now(UTC) + timedelta(days=2))
+    link = f"/email/unsubscribe?token={reminders.unsubscribe_token(db, user.id)}"
+    assert "Ne plus recevoir" in client.get(link).text
+    assert "plus de rappels" in client.post(link).text
+    assert "plus de rappels" in client.get(link).text
 
 
 def test_the_same_link_works_from_an_older_email(make_user, db):

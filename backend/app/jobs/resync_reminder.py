@@ -4,8 +4,8 @@ The module keeps its historical name: the Cloud Run job runs it by that name.
 
 - archive reminders and the yearly re-sync are always on;
 - the first-upload reminder is sent only with ``FIRST_UPLOAD_REMINDER=true``
-  (scripts/deploy-prod.sh): the first run writes to every account that never
-  brought a ride, so it waits for a decision.
+  (scripts/deploy-prod.sh): it writes to every account that never brought a ride,
+  ``FIRST_UPLOAD_PER_RUN`` a day, so it waits for a decision.
 
 Running it more often is harmless: each reminder is stamped on the account when
 the send succeeds, and retried on the next run when it fails. One bad send never
@@ -37,6 +37,10 @@ from app.services.reminders import Recipient
 
 log = logging.getLogger(__name__)
 
+# First-upload emails per run, so per day. The mail provider's daily quota (100 on
+# its free plan) is shared with the login links: a mass send must not block them.
+FIRST_UPLOAD_PER_RUN = 50
+
 # At most one re-sync reminder per contributor per year (Paul, 2026-11-11: every
 # 6 months was too heavy).
 DEFAULT_STALE_MONTHS = 12
@@ -58,8 +62,8 @@ class _Kind:
 
 _ARCHIVE = _Kind(
     "archive", render_archive_reminder_email,
-    # It also says how to bring rides: no first-upload reminder a few days later.
-    "archive_reminder_due_at = NULL, "
+    # It also says how to bring rides: neither of the two others right after it.
+    "archive_reminder_due_at = NULL, last_resync_reminder_at = now(), "
     "first_upload_reminder_at = COALESCE(first_upload_reminder_at, now())",
 )
 _FIRST_UPLOAD = _Kind("first-upload", render_first_upload_reminder_email, "first_upload_reminder_at = now()")
@@ -99,12 +103,13 @@ def first_upload_enabled() -> bool:
 def send_reminders(*, stale_months: int = DEFAULT_STALE_MONTHS, dry_run: bool = False,
                    limit: int | None = None) -> dict[str, ReminderReport]:
     """Send what is due, by kind. ``limit`` caps each kind. Each list is read just
-    before it is sent: an archive reminder rules out the first-upload one."""
+    before it is sent: an archive reminder rules out the two others."""
     with SessionLocal() as db:
         reports = {_ARCHIVE.name: _send(db, _ARCHIVE, reminders.due_archive(db)[:limit], dry_run=dry_run)}
         if dry_run or first_upload_enabled():
+            due = reminders.due_first_upload(db)[:limit]
             reports[_FIRST_UPLOAD.name] = _send(
-                db, _FIRST_UPLOAD, reminders.due_first_upload(db)[:limit], dry_run=dry_run)
+                db, _FIRST_UPLOAD, due if dry_run else due[:FIRST_UPLOAD_PER_RUN], dry_run=dry_run)
         reports[_RESYNC.name] = _send(
             db, _RESYNC, reminders.due_resync(db, stale_months)[:limit], dry_run=dry_run)
     log.info("reminders done: %s", reports)

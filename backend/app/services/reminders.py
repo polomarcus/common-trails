@@ -4,7 +4,7 @@ Three reminders, all sent by ``app.jobs.resync_reminder``:
 
 - **archive**: the rider asked for it ("remind me in 3 days") while waiting for
   the export Strava or Garmin prepares;
-- **first upload**: once, to a confirmed account that never brought a ride;
+- **first upload**: once, to a confirmed account that never tried to bring a ride;
 - **re-sync**: at most once a year, to a contributor whose rides are getting old.
 
 Every one of them carries an unsubscribe link (page + mail-client button) that
@@ -26,8 +26,6 @@ from app.services.provenance import community_eligible_conditions
 ARCHIVE_REMINDER_DAYS = 3
 FIRST_UPLOAD_AFTER_DAYS = 3
 _PARIS = ZoneInfo("Europe/Paris")
-# Approximate a month as 30 days: the cadence is deliberately coarse.
-_DAYS_PER_MONTH = 30
 
 # Old Strava-login accounts have a made-up address that receives nothing.
 _REAL_ADDRESS = "u.email NOT LIKE '%@strava.local'"
@@ -56,22 +54,31 @@ def due_archive(db: Session) -> list[Recipient]:
 
 
 def due_first_upload(db: Session) -> list[Recipient]:
-    """Confirmed accounts (a login link of this address was used: anybody can type
-    any address in the form) with no ride and no archive, a few days old, never
-    reminded, and not waiting for an archive reminder."""
+    """Accounts whose address was confirmed a few days ago (a login link was used:
+    anybody can type any address in the form), never reminded, not waiting for an
+    archive reminder, and with no sign of a ride brought here:
+
+    - no ride;
+    - no archive received (one given up before the end of its upload does not
+      count: the drain later marks it ``failed``, never having tried it);
+    - no loose file sent, even if the rides were deleted since."""
     return _recipients(db, f"""
         SELECT u.id, u.email FROM users u
-        WHERE u.created_at < now() - make_interval(days => :days)
-          AND {_REAL_ADDRESS}
+        WHERE {_REAL_ADDRESS}
           AND u.reminders_off_at IS NULL
           AND u.first_upload_reminder_at IS NULL
           AND u.archive_reminder_due_at IS NULL
           AND EXISTS (SELECT 1 FROM magic_link_tokens t
-                      WHERE t.user_id = u.id::text AND t.consumed_at IS NOT NULL
+                      WHERE t.user_id = u.id::text
+                        AND t.consumed_at < now() - make_interval(days => :days)
                         AND lower(t.email) = lower(u.email))
           AND NOT EXISTS (SELECT 1 FROM activities a WHERE a.user_id = u.id::text)
           AND NOT EXISTS (SELECT 1 FROM pending_archives p
-                          WHERE p.user_id = u.id::text AND p.status <> 'awaiting_upload')
+                          WHERE p.user_id = u.id::text AND p.status <> 'awaiting_upload'
+                            AND (p.status <> 'failed' OR p.attempts > 0))
+          AND NOT EXISTS (SELECT 1 FROM contribution_consents c
+                          WHERE c.user_id = u.id::text
+                            AND NOT EXISTS (SELECT 1 FROM pending_archives p WHERE p.consent_id = c.id))
         ORDER BY u.created_at
     """, {"days": FIRST_UPLOAD_AFTER_DAYS})
 
@@ -89,10 +96,10 @@ def due_resync(db: Session, stale_months: int) -> list[Recipient]:
           AND u.reminders_off_at IS NULL
           AND u.archive_reminder_due_at IS NULL
           AND (u.last_resync_reminder_at IS NULL
-               OR u.last_resync_reminder_at < now() - make_interval(days => :cutoff_days))
+               OR u.last_resync_reminder_at < now() - make_interval(months => :months))
         GROUP BY u.id, u.email
-        HAVING MAX(a.created_at) < now() - make_interval(days => :cutoff_days)
-    """, {**params, "cutoff_days": stale_months * _DAYS_PER_MONTH})
+        HAVING MAX(a.created_at) < now() - make_interval(months => :months)
+    """, {**params, "months": stale_months})
 
 
 # ── The archive reminder, from the import page ───────────────────────────────
@@ -138,9 +145,11 @@ def _normal(token: str) -> str | None:
 
 
 def reminders_enabled(db: Session, token: str) -> bool | None:
-    """None when the token is nobody's."""
+    """Whether an email may still come: an archive reminder asked for after
+    unsubscribing counts. None when the token is nobody's."""
     row = db.execute(
-        sa_text("SELECT reminders_off_at IS NULL FROM users WHERE unsubscribe_token = CAST(:t AS uuid)"),
+        sa_text("SELECT reminders_off_at IS NULL OR archive_reminder_due_at IS NOT NULL "
+                "FROM users WHERE unsubscribe_token = CAST(:t AS uuid)"),
         {"t": _normal(token)},
     ).first()
     return None if row is None else bool(row[0])

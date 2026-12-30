@@ -8,6 +8,7 @@
  */
 import { useEffect, useState } from 'react';
 import { API_URL } from '@/lib/api-client';
+import { ARCHIVE_ACCEPTED_EVENT } from '@/lib/archive-pending';
 import { useI18n } from '@/lib/i18n';
 
 type State = { dueAt: string | null } | 'loading' | 'unavailable';
@@ -26,8 +27,13 @@ export default function ArchiveReminder() {
 
   useEffect(() => {
     let gone = false;
-    call('GET').then((s) => { if (!gone) setState(s); }, () => { if (!gone) setState('unavailable'); });
-    return () => { gone = true; };
+    const read = () => {
+      call('GET').then((s) => { if (!gone) setState(s); }, () => { if (!gone) setState('unavailable'); });
+    };
+    read();
+    // The server drops the reminder when the archive arrives: say so here too.
+    window.addEventListener(ARCHIVE_ACCEPTED_EVENT, read);
+    return () => { gone = true; window.removeEventListener(ARCHIVE_ACCEPTED_EVENT, read); };
   }, []);
 
   const change = async (method: 'POST' | 'DELETE') => {
