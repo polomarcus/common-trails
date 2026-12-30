@@ -2,20 +2,38 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { resolveTraceNetworkUrl } from '@/lib/cdn-cache';
-import { startPlanner, type PlannerClient } from '@/lib/planner/client';
+import { startPlanner, type AskPlanner, type PlannerClient } from '@/lib/planner/client';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/planner/draft';
 import { loadRouteToEdit } from '@/lib/planner/saved-routes';
 import { PlannerSession, type SavedRoute, type SessionState } from '@/lib/planner/session';
 
 export type OpeningStatus = 'loading' | 'ready' | 'missing' | 'error';
 
+interface Engine {
+  /** The network it reads, null for none. */
+  url: string | null;
+  client: PlannerClient;
+}
+const UNAVAILABLE = { ok: false, failure: 'unavailable' } as const;
+
 /** One drawing: a new one (`routeId` null), or a saved route. Kept in the browser as it changes. */
 export function usePlannerSession(routeId: string | null, copyName: (name: string) => string) {
-  const client = useRef<Promise<PlannerClient> | null>(null);
-  const [session] = useState(() => new PlannerSession(async (request) => {
-    if (!client.current) return { ok: false, failure: 'unavailable' };
-    return (await client.current).ask(request);
-  }));
+  const engine = useRef<Promise<Engine> | null>(null);
+  const [session] = useState(() => new PlannerSession((async (request) => {
+    const starting = engine.current;
+    if (!starting) return UNAVAILABLE;
+    const { url, client } = await starting;
+    const reply = await client.ask(request);
+    if (reply.ok || reply.failure !== 'unavailable') return reply;
+    // A build publishes a new file and deletes the old one: the page may have been
+    // open for longer than that. Same address = nothing better to try.
+    const fresh = await resolveTraceNetworkUrl(window.location.origin);
+    if (!fresh || fresh === url || engine.current !== starting) return reply;
+    client.close();
+    const restarted = { url: fresh, client: startPlanner(fresh) };
+    engine.current = Promise.resolve(restarted);
+    return restarted.client.ask(request);
+  }) as AskPlanner));
   const state: SessionState = useSyncExternalStore(session.subscribe, session.getState, session.getState);
   const [opening, setOpening] = useState<OpeningStatus>('loading');
   /** The drawing comes from this browser: say so, nobody expects it. */
@@ -26,9 +44,8 @@ export function usePlannerSession(routeId: string | null, copyName: (name: strin
   copyNameRef.current = copyName;
 
   useEffect(() => {
-    const starting = resolveTraceNetworkUrl(window.location.origin).then(startPlanner);
-    client.current = starting;
-    return () => { client.current = null; void starting.then((c) => c.close()); };
+    engine.current = resolveTraceNetworkUrl(window.location.origin).then((url) => ({ url, client: startPlanner(url) }));
+    return () => { void engine.current?.then(({ client }) => client.close()); engine.current = null; };
   }, []);
 
   const open = useCallback(async (isCurrent: () => boolean) => {

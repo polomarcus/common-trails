@@ -46,7 +46,7 @@ const fake = vi.hoisted(() => {
   const map = new Proxy(own, { get: (o, k: string) => (k in o ? o[k] : () => undefined) });
   return { sources, layers, handlers, jumps, fits, markers, under, map };
 });
-const net = vi.hoisted(() => ({ file: null as Uint8Array | null }));
+const net = vi.hoisted(() => ({ files: {} as Record<string, Uint8Array> }));
 
 vi.mock('next/dynamic', () => ({
   default: (load: () => Promise<{ default: React.ComponentType<any> }>) => {
@@ -86,7 +86,11 @@ vi.mock('@/lib/planner/client', async () => {
   const { answerRequest } = await import('@/lib/planner/service');
   return {
     startPlanner: (url: string | null) => {
-      const store = new NetworkStore(async (start, length) => net.file!.slice(start, start + length).buffer as ArrayBuffer);
+      const store = new NetworkStore(async (start, length) => {
+        const file = net.files[url ?? ''];
+        if (!file) throw new Error('404');
+        return file.slice(start, start + length).buffer as ArrayBuffer;
+      });
       return { ask: (request: any) => (url ? answerRequest(store, request) : { ok: false, failure: 'unavailable' }), close: () => {} };
     },
   };
@@ -136,7 +140,7 @@ async function openMap(search = '') {
 async function leave() { await act(async () => { root?.unmount(); }); root = null; }
 
 beforeEach(() => {
-  net.file = networkFile(WAYS);
+  net.files = { 'https://tiles.test/network.bin': networkFile(WAYS) };
   pointer = { latest_url: 'https://tiles.test/a.pmtiles', network_url: 'https://tiles.test/network.bin' };
   routes = {};
   sent = [];
@@ -233,6 +237,16 @@ describe('drawing a route on /map', () => {
     await tap(1500, 0);
     expect($('planner-notice-unavailable')).not.toBeNull();
     expect($('planner-distance')!.textContent).toBe('1.5 km'); // drawing goes on
+  });
+
+  it('goes on after the map was rebuilt while the page was open', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    net.files = { 'https://tiles.test/network-2.bin': networkFile(WAYS) };
+    pointer.network_url = 'https://tiles.test/network-2.bin';
+    await tap(3000, 0);
+    expect($('planner-notice-unavailable')).toBeNull();
+    expect(drawn().every((f) => f.properties.onTrace)).toBe(true);
   });
 
   it('the drawing is found again after a reload', async () => {

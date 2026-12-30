@@ -1,9 +1,13 @@
 /** Reading the trace network: one file, read by pieces, from servers that behave or not. */
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { at, networkFile, type Way } from './helpers/trace-network';
 import { httpRangeReader, NetworkStore } from '@/lib/planner/network-store';
 import { answerRequest, type PlannerRequest } from '@/lib/planner/service';
 import { resolveTraceNetworkUrl } from '@/lib/cdn-cache';
+import { lineMetres } from '@/lib/planner/plan';
+import type { Leg, LngLat, PlannerSport } from '@/lib/planner/types';
 
 const WAYS: Way[] = [{ through: [[-3000, 0], [3000, 0]], offroad: 9 }];
 const FILE = networkFile(WAYS);
@@ -60,6 +64,47 @@ describe('the network file', () => {
     serve();
     const store = new NetworkStore(httpRangeReader('https://tiles.test/network.bin'));
     expect(await answerRequest(store, { ...PROPOSE, to: at(-2000, 150_000) })).toEqual({ ok: false, failure: 'too-far' });
+  });
+});
+
+describe('the file written by the build', () => {
+  // `backend/scripts/make_trace_network_fixture.py`: invented rides at sea, a line
+  // every 2 km, through the real build. Its header describes the places.
+  const built = fs.readFileSync(path.resolve(__dirname, '../../../e2e/fixtures/trace-network.bin'));
+  const store = new NetworkStore(async (start, length) => Uint8Array.from(built.subarray(start, start + length)).buffer);
+  const place = (column: number, row: number): LngLat => [
+    3.98 + (column * 2000) / (111_195 * Math.cos((42.94 * Math.PI) / 180)), 42.895 + (row * 2000) / 111_195];
+  const ways = async (sport: PlannerSport, from: LngLat, to: LngLat) => {
+    const reply = await answerRequest(store, { op: 'propose', sport, from, to, count: 3, avoid: [] });
+    if (!reply.ok) throw new Error(reply.failure);
+    return reply.answer as Leg[];
+  };
+  const passesBy = (leg: Leg, spot: LngLat) => leg.line.some((p) => lineMetres([p, spot]) < 40);
+
+  it('gives the busiest road first, then other ones', async () => {
+    const legs = await ways('route', place(0, 0), place(5, 5));
+    expect(legs.length).toBeGreaterThan(1);
+    expect(passesBy(legs[0], place(5, 0))).toBe(true);
+    for (const leg of legs) expect(lineMetres(leg.line) / 1000).toBeCloseTo(20, 0);
+  });
+
+  it('keeps the sports apart', async () => {
+    const [gravel] = await ways('offroad', place(0, 0), place(5, 5));
+    expect(passesBy(gravel, place(1, 4))).toBe(true);
+    expect(await ways('route', place(-1, 3.5), place(0, 3.5))).toEqual([]);
+    expect((await ways('running', place(-1, 3.5), place(0, 3.5))).length).toBeGreaterThan(0);
+  });
+
+  it('does not turn on a bridge', async () => {
+    const legs = await ways('route', place(3, 0.5), place(3.5, 1));
+    expect(legs.some((leg) => passesBy(leg, place(3, 1)) && lineMetres(leg.line) < 2500)).toBe(false);
+  });
+
+  it('knows the way of a one-way road', async () => {
+    const [along] = await ways('route', place(0, 3), place(5, 3));
+    expect(passesBy(along, place(2.5, 3))).toBe(true);
+    const [against] = await ways('route', place(5, 3), place(0, 3));
+    expect(passesBy(against, place(2.5, 3))).toBe(false);
   });
 });
 
