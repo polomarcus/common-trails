@@ -226,20 +226,29 @@ export function offTraceMetres(plan: Plan): number {
   return planPieces(plan.legs).reduce((sum, piece) => sum + (piece.onTrace ? 0 : lineMetres(piece.line)), 0);
 }
 
+export interface Spot { leg: number; segment: number; at: LngLat; metres: number }
+
 /** The place of the plan closest to a position. */
-export function nearestOnPlan(plan: Plan, at: LngLat): { leg: number; segment: number; at: LngLat; metres: number } | null {
+export const nearestOnPlan = (plan: Plan, at: LngLat): Spot | null => nearestOn(plan.legs.map((leg) => leg.line), at);
+
+/** The closest place of some lines, `leg` being the index of the line. */
+export function nearestOn(lines: LngLat[][], at: LngLat): Spot | null {
   const k = Math.cos((at[1] * Math.PI) / 180);
-  let best: { leg: number; segment: number; at: LngLat; metres: number } | null = null;
-  plan.legs.forEach(({ line }, leg) => {
+  let best: Omit<Spot, 'metres'> | null = null;
+  let least = Infinity; // on a flat map in degrees: only the winner is measured
+  lines.forEach((line, leg) => {
     for (let segment = 0; segment < line.length - 1; segment++) {
       const [a, b] = [line[segment], line[segment + 1]];
       const [dx, dy] = [(b[0] - a[0]) * k, b[1] - a[1]];
-      const along = ((at[0] - a[0]) * k * dx + (at[1] - a[1]) * dy) / (dx * dx + dy * dy || 1);
-      const t = Math.max(0, Math.min(1, along));
-      const here: LngLat = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-      const off = metres(at, here);
-      if (!best || off < best.metres) best = { leg, segment, at: here, metres: off };
+      const [px, py] = [(at[0] - a[0]) * k, at[1] - a[1]];
+      const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+      const off = (px - t * dx) ** 2 + (py - t * dy) ** 2;
+      if (off < least) {
+        least = off;
+        best = { leg, segment, at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] };
+      }
     }
   });
-  return best;
+  const spot = best as Omit<Spot, 'metres'> | null;
+  return spot && { ...spot, metres: metres(at, spot.at) };
 }

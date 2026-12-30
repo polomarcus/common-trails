@@ -186,7 +186,7 @@ describe('drawing a route on /map', () => {
     expect(document.querySelectorAll('[data-testid="planner-point"]')).toHaveLength(2);
     expect(drawn().every((f) => f.properties.onTrace)).toBe(true);
     // The other way is on the map too: a tap on it takes it.
-    await tap(0, 600, { layer: 'planner-options-line', properties: { option: 1 } });
+    await tap(0, 600);
     expect($('planner-option-1')!.getAttribute('aria-pressed')).toBe('true');
     expect($('planner-distance')!.textContent).toBe('7.2 km');
     await click('planner-undo');
@@ -212,7 +212,7 @@ describe('drawing a route on /map', () => {
     await openMap('?tracer=1');
     await tap(-3000, 0);
     await tap(3000, 0);
-    await tap(500, 0, { layer: 'planner-line', properties: {} });
+    await tap(500, 0); // at once: the canvas has not painted the line yet
     expect(document.querySelectorAll('[data-testid="planner-point"]')).toHaveLength(3);
     const middle = [...fake.markers].find((m: any) => m.element.classList.contains('planner-point-middle')) as any;
     const [lng, lat] = at(0, 600);
@@ -319,7 +319,7 @@ describe('drawing a route on /map', () => {
     expect(copied).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('r-new'));
     expect(($('route-share-url') as HTMLInputElement).value).toContain('r-new');
 
-    await tap(2000, 300); // the link does not show this yet
+    await tap(1000, -500); // the link does not show this yet
     expect($('planner-share')).toBeNull();
     expect($('route-share-panel')).toBeNull();
     await click('planner-undo');

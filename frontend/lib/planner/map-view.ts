@@ -1,5 +1,5 @@
 import { loadMaplibre } from '@/lib/maplibre';
-import { isLoop, planPieces, type Plan } from '@/lib/planner/plan';
+import { isLoop, nearestOn, planPieces, type Plan } from '@/lib/planner/plan';
 import type { LngLat } from '@/lib/planner/types';
 
 // Draws the plan on the map and turns gestures into edits. A finger and a mouse
@@ -133,38 +133,51 @@ export class PlannerMapView {
     });
   }
 
-  /** Metres under a finger, at the current zoom. */
-  private reach(): number {
-    const metresPerPixel = (40_075_016 * Math.cos((this.map.getCenter().lat * Math.PI) / 180))
-      / (512 * 2 ** this.map.getZoom());
-    return Math.min(400, Math.max(60, 18 * metresPerPixel));
+  private metresPerPixel(): number {
+    return (40_075_016 * Math.cos((this.map.getCenter().lat * Math.PI) / 180)) / (512 * 2 ** this.map.getZoom());
   }
 
-  private hit(point: { x: number; y: number }, layers: string[], px = TOUCH_PX): any | null {
-    const present = layers.filter((id) => this.map.getLayer(id));
-    if (!present.length) return null;
-    const box = [[point.x - px, point.y - px], [point.x + px, point.y + px]];
-    return this.map.queryRenderedFeatures(box, { layers: present })[0] ?? null;
+  /** Metres under a finger, at the current zoom. */
+  private reach(): number {
+    return Math.min(400, Math.max(60, 18 * this.metresPerPixel()));
+  }
+
+  /**
+   * What is under the finger: the drawing, one of the other ways, or nothing. Read
+   * in the plan and not on the canvas: a quick tap comes before the line is painted.
+   */
+  private under({ lng, lat }: { lng: number; lat: number }, px = TOUCH_PX): 'line' | { option: number } | null {
+    if (!this.plan) return null;
+    const { legs, choice } = this.plan;
+    const near = px * this.metresPerPixel();
+    const away = (lines: LngLat[][]) => nearestOn(lines, [lng, lat])?.metres ?? Infinity;
+    if (away(legs.map((leg) => leg.line)) <= near) return 'line';
+    let best: { option: number } | null = null;
+    let least = near;
+    choice?.options.forEach((leg, option) => {
+      const metres = away([leg.line]);
+      if (metres <= least) { least = metres; best = { option }; }
+    });
+    return best;
   }
 
   private onClick = (e: any): void => {
     if (Date.now() < this.ignoreClickUntil) return;
     const at: LngLat = [e.lngLat.lng, e.lngLat.lat];
-    if (this.hit(e.point, ['planner-line', 'planner-off'])) { this.gestures.onInsert(at); return; }
-    const option = this.hit(e.point, ['planner-options-line']);
-    if (option) { this.gestures.onPick(Number(option.properties.option)); return; }
-    this.gestures.onAppend(at, this.reach());
+    const under = this.under(e.lngLat);
+    if (under === 'line') this.gestures.onInsert(at);
+    else if (under) this.gestures.onPick(under.option);
+    else this.gestures.onAppend(at, this.reach());
   };
 
   private onHover = (e: any): void => {
-    const over = this.hit(e.point, ['planner-line', 'planner-off'], 6);
-    const option = !over && this.hit(e.point, ['planner-options-line'], 6);
-    this.map.getCanvas().style.cursor = over ? 'grab' : option ? 'pointer' : 'crosshair';
+    const under = this.under(e.lngLat, 6);
+    this.map.getCanvas().style.cursor = under === 'line' ? 'grab' : under ? 'pointer' : 'crosshair';
   };
 
   /** Mouse only: pull the line to make it go somewhere else. */
   private onMouseDown = (e: any): void => {
-    if (e.originalEvent?.button !== 0 || !this.hit(e.point, ['planner-line', 'planner-off'], 6)) return;
+    if (e.originalEvent?.button !== 0 || this.under(e.lngLat, 6) !== 'line') return;
     e.preventDefault(); // the map stays still
     const from: LngLat = [e.lngLat.lng, e.lngLat.lat];
     let ghost: any = null;
