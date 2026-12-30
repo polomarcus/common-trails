@@ -66,6 +66,7 @@ export default defineConfig({
       'lib/__tests__/planner-shared-queue.test.ts',
       'lib/__tests__/planner-elevation.test.ts',
       'lib/__tests__/planner-surface.test.ts',
+      'lib/__tests__/send-to-device-help.test.tsx',
     ],
     environment: 'node',
     globals: false,
