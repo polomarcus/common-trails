@@ -20,6 +20,17 @@ class TestRouteCRUD:
         assert data["sport"] == "road"
         assert "id" in data
 
+    def test_a_route_is_private_unless_told_otherwise(self, client, auth_headers):
+        route = client.post("/routes", json={"name": "Sans précision", "sport": "gravel",
+                                             "geometry_geojson": GEOJSON_LINE}, headers=auth_headers).json()
+        assert route["visibility"] == "private"
+        # Reading it takes the owner's session: neither its page nor its trace for anyone else.
+        client.cookies.clear()
+        assert client.get(f"/routes/{route['id']}").status_code in (401, 403, 404)
+        assert client.get(f"/routes/{route['id']}/export.gpx").status_code in (401, 403, 404)
+        assert route["id"] not in [r["id"] for r in client.get("/routes").json()]
+        assert client.get(f"/routes/{route['id']}", headers=auth_headers).status_code == 200
+
     def test_create_route_with_geometry(self, client, auth_headers):
         resp = client.post(
             "/routes",
