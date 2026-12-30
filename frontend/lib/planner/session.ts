@@ -16,6 +16,8 @@ export interface SessionState {
   notice: PlanNotice;
   /** The notice is about the last leg, which can be drawn again in another sport. */
   onLast: boolean;
+  /** The last leg was just drawn again, and the sport was this one before: to be said. */
+  sportBefore: PlannerSport | null;
   canUndo: boolean;
   canRedo: boolean;
   name: string;
@@ -72,7 +74,7 @@ export function readKey(key: string): { routeId: string; keys: string[] } {
  */
 export class PlannerSession {
   private state: SessionState = {
-    plan: EMPTY_PLAN, sport: 'offroad', follow: true, busy: false, notice: null, onLast: false,
+    plan: EMPTY_PLAN, sport: 'offroad', follow: true, busy: false, notice: null, onLast: false, sportBefore: null,
     canUndo: false, canRedo: false, name: '', route: null, copiedFrom: null, dirty: false,
   };
   private past: Step[] = [];
@@ -95,7 +97,8 @@ export class PlannerSession {
   };
 
   private set(patch: Partial<SessionState>): void {
-    this.state = { ...this.state, ...patch, canUndo: this.past.length > 0, canRedo: this.future.length > 0 };
+    const about = 'notice' in patch ? { onLast: false, sportBefore: null } : null; // they go with the notice
+    this.state = { ...this.state, ...about, ...patch, canUndo: this.past.length > 0, canRedo: this.future.length > 0 };
     for (const listener of this.listeners) listener();
   }
 
@@ -105,11 +108,12 @@ export class PlannerSession {
   }
 
   /** Records a new plan as one step that "undo" takes back. */
-  private commit(plan: Plan, notice: PlanNotice, sport?: PlannerSport): void {
-    if (plan === this.state.plan) { this.set({ notice }); return; }
-    this.past = [...this.past, { plan: this.state.plan, sport: sport && this.state.sport }].slice(-HISTORY_LENGTH);
+  private commit(plan: Plan, notice: PlanNotice, onLast: boolean, sport?: PlannerSport): void {
+    if (plan === this.state.plan) { this.set({ notice, onLast }); return; }
+    const sportBefore = sport ? this.state.sport : null;
+    this.past = [...this.past, { plan: this.state.plan, sport: sportBefore ?? undefined }].slice(-HISTORY_LENGTH);
     this.future = [];
-    this.set({ plan, notice, dirty: true, ...(sport && { sport }) });
+    this.set({ plan, notice, onLast, sportBefore, dirty: true, ...(sport && { sport }) });
   }
 
   /** Runs an edit after the ones already waiting. `onLast`: it draws the last leg. `sport`: it changes it. */
@@ -130,9 +134,8 @@ export class PlannerSession {
       // Dropped while it runs: the next one does not wait for an answer nobody wants.
       const edited = await Promise.race([run(plan, { ask: this.ask, sport, follow, reach }), stopped]);
       if (!edited || edit.dropped) return;
-      this.set({ onLast });
-      if (edited.plan === plan) this.set({ notice: edited.notice });
-      else this.commit(this.picked.reduce((done, [choice, option]) => pickOption(done, option, choice), edited.plan), edited.notice, other);
+      if (edited.plan === plan) this.set({ notice: edited.notice, onLast });
+      else this.commit(this.picked.reduce((done, [choice, option]) => pickOption(done, option, choice), edited.plan), edited.notice, onLast, other);
     }).catch((error) => {
       console.error('[planner] edit failed:', error);
     }).finally(() => {

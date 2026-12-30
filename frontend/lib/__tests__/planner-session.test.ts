@@ -67,11 +67,11 @@ describe('edits', () => {
     void session.redoLastIn('offroad');
     expect(session.getState().sport).toBe('route'); // not before there is something to show
     await settle();
-    expect(session.getState().sport).toBe('offroad');
+    expect(session.getState()).toMatchObject({ sport: 'offroad', sportBefore: 'route' }); // to be said
     expect(session.getState().plan).not.toBe(plan);
     expect(norths(session)).toEqual([0, 500]);
     session.undo();
-    expect(session.getState()).toMatchObject({ sport: 'route', plan });
+    expect(session.getState()).toMatchObject({ sport: 'route', sportBefore: null, plan });
     session.redo();
     expect(session.getState().sport).toBe('offroad');
     session.undo();

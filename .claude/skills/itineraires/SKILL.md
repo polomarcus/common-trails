@@ -71,14 +71,17 @@ disagree, the code wins — then fix this skill.
 - One leg ≤ 100 km (`MAX_LEG_KM`), else `too-far`: put a point in between.
 - **Road or track?** The file does not know the ground, and rides without a precise sport
   count as road. So a path that gravel and MTB riders use as much, or twice as much, costs a
-  road bike more, and the other way round (`othersToo`, `othersMore` in `RULES`). Measured on
-  72 trips between towns of Hérault and Gard: first proposal off tarmac 8.4 % → 4.3 % on a
-  road bike, 19 % → 28 % in gravel / MTB, for 2 to 4 % more distance. Tracks remain among the
-  2nd and 3rd ways: the panel shows their share in orange from 15 %.
-- **Notices about the last leg** (`onLast` in the session): `no-trace`, and `long-way` when
-  even the shortest way is over 1.7 × the crow's way. On a road bike or running they offer
-  « Essayer en Gravel / VTT »: `redoLast` draws that leg again, one undo takes back both the
-  leg and the sport.
+  road bike more, and the other way round (`othersToo`, `othersMore` in `RULES`). They also
+  ride good roads: when keeping off their paths is over 1.2 × longer, the way found without
+  that rule comes first (`MAX_AVOIDING`). Measured on 72 trips between towns of Hérault and
+  Gard: first proposal off tarmac 8.4 % → 5.1 % on a road bike, 19 % → 26 % in gravel / MTB,
+  for 1 to 2 % more distance. Tracks remain among the 2nd and 3rd ways: the panel shows
+  their share in orange from 15 %.
+- **Notices about the last leg** (`onLast` in the session): `no-trace` first, else `long-way`
+  when every way proposed is over 1.7 × the crow's way, on a leg ≥ 1.5 km. On a road bike or
+  running they offer « Essayer en Gravel / VTT »: `redoLast` draws that leg again and the
+  sport changes, said on screen (`sportBefore`: on a phone the sport is under « Détails »).
+  One undo takes back both. Nobody there either (`neither`): nothing changes.
 - **Address = key of the draft** (`drawingKey`): `?tracer=1` new, `?tracer=<id>` my route,
   `?tracer=copy-<id>` a copy. `readKey` looks under both keys, then loads the route. A tab
   only deletes a draft it wrote or read itself (`seen` in `draft.ts`).
@@ -125,7 +128,8 @@ works without either of them.
 - A route renamed in « Mes itinéraires » while open in the editor gets its old name back at
   the next save (`name` is always sent, `revision` covers the trace only).
 - A network file that cannot be read is only reported after the second point.
-- No climb outside France. Running has few traces: most trips between towns get none.
+- No climb outside France. Running has few traces: most trips between towns get none, and
+  `planner.hint.startRunning` says so. Take that text away once it is no longer true.
 - Never tried on a real phone, watch or bike computer.
 
 ## Diagnostics

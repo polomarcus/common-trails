@@ -40,6 +40,8 @@ export interface Graph {
   passes: Float32Array;
   /** Cost of one metre there: 1 (busy) to 2 (one pass), times the factors of `SportRules`. */
   effort: Float32Array;
+  /** The part of `effort` that only says "more the path of other bikes": 1 = nothing. */
+  others: Float32Array;
   /** Links of node i: `target`/`cost` from `first[i]` to `first[i + 1]`. */
   first: Int32Array;
   target: Int32Array;
@@ -77,6 +79,7 @@ export function buildGraph(tiles: NetworkTile[], z: number, extent: number, spor
   const y = new Float32Array(size);
   const passes = new Float32Array(size);
   const effort = new Float32Array(size);
+  const others = new Float32Array(size).fill(1);
   let node = 0;
   for (const tile of tiles) {
     for (let i = 0; i < tile.px.length; i++, node++) {
@@ -89,9 +92,9 @@ export function buildGraph(tiles: NetworkTile[], z: number, extent: number, spor
       const used = roadOnly ? road : own;
       if (!used) continue;
       passes[node] = used;
-      const others = sport === 'route' ? offroad : road;
-      effort[node] = (1 + 1 / Math.sqrt(used)) * (
-        roadOnly ? rules.roadOnly : others >= 2 * own ? rules.othersMore : others >= own ? rules.othersToo : 1);
+      const theirs = sport === 'route' ? offroad : road;
+      if (!roadOnly && theirs >= own) others[node] = theirs >= 2 * own ? rules.othersMore : rules.othersToo;
+      effort[node] = (1 + 1 / Math.sqrt(used)) * (roadOnly ? rules.roadOnly : others[node]);
     }
   }
 
@@ -135,7 +138,7 @@ export function buildGraph(tiles: NetworkTile[], z: number, extent: number, spor
     target[slot] = to[i];
     cost[slot] = costs[i];
   }
-  return { size, x, y, passes, effort, first, target, cost, cells: sortInCells(x, y, effort), toXY, toLngLat };
+  return { size, x, y, passes, effort, others, first, target, cost, cells: sortInCells(x, y, effort), toXY, toLngLat };
 }
 
 function sortInCells(x: Float32Array, y: Float32Array, effort: Float32Array): Cells {
