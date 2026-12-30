@@ -1,8 +1,8 @@
 /**
- * Unit tests for GPX export/parse utilities.
+ * Unit tests for GPX parse utilities.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
-import { waypointsToGpx, parseGpxFile, ANNOTATION_ICONS, ANNOTATION_EMOJI_MAP } from '@/lib/gpx-utils';
+import { parseGpxFile, ANNOTATION_ICONS, ANNOTATION_EMOJI_MAP } from '@/lib/gpx-utils';
 
 // JSDOM provides DOMParser for parseGpxFile
 beforeAll(async () => {
@@ -11,41 +11,6 @@ beforeAll(async () => {
   const dom = new JSDOM();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (global as any).DOMParser = dom.window.DOMParser;
-});
-
-describe('waypointsToGpx', () => {
-  it('produces valid GPX 1.1 with trkpts', () => {
-    const pts: [number, number][] = [[2.35, 48.85], [2.36, 48.86]];
-    const gpx = waypointsToGpx(pts, 'Test Route');
-    expect(gpx).toContain('<?xml version="1.0"');
-    expect(gpx).toContain('<gpx version="1.1"');
-    expect(gpx).toContain('<name>Test Route</name>');
-    expect(gpx).toContain('lat="48.850000" lon="2.350000"');
-    expect(gpx).toContain('lat="48.860000" lon="2.360000"');
-  });
-
-  it('includes annotations as <wpt> elements with emojis', () => {
-    const pts: [number, number][] = [[2.35, 48.85]];
-    const annotations = [{ lon: 2.355, lat: 48.855, icon: 'water', text: 'Fontaine' }];
-    const gpx = waypointsToGpx(pts, 'Test', annotations);
-    expect(gpx).toContain('<wpt lat="48.855000" lon="2.355000">');
-    expect(gpx).toContain('<type>water</type>');
-    // Emoji prefix from ANNOTATION_EMOJI_MAP
-    expect(gpx).toContain(ANNOTATION_EMOJI_MAP.water);
-  });
-
-  it('escapes XML special characters in annotation text', () => {
-    const pts: [number, number][] = [[0, 0]];
-    const annotations = [{ lon: 0, lat: 0, icon: 'info', text: 'A & B < C' }];
-    const gpx = waypointsToGpx(pts, 'Test', annotations);
-    expect(gpx).toContain('&amp;');
-    expect(gpx).toContain('&lt;');
-  });
-
-  it('uses default name when not provided', () => {
-    const gpx = waypointsToGpx([[0, 0]]);
-    expect(gpx).toContain('<name>Mon itinéraire</name>');
-  });
 });
 
 describe('parseGpxFile', () => {

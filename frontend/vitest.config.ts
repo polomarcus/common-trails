@@ -17,6 +17,7 @@ export default defineConfig({
       'lib/__tests__/map-close-activity-layers.test.tsx',
       'lib/__tests__/map-shared-route.test.tsx',
       'lib/__tests__/me-routes-page.test.tsx',
+      'lib/__tests__/map-gpx-drop-import.test.tsx',
       'lib/__tests__/gpx-utils.test.ts',
       'lib/__tests__/format.test.ts',
       'lib/__tests__/folder-zip.test.ts',
