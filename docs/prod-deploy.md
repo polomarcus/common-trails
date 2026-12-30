@@ -72,10 +72,10 @@ a job on a stale image. Add any new job to that list the moment it's created
 
 `common-trails-resync-reminder-prod` runs every day at 9:00 Paris (schedule asserted
 by the deploy; the scheduler keeps its historical `-monthly-` name) and sends what
-is due (`app/services/reminders.py`). The one to accounts without any ride is off
-(`FIRST_UPLOAD_REMINDER=false` in `job_env_for`): it writes to all of
-them, at most 50 a day (the login links share the mail provider's daily quota).
-Before turning it on, see how many are due, without sending anything:
+is due (`app/services/reminders.py`). The one to accounts without any ride goes
+once to each, at most 50 a day (the login links share the mail provider's daily
+quota). To stop it: `FIRST_UPLOAD_REMINDER=false` in `job_env_for`, then deploy.
+To see how many of each are due, without sending anything:
 
 ```bash
 gcloud run jobs execute common-trails-resync-reminder-prod --region=europe-west1 \

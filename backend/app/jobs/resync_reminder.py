@@ -3,9 +3,9 @@
 The module keeps its historical name: the Cloud Run job runs it by that name.
 
 - archive reminders and the yearly re-sync are always on;
-- the first-upload reminder is sent only with ``FIRST_UPLOAD_REMINDER=true``
-  (scripts/deploy-prod.sh): it writes to every account that never brought a ride,
-  ``FIRST_UPLOAD_PER_RUN`` a day, so it waits for a decision.
+- the first-upload reminder is sent only with ``FIRST_UPLOAD_REMINDER=true``, as
+  in prod (scripts/deploy-prod.sh): once to every account that never brought a
+  ride, ``FIRST_UPLOAD_PER_RUN`` a day.
 
 Running it more often is harmless: each reminder is stamped on the account when
 the send succeeds, and retried on the next run when it fails. One bad send never
