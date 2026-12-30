@@ -68,6 +68,21 @@ left pinned to a pre-migration image (git-sha `65251dfb`, pre-0056) and threw
 a job on a stale image. Add any new job to that list the moment it's created
 (cross-check `gcloud run jobs list --region=europe-west1` after a deploy).
 
+### Reminder emails
+
+`common-trails-resync-reminder-prod` runs every day at 9:00 Paris (schedule asserted
+by the deploy; the scheduler keeps its historical `-monthly-` name) and sends what
+is due (`app/services/reminders.py`). The one to accounts without any ride goes
+once to each, at most 50 a day (the login links share the mail provider's daily
+quota). To stop it: `FIRST_UPLOAD_REMINDER=false` in `job_env_for`, then deploy.
+To see how many of each are due, without sending anything:
+
+```bash
+gcloud run jobs execute common-trails-resync-reminder-prod --region=europe-west1 \
+  --account=paleclercq@gmail.com --project=common-trails --wait \
+  --args="-m,app.jobs.resync_reminder,--dry-run"
+```
+
 ## 3. Strava API sync is removed — orphaned prod resources
 
 The product only ingests **files users upload**. The Strava OAuth connect, the

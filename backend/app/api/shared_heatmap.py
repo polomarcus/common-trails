@@ -29,6 +29,7 @@ import gzip
 import hashlib
 import json
 import logging
+import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -215,7 +216,7 @@ def shared_raster_tile(
     return Response(content=png, media_type="image/png", headers=headers)
 
 
-# ── CORS: `*`, no credentials, on /s/* only ──────────────────────────────────
+# ── CORS: `*`, no credentials, on the public paths of _is_open_cors_path only ─────────────────────
 
 _STRIP_REQUEST_HEADERS = {b"origin", b"cookie", b"authorization"}
 _CORS_HEADERS = [
@@ -224,8 +225,25 @@ _CORS_HEADERS = [
 ]
 
 
+_SHARED_ROUTE_GPX_RE = re.compile(r"/share/[^/]+/route\.gpx")
+
+
+def _is_open_cors_path(path: str) -> bool:
+    """Paths any website may read: the share links (``/s/…``) and the public
+    ODbL export discovery + redirects (``/export/heatmap``,
+    ``/export/heatmap.pmtiles``, ``/export/heatmap.geojsonl``) — they need no
+    login and the integration doc tells third-party pages to ``fetch`` them —
+    plus the GPX of a shared route, which gpx.studio fetches from its own page."""
+    return (
+        path.startswith("/s/")
+        or path == "/export/heatmap"
+        or path.startswith("/export/heatmap.")
+        or _SHARED_ROUTE_GPX_RE.fullmatch(path) is not None
+    )
+
+
 class SharedHeatmapCORSMiddleware:
-    """Pure ASGI. For ``/s/…`` only:
+    """Pure ASGI. For the public paths of ``_is_open_cors_path`` only:
 
     - answers CORS preflights itself (``*``, GET, ``Range``);
     - strips ``Origin``, ``Cookie`` and ``Authorization`` from the request, so
@@ -241,7 +259,7 @@ class SharedHeatmapCORSMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not scope.get("path", "").startswith("/s/"):
+        if scope["type"] != "http" or not _is_open_cors_path(scope.get("path", "")):
             await self.app(scope, receive, send)
             return
         if scope.get("method") == "OPTIONS":

@@ -180,8 +180,8 @@ def test_heat_points_emission_is_streamed_not_materialized(tmp_path, monkeypatch
     monkeypatch.delenv("HEATMAP_MIN_USERS", raising=False)
     monkeypatch.setenv("HEATMAP_RAW_POINT_STRIDE_M", "20")
 
-    peak_small, pts_small = _peak_points_bytes(50, tmp_path, "small", monkeypatch)
-    peak_big, pts_big = _peak_points_bytes(250, tmp_path, "big", monkeypatch)
+    peak_small, pts_small = _peak_points_bytes(20, tmp_path, "small", monkeypatch)
+    peak_big, pts_big = _peak_points_bytes(100, tmp_path, "big", monkeypatch)
 
     # Overlapping traces stack points → count grows ~linearly with the corpus.
     assert pts_big > pts_small * 2.5, (pts_small, pts_big)

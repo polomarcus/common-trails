@@ -18,6 +18,7 @@ import {
   communityTrailsSourceSpec, communityTrailsLineLayerSpec,
   communityTrailsArrowLayerSpec, LINE_CRISP_MINZOOM,
 } from '@/lib/community-heatmap-layers';
+import { INNER_CASING_COLOR, NORMAL, OUTER_CASING_COLOR } from '@/lib/routing-style';
 import type { ActivityItem } from '@/lib/map-utils';
 import { trace } from '@/lib/perf-trace';
 import {
@@ -326,6 +327,37 @@ function addUserLayers(m: any): void {
     layout: directionArrowLayout(),
   });
 
+  // ③c Route opened from its link (?route=<id>): dark + white casing under a
+  // brand-colour core, readable on any basemap. Same widths as the high-contrast
+  // toggle in useMapLayerSync (routing-style.ts).
+  m.addSource('viewed-route', {
+    type: 'geojson',
+    data: { type: 'FeatureCollection', features: [] },
+  });
+  const round = { 'line-cap': 'round', 'line-join': 'round' };
+  m.addLayer({
+    id: 'viewed-route-outer-casing', type: 'line', source: 'viewed-route', layout: round,
+    paint: {
+      'line-color': OUTER_CASING_COLOR, 'line-width': NORMAL.viewOuterCasingWidth,
+      'line-opacity': NORMAL.outerCasingOpacity, 'line-blur': NORMAL.outerCasingBlur,
+    },
+  });
+  m.addLayer({
+    id: 'viewed-route-inner-casing', type: 'line', source: 'viewed-route', layout: round,
+    paint: {
+      'line-color': INNER_CASING_COLOR, 'line-width': NORMAL.viewInnerCasingWidth,
+      'line-opacity': NORMAL.innerCasingOpacity, 'line-blur': NORMAL.innerCasingBlur,
+    },
+  });
+  m.addLayer({
+    id: 'viewed-route-line', type: 'line', source: 'viewed-route', layout: round,
+    paint: { 'line-color': ['coalesce', ['get', 'color'], '#2d6a4f'], 'line-width': NORMAL.viewCoreWidth },
+  });
+  m.addLayer({
+    id: 'viewed-route-arrows', type: 'symbol', source: 'viewed-route', minzoom: 10,
+    layout: directionArrowLayout(),
+  });
+
   // ③c-bis Variant overlays — read-only alternate trace overlays
   m.addSource('variant-overlays', {
     type: 'geojson',
@@ -432,7 +464,13 @@ export function wireMapEventHandlers(
 
   // ── Heatmap explore mode: click, hover, cursor ────────────────────
   m.on('click', 'community-trails-hit', (e: any) => {
-    if (!refs.exploreModeRef.current) return;
+    // Outside explore mode a click on one of the rider's OWN traces selects
+    // that trace; anywhere else the counts open too. A phone has no hover, so
+    // without this the tooltip's numbers were unreachable there.
+    if (!refs.exploreModeRef.current) {
+      const own = m.queryRenderedFeatures(e.point, { layers: ['user-activities-hit'] });
+      if (own.length > 0) return;
+    }
     const feat = e.features?.[0];
     if (!feat) return;
     const pt = m.project(e.lngLat);
@@ -491,15 +529,21 @@ export function wireMapEventHandlers(
     });
   });
 
+  // The counts popup is pinned to the screen point that was clicked: once the
+  // map moves under it, it would point at another place. Close it instead.
+  for (const ev of ['dragstart', 'zoomstart']) {
+    m.on(ev, () => setters.setHeatmapPopup(null));
+  }
+
   // Deselect activity when clicking on empty map area
   m.on('click', (e: any) => {
+    const heatHits = m.queryRenderedFeatures(e.point, { layers: ['community-trails-hit'] });
     // In explore mode, don't deselect if clicking on a heatmap edge
-    if (refs.exploreModeRef.current) {
-      const heatHits = m.queryRenderedFeatures(e.point, { layers: ['community-trails-hit'] });
-      if (heatHits.length > 0) return;
-      setters.setHeatmapPopup(null);
-    }
+    if (refs.exploreModeRef.current && heatHits.length > 0) return;
     const hits = m.queryRenderedFeatures(e.point, { layers: ['user-activities-hit'] });
+    // The counts popup closes on a click that opens nothing: off the heatmap,
+    // or (outside explore mode) on one of the rider's own traces.
+    if (heatHits.length === 0 || hits.length > 0) setters.setHeatmapPopup(null);
     if (hits.length === 0) setters.setSelectedActivity(null);
   });
 

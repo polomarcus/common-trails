@@ -189,6 +189,20 @@ def test_deploy_needs_no_operator_input(tmp_path):
     assert "STRAVA" not in proc.stderr
 
 
+def test_reminder_job_runs_daily_with_first_upload_on(gcloud_calls):
+    """The date shown by "remind me in 3 days" needs a DAILY run (it was monthly),
+    and the job sends the first-upload email only if its own env says so."""
+    schedules = {
+        c[4]: _flag(c, "schedule") for c in gcloud_calls if c[:4] == ["scheduler", "jobs", "update", "http"]
+    }
+    assert schedules == {
+        "common-trails-rebuild-pmtiles-daily-prod": "0 11 * * 6",
+        "common-trails-resync-reminder-monthly-prod": "0 9 * * *",
+    }
+    env = _job_env_update(gcloud_calls, "common-trails-resync-reminder-prod")
+    assert "FIRST_UPLOAD_REMINDER=true" in env
+
+
 def test_drain_job_carries_public_heatmap_base_url(gcloud_calls):
     """P2-1: the "traces on the map" email builds the calque URL from
     HEATMAP_PUBLIC_BASE_URL; the drain job must carry the first-party tiles base."""
@@ -260,3 +274,13 @@ def test_heatmap_rebuild_backstop_is_weekly_not_daily(gcloud_calls):
     schedule = _flag(updates[0], "schedule")
     assert schedule == "0 11 * * 6", f"rebuild backstop must stay weekly: {schedule!r}"
     assert _flag(updates[0], "time-zone") == "Europe/Paris"
+
+
+def test_the_heatmap_build_has_time_for_the_trace_network(gcloud_calls):
+    """It already took 49 of its 60 minutes before the network was added."""
+    from app.jobs.build_trace_network import MAX_SECONDS
+
+    job = "common-trails-build-pmtiles-prod"
+    asserted = [t for c in gcloud_calls if c[:4] == ["run", "jobs", "update", job] and (t := _flag(c, "task-timeout"))]
+    assert len(asserted) == 1
+    assert int(asserted[0].removesuffix("s")) >= 60 * 60 + MAX_SECONDS

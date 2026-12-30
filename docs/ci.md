@@ -7,7 +7,7 @@ Trois workflows GitHub Actions dans `.github/workflows/`.
 | Job (nom affiché) | Contenu | Requis pour merger |
 |---|---|---|
 | **Lint** | `ruff check backend` (`astral-sh/ruff-action`) | oui |
-| **Backend tests** | Build de l'image via `docker-compose.backend.yml`, attente `/healthz` + `/startup-status`, puis `pytest -q -m "not slow"` (`TEST_MODE=true`) — timeout 25 min | oui |
+| **Backend tests** | `scripts/test-backend.sh`, la même commande qu'en local : PostGIS jetable, 4 processus, une base neuve par fichier de tests — timeout 15 min | oui |
 | **E2E tests (shard 1/2)**, **E2E tests (shard 2/2)** | Backend en compose + `npm run build` du frontend + fixture `e2e/fixtures/heatmap-display.pmtiles` copiée dans `out/`, puis Playwright (`e2e/`) en 2 shards — timeout 20 min | oui |
 | **Frontend unit** | `npx tsc --noEmit` + Vitest (`npm run test`), sans Docker, ~1 min | **non** (pas encore dans la protection de branche) |
 
@@ -29,21 +29,18 @@ E2E tombaient à l'installation du navigateur. Le CD est figé aussi pour qu'un
 merge ne déploie pas depuis une image de runner non testée. (`release-please.yml`
 reste sur `ubuntu-latest`.) Ne dé-figer qu'après montée de version de Playwright.
 
-### Piège `docker save` (cache d'image)
+### Image backend en cache
 
-Les jobs Backend et E2E mettent l'image backend en cache (`docker save` →
-`actions/cache`). Les Docker récents refusent un ID d'image hexadécimal nu
-comme nom de dépôt (« cannot specify 64-byte hexadecimal strings ») ;
-`docker compose images -q` renvoie justement un ID nu. Le workflow le
-re-préfixe :
+Les jobs Backend et E2E partagent `.github/actions/backend-image` : l'image est
+chargée du cache, et construite seulement quand une dépendance change
+(`Dockerfile`, `pyproject.toml`, `uv.lock`) ou une fois par semaine (image de base
+à jour). Deux pièges :
 
-```bash
-IMAGE_ID=$(docker compose -f docker-compose.backend.yml images -q backend)
-docker save "sha256:${IMAGE_ID#sha256:}" -o /tmp/docker-image.tar
-```
-
-Sans ce préfixe, les jobs tombaient avant le premier test dès que le cache
-était froid.
+- `docker load` ne nourrit pas le cache de BuildKit. Un `compose up --build`
+  derrière recompilait tout, tippecanoe compris : 80 s perdues par job. L'image
+  est donc enregistrée **avec son nom** et utilisée telle quelle.
+- Le code qu'elle contient date du jour de sa mise en cache : toujours la lancer
+  avec `./backend` monté sur `/app`.
 
 ## `deploy-gcp.yml` — CD en production
 

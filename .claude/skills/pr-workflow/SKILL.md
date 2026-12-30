@@ -47,7 +47,7 @@ Repo `polomarcus/common-trails` is **PUBLIC** (AGPL-3.0 code, ODbL data) and
 - **One coherent PR per operational concern** (not a chain of tiny follow-ups,
   not a dump of unrelated changes).
 - **Don't touch the shared local stack** (`docker compose`, ports 8787/3787/5487,
-  `make up/down/test`): other sessions use it. Never kill a process listening on
+  `make up/down`): other sessions use it. `make test` is safe: throwaway containers. Never kill a process listening on
   those ports (it is `com.docker.backend`).
 - Prod is read-only for you unless Paul says go (see the `heatmap` skill's ops
   section; always `--account=paleclercq@gmail.com --project=common-trails`).
@@ -80,31 +80,21 @@ cd backend && ruff check app tests
 cd frontend && npx tsc --noEmit && npx vitest run
 ```
 
-Backend tests need PostGIS. Throwaway recipe (verified 2026-11-17; private
-network, no host port, nothing shared):
+Backend tests: the recipe CI runs (throwaway PostGIS, 4 workers, a fresh database
+per test file, no host port, nothing shared, all removed on exit):
 
 ```bash
-# from the repo root (or your worktree)
-P="ct-test-$$"
-docker network create --internal "$P-net" >/dev/null
-docker run -d --name "$P-db" --network "$P-net" --network-alias db \
-  -e POSTGRES_DB=common_trails -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
-  postgis/postgis:17-3.6-alpine >/dev/null
-for i in $(seq 1 60); do docker exec "$P-db" pg_isready -U postgres -q 2>/dev/null && break; sleep 1; done; sleep 3
-docker run --rm --network "$P-net" \
-  -e DATABASE_URL=postgresql://postgres:postgres@db:5432/common_trails \
-  -e TEST_MODE=true -e PYTHONDONTWRITEBYTECODE=1 \
-  -v "$PWD/backend:/app:ro" -w /app ct-e2e-import-backend:latest \
-  sh -c 'alembic upgrade head >/dev/null && python -m pytest -q -p no:cacheprovider -m "not slow" tests/<files or nothing for the whole suite>'
-docker rm -f "$P-db" >/dev/null; docker network rm "$P-net" >/dev/null
+scripts/test-backend.sh                                    # the whole suite
+scripts/test-backend.sh tests/test_routes.py -k list       # any pytest args
+WORKERS=2 scripts/test-backend.sh                          # on a busy machine
 ```
-- `alembic upgrade head` is required (nothing calls `create_all`).
-- The image is amd64 (emulated on the Mac, slower). If `backend/pyproject.toml`,
-  `backend/uv.lock` or `backend/Dockerfile` changed since it was built, rebuild:
-  `docker build -t ct-e2e-import-backend:latest backend`.
-- Always clean up both containers and the network, even on failure.
-- CI runs the suite inside the started app (startup seeds data); if a test fails
-  only in the throwaway DB, compare with CI before "fixing" it.
+- The image is rebuilt by itself when a dependency changes.
+- "all predefined address pools have been fully subnetted": too many docker networks
+  on the machine. Don't delete other projects' networks: retry, or tell Paul.
+- The working tree is mounted live: don't switch branch while it runs. To keep
+  working, run it from a copy (`git archive HEAD | tar -x -C <dir>`).
+- Never mark a test `slow` because it is long: CI would stop running it. `slow` =
+  measures a duration.
 - Full suite before pushing anything non-trivial; at minimum every test file
   importing what you changed.
 

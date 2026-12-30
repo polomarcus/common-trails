@@ -125,4 +125,15 @@ describe('ExportHeatmapModal — focus management', () => {
     press('Escape');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  // The calque URL is public (home page, /calque): the login gate must not
+  // hide it — only the bulk downloads are members-only.
+  it('shows the calque URL to an anonymous visitor, not the downloads', async () => {
+    auth.userId = null;
+    await open();
+    expect(dialog().querySelector('[data-testid="export-login-gate"]')).not.toBeNull();
+    expect(dialog().querySelector('[data-testid="calque-copy-url"]')).not.toBeNull();
+    expect(dialog().textContent).toContain('/tiles/calque/bike/style.json');
+    expect(dialog().querySelector('[data-testid="export-download-pmtiles"]')).toBeNull();
+  });
 });

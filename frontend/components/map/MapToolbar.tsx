@@ -134,6 +134,12 @@ export default function MapToolbar(props: MapToolbarProps) {
         @media (min-width: 641px) {
           .map-toolbar .mt-label-short { display: none; }
         }
+        /* Tablet widths: the one-line toolbar has no room for one more link
+           (it pushed the account button off screen around 820–930px). The
+           same entry stays in the Calques menu. */
+        @media (max-width: 960px) {
+          .map-toolbar .mt-overlay-link { display: none !important; }
+        }
       `}</style>
       <Link href="/" className="mt-brand" style={{ fontWeight: 700, color: '#2d6a4f', fontSize: 14, textDecoration: 'none', flexShrink: 0, letterSpacing: '-0.01em' }}>
         CHEMINS COMMUNS
@@ -141,14 +147,21 @@ export default function MapToolbar(props: MapToolbarProps) {
       <span className="mt-hide-mobile" style={{ color: '#e0e0e0', fontSize: 14 }}>|</span>
 
       {/* ── Page nav links (same top-level set as TopNav: Carte) ── */}
+      {/* /calque sits here for EVERY visitor: it used to be reachable only from
+          the signed-in account menu, so a visitor looking at the map had no way
+          to learn the heatmap can be an overlay in gpx.studio / VisuGPX. */}
       {([
         { href: '/map', label: t('nav.map') },
+        { href: '/calque', label: t('map.toolbar.overlayLink') },
       ]).map(({ href, label }) => (
         <Link
           key={href}
           href={href}
-          className="mt-hide-mobile"
+          className={href === '/calque' ? 'mt-hide-mobile mt-overlay-link' : 'mt-hide-mobile'}
+          data-testid={href === '/calque' ? 'map-toolbar-calque' : undefined}
           style={{
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
             color: href === '/map' ? '#333' : '#777',
             fontWeight: href === '/map' ? 600 : 400,
             textDecoration: 'none',
@@ -490,6 +503,24 @@ export default function MapToolbar(props: MapToolbarProps) {
             >
               <span>{t('map.toolbar.exportBtn')}</span>
             </button>
+            {/* The phone toolbar has no room for the link above: same door here. */}
+            <Link
+              href="/calque"
+              data-testid="map-layers-calque"
+              onClick={() => setShowLayersMenu(false)}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 10,
+                padding: '9px 14px', fontSize: 13, color: '#333', textDecoration: 'none',
+              }}
+              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#f5f5f5'; }}
+              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
+            >
+              <span aria-hidden="true">🗺️</span>
+              <span>
+                <span style={{ display: 'block' }}>{t('map.account.useAsOverlay')}</span>
+                <span style={{ display: 'block', fontSize: 11, color: '#888' }}>{t('map.account.useAsOverlayDesc')}</span>
+              </span>
+            </Link>
           </div>
         )}
       </div>

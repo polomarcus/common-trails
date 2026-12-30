@@ -21,9 +21,10 @@ interface Props {
   mapInstance: unknown | null;
   routeMode: boolean;
   viewedRouteId: string | null;
+  onOpenRoute: (id: string) => void;
 }
 
-export default memo(function PublicRoutesPanel({ mapInstance, routeMode, viewedRouteId }: Props) {
+export default memo(function PublicRoutesPanel({ mapInstance, routeMode, viewedRouteId, onOpenRoute }: Props) {
   const t = useT();
   const [routes, setRoutes] = useState<PublicRoute[]>([]);
   const [collapsed, setCollapsed] = useState(true);
@@ -127,6 +128,11 @@ export default memo(function PublicRoutesPanel({ mapInstance, routeMode, viewedR
     m.getSource('public-routes')?.setData({ type: 'FeatureCollection', features });
   }, [mapInstance, routes]);
 
+  // An open route folds the list away without a mouseleave.
+  useEffect(() => {
+    if (viewedRouteId) setHoveredId(null);
+  }, [viewedRouteId]);
+
   // Highlight hovered route on map
   useEffect(() => {
     if (!mapInstance) return;
@@ -182,11 +188,14 @@ export default memo(function PublicRoutesPanel({ mapInstance, routeMode, viewedR
   // Don't show panel when editing or viewing a specific route
   if (routeMode || viewedRouteId) return null;
   if (routes.length === 0) return null;
+  // Folded with nothing in view, the chip only said "0": leave the map clear.
+  if (collapsed && visible.length === 0) return null;
 
   return (
     <div style={{
       position: 'absolute',
-      bottom: 72,
+      // Above the legend, which itself sits above the beta banner.
+      bottom: 'calc(var(--beta-banner-h, 0px) + 72px)',
       left: 12,
       zIndex: 15,
       width: collapsed ? 'auto' : 260,
@@ -235,6 +244,14 @@ export default memo(function PublicRoutesPanel({ mapInstance, routeMode, viewedR
               <Link
                 key={r.id}
                 href={`/map?route=${r.id}`}
+                // Already on /map: open it in place. A real link all the same
+                // (new tab, copy the address).
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  setHoveredId(null); // the list goes away without a mouseleave
+                  onOpenRoute(r.id);
+                }}
                 style={{ textDecoration: 'none', color: 'inherit' }}
                 onMouseEnter={() => setHoveredId(r.id)}
                 onMouseLeave={() => setHoveredId(null)}

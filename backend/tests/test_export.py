@@ -65,13 +65,18 @@ def test_heatmap_discovery_returns_license_and_precomputed_formats(client):
 
     raster = by_format["raster"]
     assert raster["mime"] == "image/png"
-    # Only calques the build actually publishes (per sport; the combined
+    # Only calques the build actually publishes (bike + per sport; the combined
     # ``raster/`` pyramid is off by default and used to be advertised → 404).
     from app.jobs.build_pmtiles import _CALQUE_SPORTS, calque_prefix
 
-    assert raster["url"].endswith("/raster-road/tiles.json")
-    assert raster["template"].endswith("/raster-road/{z}/{x}/{y}.png")
+    # The default calque is every cycling sport in one overlay.
+    assert raster["url"].endswith("/raster-bike/tiles.json")
+    assert raster["template"].endswith("/raster-bike/{z}/{x}/{y}.png")
     assert set(raster["sports"]) == set(_CALQUE_SPORTS)
+    assert {"bike", "road", "gravel", "mtb", "running", "offroad"} == set(raster["sports"])
+    # Tiles exist up to the zoom a route is traced at (was capped at 12).
+    assert raster["minzoom"] == 6
+    assert raster["maxzoom"] == 14
     for sport, template in raster["sports"].items():
         assert template.endswith(f"/{calque_prefix(sport)}/{{z}}/{{x}}/{{y}}.png")
     assert "/raster/" not in str(raster)
@@ -123,7 +128,7 @@ def test_heatmap_discovery_uses_gcs_bucket_when_set(client):
     )
     # Raster + geojsonl derive from the same bucket.
     assert formats["raster"]["url"] == (
-        "https://storage.googleapis.com/common-trails-heatmap-test/raster-road/tiles.json"
+        "https://storage.googleapis.com/common-trails-heatmap-test/raster-bike/tiles.json"
     )
     assert formats["geojsonl"]["url"] == (
         "https://storage.googleapis.com/common-trails-heatmap-test/heatmap-display.geojsonl.gz"
@@ -351,3 +356,48 @@ def test_cleanup_export_requests_deletes_expired_rows():
         assert dead is None
     finally:
         db.close()
+
+
+def test_discovery_raster_maxzoom_follows_the_build_env(client, monkeypatch):
+    """The advertised ``maxzoom`` is the build's own knob, never a second
+    hard-coded number: lowering the build's top zoom lowers the discovery."""
+    monkeypatch.setenv("HEATMAP_RASTER_PER_SPORT_MAX_ZOOM", "13")
+    raster = next(f for f in client.get("/export/heatmap").json()["formats"]
+                  if f["format"] == "raster")
+    assert raster["maxzoom"] == 13
+    # A malformed value falls back to the default instead of a 500.
+    monkeypatch.setenv("HEATMAP_RASTER_MAX_ZOOM", "abc")
+    monkeypatch.setenv("HEATMAP_RASTER_MIN_ZOOM", "")
+    resp = client.get("/export/heatmap")
+    assert resp.status_code == 200
+    raster = next(f for f in resp.json()["formats"] if f["format"] == "raster")
+    assert (raster["minzoom"], raster["maxzoom"]) == (6, 13)
+
+
+# ── CORS: the export is public ODbL data, readable from any website ──────────
+
+
+def test_export_discovery_and_redirects_are_readable_cross_origin(client):
+    """The integration doc tells third-party pages to ``fetch`` the discovery
+    endpoint: it must answer ``Access-Control-Allow-Origin: *`` (never with
+    credentials) to a foreign origin, like the tiles it points at."""
+    origin = {"Origin": "https://planner.example"}
+    for path in ("/export/heatmap", "/export/heatmap.pmtiles", "/export/heatmap.geojsonl"):
+        r = client.get(path, headers=origin, follow_redirects=False)
+        assert r.status_code in (200, 302), path
+        assert r.headers["access-control-allow-origin"] == "*", path
+        assert "access-control-allow-credentials" not in r.headers, path
+    pre = client.options(
+        "/export/heatmap",
+        headers={**origin, "Access-Control-Request-Method": "GET"},
+    )
+    assert pre.status_code == 204
+    assert pre.headers["access-control-allow-origin"] == "*"
+
+
+def test_open_cors_stays_off_the_authenticated_api(client):
+    """Only ``/export/heatmap*`` is opened — not the rest of the API."""
+    origin = {"Origin": "https://planner.example"}
+    for path in ("/readyz", "/export", "/exporter/heatmap", "/export/heatmapx"):
+        r = client.get(path, headers=origin)
+        assert "access-control-allow-origin" not in r.headers, path

@@ -352,7 +352,7 @@ frontend` cycle to see your fix. With the mount, it's
 
 > **Current surface (`backend/app/api/export.py`):** `GET /export/heatmap`
 > (discovery), `GET /export/heatmap.pmtiles` and `GET /export/heatmap.geojsonl`
-> (redirects to pre-built artifacts), plus the per-sport raster calques `raster-<sport>/`.
+> (redirects to pre-built artifacts), plus the raster calques `raster-bike/` (all cycling) and `raster-<sport>/`, z6–14.
 > The on-demand MBTiles / GeoJSON / KML and async `request` endpoints described
 > below were removed; the subsections are kept as design history. Consumer doc:
 > [`heatmap-third-party-integration.md`](heatmap-third-party-integration.md).
@@ -439,20 +439,22 @@ lifecycle rule applies.)
 
 ### PMTiles versioning convention (Phase 3)
 
-`build_pmtiles` now writes THREE objects per build:
+`build_pmtiles` writes these objects per build:
 
 | Object | Mutability | Cache | Purpose |
 |---|---|---|---|
 | `heatmap-display.pmtiles` | mutable alias | `public, max-age=86400` | Phase 1 backwards compat. In-app heatmap + "Latest" UI choice. |
 | `heatmap-display-v{H}-{sha8}.pmtiles` | **immutable** per-build | `public, max-age=31536000, immutable` | Snapshot pinning. `H` is the epoch-hour integer + an 8-char sha256 prefix of the bytes; identical bytes within the same hour collapse onto one blob (idempotent re-upload), distinct bytes always get distinct names so the `immutable` cache contract holds across intra-day rebuilds. |
-| `heatmap-display.json` | pointer | `no-store` on the tmp blob | `{latest, latest_url, mutable_url, size_bytes, captured_at, snapshot_started_at, k_anonymity, edge_count?, license, license_url, attribution}`. Written AFTER the snapshot via compare-and-set (below). `k_anonymity` reports the gate the render actually used (`HEATMAP_MIN_USERS` in raw mode). |
+| `trace-network-v{H}-{sha8}.bin` | **immutable** per-build | `public, max-age=31536000, immutable` | Trace network the browser proposes itineraries on (graph of ridden paths, read by ranges). Best effort: a failure publishes the heatmap without it. |
+| `heatmap-display.json` | pointer | `no-store` on the tmp blob | `{latest, latest_url, mutable_url, size_bytes, captured_at, snapshot_started_at, k_anonymity, network_url?, edge_count?, license, license_url, attribution}`. `network_url` is this build's trace network, absent when it has none. Written AFTER the snapshot via compare-and-set (below). `k_anonymity` reports the gate the render actually used (`HEATMAP_MIN_USERS` in raw mode). |
 
 **Publication order and overlapping builds** (`_upload_to_export_bucket` /
 `_publish_pointer_cas` in `backend/app/jobs/build_pmtiles.py`). Builds can
 overlap (archive drain, upload triggers, Cloud Tasks retries, weekly
 scheduler, manual runs), so:
 
-1. Upload the immutable snapshot `heatmap-display-<version>.pmtiles`.
+1. Upload the immutable snapshot `heatmap-display-<version>.pmtiles`, then the
+   trace network of the same build.
 2. **Pointer compare-and-set:** publish only if our `snapshot_started_at`
    (recorded before the export query) is strictly newer than the live
    pointer's. Per-run unique tmp blob `heatmap-display.json.tmp-<uuid>` +
@@ -461,8 +463,9 @@ scheduler, manual runs), so:
    (lost response + client auto-retry).
 3. **Mutable copy** `heatmap-display.pmtiles`, only if the pointer is still ours
    (re-checked just before the rewrite).
-4. **Prune** old pinned snapshots, only if the pointer is still ours: re-reads
-   the pointer, keeps ours + the one the pointer references + any created after
+4. **Prune** old pinned snapshots and trace networks (even when this build has no
+   network), only if the pointer is still ours: re-reads
+   the pointer, keeps ours + those the pointer references + any created after
    our start, never deletes an object with unknown `time_created`.
 
 A build that loses the race deletes nothing (not even its own snapshot — the

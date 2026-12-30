@@ -110,10 +110,12 @@ def register_frontend(app: FastAPI, frontend_dir: Path) -> None:
         """A browser navigating to a page whose name is also an API path gets
         the HTML page, not the API JSON."""
         if request.method in _FRONTEND_METHODS and frontend_dir.is_dir():
-            first = request.url.path.strip("/").split("/")[0]
+            clean = request.url.path.strip("/")
             accept = request.headers.get("accept", "")
-            if first in FRONTEND_PAGES and "text/html" in accept:
-                html_file = frontend_dir / f"{first}.html"
+            # The exact page only: Firefox sends Accept: text/html on an
+            # <a download> too, so /routes/<id>/gpx was saved as routes.html.
+            if clean in FRONTEND_PAGES and "text/html" in accept:
+                html_file = frontend_dir / f"{clean}.html"
                 if html_file.is_file():
                     return html_response(html_file)
             # Same collision one level down: /me/routes is BOTH the "Mes
@@ -122,7 +124,6 @@ def register_frontend(app: FastAPI, frontend_dir: Path) -> None:
             # 2026-11-11). A navigation (Accept: text/html) whose exact clean
             # path has an exported page gets that page; fetch() calls (Accept
             # */* or JSON) still reach the API.
-            clean = request.url.path.strip("/")
             if "/" in clean and "text/html" in accept:
                 nested = frontend_dir / f"{clean}.html"
                 try:

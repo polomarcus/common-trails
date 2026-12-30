@@ -1,152 +1,151 @@
 /**
- * Client-side folder → ZIP packer for the "import a Strava export folder" UX.
+ * An export that is already unzipped, or a big batch of loose traces.
  *
- * The backend `/imports/files` ZIP path (`parse_zip_of_gpx` in
- * `backend/app/services/gpx.py`) is the robust, CSV-aware ingest path:
- * it reads `activities.csv` at the archive root and classifies each
- * member's sport from the CSV Activity Type + Name, keyed by the CSV
- * `Filename` column (e.g. `activities/100.gpx`) matched against ZIP
- * member paths.
+ * Safari unzips a downloaded export by itself: the rider is left with a FOLDER,
+ * which the page used to refuse. The folder is read here, sorted, and packed
+ * back into one .zip that takes the archive path (`uploadArchive`): one upload
+ * that can resume, instead of hundreds of requests against an hourly limit.
  *
- * Rather than re-implement CSV classification client-side, the folder
- * picker zips the chosen folder CLIENT-SIDE preserving the Strava export
- * layout (`activities.csv` at root + `activities/<id>.gpx` members) and
- * POSTs that single zip to the existing ZIP endpoint.
- *
- * This module is a PURE helper (File[] → caps check + path layout) so it
- * can be unit-tested without a browser. The actual zip blob is produced
- * by `buildFolderZip` which lazily imports JSZip (keeps it out of the
- * main bundle until a folder is actually selected).
+ * Only what the importer reads leaves the computer: the traces, the Strava
+ * `activities.csv`, the Garmin activity summaries and Garmin's inner zips of
+ * activities. Photos, messages, profile… stay in the folder.
  */
+import { isTraceName, isZipName } from './upload-route';
+import { buildZip, type ZipResult } from './zip-writer';
 
-// Mirror of the backend caps in `backend/app/services/gpx.py`
-// (MAX_ZIP_MEMBERS / MAX_ZIP_TOTAL_UNCOMPRESSED / MAX_ZIP_MEMBER_UNCOMPRESSED).
-// We pre-flight against these so a too-big folder fails with a friendly
-// message instead of an opaque 413/500 after a long upload.
-export const MAX_ZIP_MEMBERS = 5000;
-export const MAX_ZIP_TOTAL_UNCOMPRESSED = 500 * 1024 * 1024; // 500 MB
-export const MAX_ZIP_MEMBER_UNCOMPRESSED = 10 * 1024 * 1024; // 10 MB
-
-// Members the backend ZIP parser actually consumes. Everything else in a
-// Strava export folder (media/, the giant `*.fit` originals aside, README,
-// etc.) is dead weight — we drop it so we stay under the caps and don't
-// upload private junk. `activities.csv` is the sport-classification key.
-const GPX_FIT_RE = /\.(gpx|fit)(\.gz)?$/i;
-
-export interface FolderZipMember {
-  /** Path inside the produced zip, e.g. `activities/100.gpx` or `activities.csv`. */
+/** A file and its path from the dropped folder (its name for a loose file). */
+export interface PathedFile {
   path: string;
   file: File;
 }
 
-export interface FolderZipPlan {
-  members: FolderZipMember[];
-  totalBytes: number;
-  hasCsv: boolean;
+/** Above this many loose traces, one archive: the server takes 200 files an hour
+ *  one by one. Not lower: only a loose file is refined by the sport the rider
+ *  picked ("gravel" on a generic Garmin ride), an archive keeps "road". */
+export const MAX_LOOSE_FILES = 150;
+
+const basename = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+
+/** macOS leftovers next to every real file of a re-zipped folder. */
+const isJunk = (path: string): boolean =>
+  path.split('/').includes('__MACOSX') || basename(path).startsWith('._');
+
+const isStravaCsv = (path: string): boolean => basename(path).toLowerCase() === 'activities.csv';
+const isGarminSummary = (path: string): boolean => /summarizedActivities\.json$/i.test(path);
+/** `DI_CONNECT/DI-Connect-Uploaded-Files/UploadedFiles_….zip`, and no other
+ *  zip: a dropped Downloads folder may hold anything. */
+const isGarminActivityZip = (path: string): boolean => /(^|\/)UploadedFiles_[^/]*\.zip$/i.test(path);
+
+/** A ride, or a zip of rides (as opposed to the lists that describe them). */
+export const isActivityFile = (path: string): boolean => isTraceName(path) || isGarminActivityZip(path);
+
+const isWanted = (path: string): boolean => !isJunk(path) && (
+  isTraceName(path) || isStravaCsv(path) || isGarminSummary(path) || isZipName(path));
+
+export interface FolderPlan {
+  /** What will be sent, in a stable order. */
+  members: PathedFile[];
+  /** Loose traces among them (Garmin's inner zips not included). */
+  traces: PathedFile[];
+  /** Other .zip files: not sent with the rest, the rider is told. */
+  otherZips: PathedFile[];
+  /** A whole export, or too many files: goes as ONE archive. */
+  asArchive: boolean;
 }
 
-export class FolderZipError extends Error {}
-
-/**
- * Strip the leading top-level folder segment from a `webkitRelativePath`.
- *
- * A folder picker yields paths like `MyExport/activities.csv` and
- * `MyExport/activities/100.gpx`. The backend matches `activities.csv` at
- * the archive ROOT (exact lowercase `activities.csv`, no path) and keys
- * the CSV `Filename` column against member paths via a normalize that
- * lowercases + strips `.gz`. So we drop the first segment to land
- * `activities.csv` at root and keep `activities/100.gpx` as-is — exactly
- * the real Strava export layout the parser expects.
- *
- * Falls back to the bare filename if there is no relative path.
- */
-export function stripTopFolder(relativePath: string, fallbackName: string): string {
-  const rel = (relativePath || '').replace(/\\/g, '/').replace(/^\.?\//, '');
-  if (!rel) return fallbackName;
-  const slash = rel.indexOf('/');
-  if (slash === -1) return rel; // already at root (no top folder)
-  const stripped = rel.slice(slash + 1);
-  return stripped || fallbackName;
+export function planFolder(files: readonly PathedFile[]): FolderPlan {
+  const real = files.filter((f) => !isJunk(f.path));
+  const traces = real.filter((f) => isTraceName(f.path));
+  const extras = real.filter(
+    (f) => isStravaCsv(f.path) || isGarminSummary(f.path) || isGarminActivityZip(f.path),
+  );
+  const hasActivities = traces.length > 0 || extras.some((f) => isGarminActivityZip(f.path));
+  const byPath = (a: PathedFile, b: PathedFile) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return {
+    members: hasActivities ? [...traces, ...extras].sort(byPath) : [],
+    traces,
+    otherZips: real.filter((f) => isZipName(f.path) && !isGarminActivityZip(f.path)),
+    asArchive: hasActivities && (extras.length > 0 || traces.length > MAX_LOOSE_FILES),
+  };
 }
 
-function isActivitiesCsv(path: string): boolean {
-  return path.toLowerCase() === 'activities.csv';
+/** Pack a plan into the .zip `File` the archive upload takes. */
+export async function zipFolder(
+  plan: FolderPlan, name: string, onProgress?: (done: number, total: number) => void,
+): Promise<{ file: File; unreadable: ZipResult['unreadable'] }> {
+  const { blob, unreadable } = await buildZip(plan.members, onProgress);
+  // Stable name + size + date: how an interrupted upload recognises its file.
+  const lastModified = plan.members.reduce((max, m) => Math.max(max, m.file.lastModified || 0), 0);
+  return {
+    file: new File([blob], `${name || 'traces'}.zip`, { type: 'application/zip', lastModified }),
+    unreadable,
+  };
 }
 
-/**
- * Build the zip member plan from a folder picker FileList.
- *
- * - Keeps only `activities.csv` (the sport key) + `.gpx/.fit` members
- *   (optionally `.gz`), which are all the backend parser reads.
- * - Strips the top-level folder so the layout mirrors a real Strava
- *   export (`activities.csv` at root, `activities/*.gpx`).
- * - Validates the kept set against the backend caps and throws a
- *   `FolderZipError` with a human message if exceeded.
- *
- * Pure + synchronous → unit-testable with synthetic File objects.
- */
-export function planFolderZip(files: File[]): FolderZipPlan {
-  const members: FolderZipMember[] = [];
-  let totalBytes = 0;
-  let hasCsv = false;
-  let gpxFitCount = 0;
+// ── Reading what the user gave ───────────────────────────────────────────────
 
-  for (const file of files) {
-    // `webkitRelativePath` is set by `<input webkitdirectory>`; in tests
-    // we allow passing a plain object shaped like File.
-    const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath ?? '';
-    const path = stripTopFolder(rel, file.name);
+/** Files of a picker; with `webkitdirectory` they carry their path. */
+export function fromFileList(files: ArrayLike<File> | null | undefined): PathedFile[] {
+  return Array.from(files ?? []).map((file) => ({
+    path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+    file,
+  }));
+}
 
-    const csv = isActivitiesCsv(path);
-    const keep = csv || GPX_FIT_RE.test(path);
-    if (!keep) continue;
+function readDirectory(dir: FileSystemDirectoryEntry): Promise<FileSystemEntry[]> {
+  const reader = dir.createReader();
+  const all: FileSystemEntry[] = [];
+  return new Promise((resolve, reject) => {
+    // Chrome hands out 100 entries per call, then an empty list.
+    const next = () => reader.readEntries((batch) => {
+      if (!batch.length) resolve(all);
+      else { all.push(...batch); next(); }
+    }, reject);
+    next();
+  });
+}
 
-    if (file.size > MAX_ZIP_MEMBER_UNCOMPRESSED) {
-      throw new FolderZipError(
-        `« ${path} » fait ${(file.size / (1024 * 1024)).toFixed(1)} Mo — la limite par fichier est de ${MAX_ZIP_MEMBER_UNCOMPRESSED / (1024 * 1024)} Mo.`,
-      );
+/** Only the files that may be sent are opened, and one that cannot be read never
+ *  hides the others. */
+async function walk(entry: FileSystemEntry, out: PathedFile[], unreadable: string[]): Promise<void> {
+  const path = entry.fullPath.replace(/^\/+/, '');
+  try {
+    if (entry.isDirectory) {
+      for (const child of await readDirectory(entry as FileSystemDirectoryEntry)) await walk(child, out, unreadable);
+    } else if (isWanted(path)) {
+      const file = await new Promise<File>((resolve, reject) => {
+        (entry as FileSystemFileEntry).file(resolve, reject);
+      });
+      out.push({ path, file });
     }
-
-    if (csv) hasCsv = true;
-    else gpxFitCount++;
-    members.push({ path, file });
-    totalBytes += file.size;
+  } catch {
+    unreadable.push(path);
   }
+}
 
-  if (gpxFitCount === 0) {
-    throw new FolderZipError(
-      "Aucun fichier .gpx / .fit trouvé dans ce dossier. Choisis le dossier racine de ton export Strava (celui qui contient activities.csv).",
-    );
-  }
-
-  if (members.length > MAX_ZIP_MEMBERS) {
-    throw new FolderZipError(
-      `Ce dossier contient ${members.length} fichiers — la limite est de ${MAX_ZIP_MEMBERS}. Importe par lots plus petits.`,
-    );
-  }
-
-  if (totalBytes > MAX_ZIP_TOTAL_UNCOMPRESSED) {
-    throw new FolderZipError(
-      `Ce dossier pèse ${(totalBytes / (1024 * 1024)).toFixed(0)} Mo — la limite est de ${MAX_ZIP_TOTAL_UNCOMPRESSED / (1024 * 1024)} Mo. Importe par lots plus petits.`,
-    );
-  }
-
-  return { members, totalBytes, hasCsv };
+export interface Dropped {
+  files: PathedFile[];
+  /** Files and sub-folders the browser could not open. */
+  unreadable: string[];
+  /** Name of the first dropped folder; null when only files were dropped. */
+  folder: string | null;
 }
 
 /**
- * Pack a folder picker FileList into a single ZIP Blob mirroring the
- * Strava export layout. Throws `FolderZipError` (caps) on a bad folder.
- *
- * JSZip is imported lazily so it stays out of the initial bundle.
+ * What a drop holds, folders walked. Call it synchronously from the `drop`
+ * handler: the browser empties `dataTransfer` as soon as the handler returns.
  */
-export async function buildFolderZip(files: File[]): Promise<{ blob: Blob; plan: FolderZipPlan }> {
-  const plan = planFolderZip(files);
-  const { default: JSZip } = await import('jszip');
-  const zip = new JSZip();
-  for (const { path, file } of plan.members) {
-    zip.file(path, file);
-  }
-  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-  return { blob, plan };
+export function readDrop(dt: Pick<DataTransfer, 'files' | 'items'>): Dropped | Promise<Dropped> {
+  const plain = fromFileList(dt.files);
+  const entries = Array.from(dt.items ?? [])
+    .map((item) => item.webkitGetAsEntry?.() ?? null)
+    .filter((e): e is FileSystemEntry => e !== null);
+  const folder = entries.find((e) => e.isDirectory);
+  if (!folder) return { files: plain, unreadable: [], folder: null };
+  return (async () => {
+    const files: PathedFile[] = [];
+    const unreadable: string[] = [];
+    for (const entry of entries) await walk(entry, files, unreadable);
+    return { files, unreadable, folder: folder.name };
+  })();
 }

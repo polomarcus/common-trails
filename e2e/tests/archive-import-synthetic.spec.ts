@@ -9,7 +9,9 @@
  * unlisted file… The backend test `test_archive_import_e2e.py` asserts every
  * per-member outcome; this spec pins the browser half:
  *
- *   1. /strava → pick the .zip on the archive block → the pre-send recap
+ *   1. /strava → pick the .zip on the archive block — or the same export already
+ *      unzipped, as a FOLDER, which the browser packs back into a .zip (Safari
+ *      unzips downloads by itself) → the pre-send recap
  *      (no sport picked → "files without a sport will be skipped" + the
  *      activities.csv note) → Envoyer → init / PUT / complete all succeed →
  *      the "Archive reçue" card.
@@ -51,12 +53,15 @@ const tmpDirs: string[] = [];
 
 test.describe('Archive import — synthetic Strava export through the dropzone', () => {
   test.setTimeout(120_000);
+  // One after the other: the drain job takes EVERY waiting archive, so two at once
+  // steal each other's.
+  test.describe.configure({ mode: 'serial' });
 
   test.afterAll(() => {
     for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true });
   });
 
-  test('recap → upload → "archive reçue" → (drain) → rides in Ma heatmap', async ({ page }) => {
+  for (const shape of ['zip', 'folder'] as const) test(`${shape}: recap → upload → "archive reçue" → (drain) → rides in Ma heatmap`, async ({ page }) => {
     const { zipPath, expected } = buildSyntheticStravaZip();
 
     const uid = `${Date.now()}_${Math.floor(Math.random() * 100000)}`;
@@ -75,8 +80,15 @@ test.describe('Archive import — synthetic Strava export through the dropzone',
     await page.goto('/strava');
     await expect(page.getByTestId('archive-block')).toBeVisible({ timeout: 15_000 });
 
-    // ── Pick the .zip on the archive block → pre-send recap ──
-    await page.getByTestId('archive-block').locator('input[type="file"]').setInputFiles(zipPath);
+    // ── Pick the .zip (or the unzipped folder) → pre-send recap ──
+    if (shape === 'zip') {
+      await page.getByTestId('archive-input').setInputFiles(zipPath);
+    } else {
+      const dir = path.dirname(zipPath);
+      execFileSync('python3', ['-m', 'zipfile', '-e', zipPath, dir]);
+      await page.getByTestId('folder-input').setInputFiles(path.join(dir, 'export_123'));
+      await expect(page.getByTestId('upload-recap-folder')).toBeVisible();
+    }
     const recap = page.getByTestId('upload-recap');
     await expect(recap).toBeVisible();
     await expect(page.getByTestId('upload-recap-text')).toHaveText(

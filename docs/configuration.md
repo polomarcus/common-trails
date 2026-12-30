@@ -36,6 +36,7 @@ ne reflète pas ces défauts (il met `TEST_MODE=false`) — ne pas s'y fier.
 | `HEATMAP_RAW_BBOX` | vide | — | `-12;34;32;62` | Écarte les traces entièrement hors région (corrompues) |
 | `HEATMAP_K_ANONYMITY` | `2` | `1` | `1` | **Hérité** : ne filtre plus le rendu. Valeur `k_anonymity` annoncée par `/export` et champ `min_uc` de `stats.json` (`make pmtiles`) |
 | `HEATMAP_RASTER_PYRAMID` | `false` | — | `true` | Publie la pyramide raster XYZ (calque) |
+| `HEATMAP_TRACE_NETWORK` | activé | — | `true` | `false` : ne construit plus le réseau de traces des itinéraires (`build_trace_network.py`) ; au build suivant, le pointeur ne l'annonce plus et l'ancien est effacé. La heatmap ne change pas |
 | `HEATMAP_GCS_BUCKET` | vide (pas d'upload) | vide | `common-trails-heatmap-prod` | Bucket de publication PMTiles / pointeur |
 | `HEATMAP_ARTEFACTS_BUCKET` | vide | — | `common-trails-heatmap-prod` | Bucket public déclaré : `MY_HEATMAP_BUCKET` ne doit pas l'égaler (`my_heatmap_files._resolve_bucket`) |
 | `HEATMAP_PUBLIC_BASE_URL` | `https://storage.googleapis.com/<bucket>` | — | `https://chemins-communs.fr/tiles` | Base des URLs publiées (pointeur, raster, emails) |
@@ -58,7 +59,7 @@ ne reflète pas ces défauts (il met `TEST_MODE=false`) — ne pas s'y fier.
 | `MAX_GPX_SIZE_BYTES` | 25 Mo | — | — | Taille max d'un GPX isolé |
 | `MAX_GPX_XML_TAGS` | `2000000` | — | — | Nombre max de balises d'un GPX, compté avant le parsing (avec le plafond de 100 000 points) |
 | `MAX_FIT_FIELD_VALUES` | `1500000` | — | — | Budget d'un FIT (messages + valeurs), compté avant le décodage |
-| `MAX_CONCURRENT_PARSES` | `1` | — | — | Parsings GPX/FIT simultanés par processus (instance web 512 Mio) |
+| `MAX_CONCURRENT_PARSES` | `1` | — | — | Parsings GPX/FIT/TCX simultanés par processus (instance web 512 Mio) |
 | `PARSE_SLOT_TIMEOUT_S` | `30` | — | — | Attente max d'un créneau de parsing, puis 503 |
 | `GCP_PROJECT` / `GCP_REGION` | vide | — | `common-trails` / `europe-west1` | Déclenchement `jobs:run` (`backend/app/services/run_jobs.py`) |
 | `INGEST_ARCHIVES_JOB_NAME` | — | — | `common-trails-ingest-pending-archives-prod` | Job déclenché à `/imports/strava-archive/complete` |
@@ -79,6 +80,7 @@ Les URLs `.run.app` doivent correspondre octet pour octet à l'audience OIDC
 |---|---|---|---|---|
 | `ADMIN_NOTIFY_EMAIL` | *(vide : aucune notification)* | — | `paul@epauler.fr` | Destinataire du mail « nouveau compte confirmé » (première connexion d'un compte) |
 | `EMAIL_FROM` | `Chemins Communs <onboarding@resend.dev>` | — | `Chemins Communs <no-reply@chemins-communs.fr>` | Expéditeur (services + jobs drain/rappel) |
+| `FILES_RECAP_MIN_IMPORTED` | `5` | — | *(défaut)* | Récap par email après un dépôt GPX / FIT : toujours pour la première contribution, ensuite seulement à partir de ce nombre de sorties importées dans le lot |
 | `RESEND_API_KEY` | vide (envoi no-op) | — | secret | API Resend |
 
 ## Frontend (compilé dans l'export statique)
@@ -99,6 +101,7 @@ Les `NEXT_PUBLIC_*` sont figées **au build**. En prod elles sont posées par
 `deploy-prod.sh` synchronise l'image des 6 jobs et y **fusionne** (`--update-env-vars`)
 seulement les variables qui leur sont nécessaires (`job_env_for`) :
 `build-pmtiles` reçoit le jeu heatmap raw + `HEATMAP_RASTER_PYRAMID` +
-`HEATMAP_PUBLIC_BASE_URL` ; `ingest-pending-archives` reçoit le jeu raw + uploads,
+`HEATMAP_TRACE_NETWORK` + `HEATMAP_PUBLIC_BASE_URL` ; `ingest-pending-archives` reçoit le jeu raw + uploads,
 `MAX_ARCHIVE_BYTES`, `BUILD_PMTILES_JOB_NAME`, `EMAIL_FROM`. Mémoire assertée :
-8Gi pour ces deux jobs, 512Mi pour les autres (`job_memory_for`).
+8Gi pour ces deux jobs, 512Mi pour les autres (`job_memory_for`). Durée maximale
+assertée : 90 min pour `build-pmtiles` (`job_timeout_for`).

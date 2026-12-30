@@ -5,8 +5,9 @@ Twitter, etc.). Crawlers read the meta tags; browsers get redirected to the
 frontend map page.
 
 Endpoints:
-  GET /share/{route_id}              HTML page with OG meta tags + redirect
+  GET /share/{link}                  HTML page with OG meta tags + redirect
   GET /share/{route_id}/og-image     Dynamic PNG card (rendered server-side)
+  GET /share/{route_id}/route.gpx    GPX any website may fetch (gpx.studio)
 
 The og-image used to be SVG. WhatsApp / Twitter / iMessage / Slack /
 LinkedIn silently drop SVG previews, so the share button effectively
@@ -18,6 +19,7 @@ import json
 import logging
 import math
 import os
+import uuid
 from pathlib import Path
 from typing import Annotated
 from xml.sax.saxutils import escape
@@ -29,6 +31,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import AuthenticatedUser, get_current_user
+from app.api.routes import route_gpx_response
 from app.config import FRONTEND_URL
 from app.db.models import Activity, Route
 from app.db.session import get_db
@@ -66,18 +69,59 @@ def _fmt_elev(m: float | None) -> str:
     return f"D+ {math.floor(m)} m"
 
 
-@router.get("/share/{route_id}")
+_DEAD_LINK_TEXTS = {
+    "fr": ("Ce lien ne mène plus à un itinéraire",
+           "Il est peut-être incomplet, ou la personne qui te l'a envoyé ne partage plus son itinéraire. "
+           "Demande-lui un nouveau lien.",
+           "Voir la carte des chemins"),
+    "en": ("This link no longer leads to a route",
+           "It may be incomplete, or the person who sent it no longer shares the route. "
+           "Ask them for a new link.",
+           "See the trail map"),
+}
+
+
+def _dead_link_page(request: Request) -> HTMLResponse:
+    """The same page for an unknown, deleted or private route: it must not tell
+    which. Never cached: the link works again as soon as the route is shared."""
+    lang = "en" if request.headers.get("accept-language", "").lower().startswith("en") else "fr"
+    title, body, button = _DEAD_LINK_TEXTS[lang]
+    map_url = _attr(f"{FRONTEND_URL.rstrip('/')}/map")
+    return HTMLResponse(
+        f"""<!DOCTYPE html>
+<html lang="{lang}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>{title} — Chemins Communs</title>
+</head>
+<body style="font-family:system-ui,sans-serif;max-width:460px;margin:15vh auto 0;padding:0 24px;background:#f5f5f0;color:#1a1a1a;line-height:1.5">
+  <h1 style="font-size:22px;color:#1a4731">{title}</h1>
+  <p>{body}</p>
+  <p style="margin-top:28px"><a href="{map_url}" style="display:inline-block;padding:14px 24px;border-radius:10px;background:#1a4731;color:#fff;font-weight:700;text-decoration:none">{button}</a></p>
+</body>
+</html>""",
+        status_code=404,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+# Not named ``*_id``: a link cut off when copied must reach the page below, not
+# the JSON of app.api.path_ids.
+@router.get("/share/{link}")
 async def share_route_html(
-    route_id: str,
+    link: str,
     request: Request,
     db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Return HTML with Open Graph meta tags for social sharing previews."""
-    route = db.query(Route).filter(Route.id == route_id).first()
-    if not route or route.deleted_at is not None:
-        raise HTTPException(404, "Route not found")
-    if route.visibility == "private":
-        raise HTTPException(404, "Route not found")
+    try:
+        route = db.query(Route).filter(Route.id == str(uuid.UUID(link)), Route.deleted_at.is_(None)).first()
+    except ValueError:
+        route = None
+    if route is None or route.visibility == "private":
+        return _dead_link_page(request)
 
     name = _attr(route.name)
     sport = route.sport or "road"
@@ -136,6 +180,20 @@ async def share_route_html(
 </body>
 </html>"""
     return HTMLResponse(content=html)
+
+
+@router.get("/share/{route_id}/route.gpx")
+@limiter.limit("60/minute")
+def share_route_gpx(route_id: str, request: Request, db: Annotated[Session, Depends(get_db, scope="function")]) -> Response:
+    """GPX of a shared route, for tools that fetch it from their own page
+    (``https://gpx.studio/app?files=[…]``): CORS ``*``, and never any credentials
+    (``SharedHeatmapCORSMiddleware`` strips them) — so a private route is a 404
+    here even for its owner, who has ``/routes/{id}/gpx``. The address ends in
+    ``.gpx`` because those tools name the file after it."""
+    route = db.query(Route).filter(Route.id == route_id, Route.deleted_at.is_(None)).first()
+    if route is None or route.visibility == "private":
+        raise HTTPException(404, "Route not found")
+    return route_gpx_response(db, route)
 
 
 @router.get("/share/activity/{activity_id}")

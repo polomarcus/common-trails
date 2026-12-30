@@ -124,6 +124,74 @@ def decode_lines(tile: bytes) -> list[tuple[int, list[list[tuple[int, int]]]]]:
     return out
 
 
+def _value(buf: bytes):
+    """One MVT ``Value`` message → str / float / int / bool."""
+    import struct
+
+    for field, wt, v in _fields(buf):
+        if field == 1 and wt == 2:
+            return v.decode("utf-8", "replace")
+        if field == 2 and wt == 5:
+            return struct.unpack("<f", v)[0]
+        if field == 3 and wt == 1:
+            return struct.unpack("<d", v)[0]
+        if field in (4, 5) and wt == 0:
+            return v
+        if field == 6 and wt == 0:
+            return _zigzag(v)
+        if field == 7 and wt == 0:
+            return bool(v)
+    return None
+
+
+def decode_features(
+    tile: bytes, layer_name: str,
+) -> tuple[int, list[tuple[dict, list[list[tuple[int, int]]]]]]:
+    """Line/polygon features of ONE layer WITH their properties →
+    ``(extent, [(properties, lines), …])`` (``(4096, [])`` if the layer is absent)."""
+    for field, wt, layer in _fields(tile):
+        if field != 3 or wt != 2:
+            continue
+        name, extent = "", 4096
+        keys: list[str] = []
+        values: list = []
+        raw_features: list[bytes] = []
+        for lf, lwt, val in _fields(layer):
+            if lf == 1 and lwt == 2:
+                name = val.decode("utf-8", "replace")
+            elif lf == 2 and lwt == 2:
+                raw_features.append(val)
+            elif lf == 3 and lwt == 2:
+                keys.append(val.decode("utf-8", "replace"))
+            elif lf == 4 and lwt == 2:
+                values.append(_value(val))
+            elif lf == 5 and lwt == 0:
+                extent = val
+        if name != layer_name:
+            continue
+        out = []
+        for raw in raw_features:
+            gtype, cmds, tags = 0, b"", b""
+            for ff, fwt, fv in _fields(raw):
+                if ff == 2 and fwt == 2:
+                    tags = fv
+                elif ff == 3 and fwt == 0:
+                    gtype = fv
+                elif ff == 4 and fwt == 2:
+                    cmds = fv
+            if gtype not in (2, 3) or not cmds:
+                continue
+            t = _packed(tags)
+            props = {
+                keys[t[i]]: values[t[i + 1]]
+                for i in range(0, len(t) - 1, 2)
+                if t[i] < len(keys) and t[i + 1] < len(values)
+            }
+            out.append((props, _decode_geometry(_packed(cmds))))
+        return extent, out
+    return 4096, []
+
+
 def _line_width(z: int) -> float:
     if z <= 9:
         return 1.0

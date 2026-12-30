@@ -12,6 +12,7 @@ import {
   totalDistanceKm,
   computeTraceMarkerPositions,
   projectOnSegment,
+  routeFitPadding,
 } from '@/lib/map-utils';
 
 describe('haversineKmScalar', () => {
@@ -120,5 +121,20 @@ describe('projectOnSegment', () => {
     expect(r1.t).toBe(0);
     const r2 = projectOnSegment([2, 0], [0, 0], [1, 0]);
     expect(r2.t).toBe(1);
+  });
+});
+
+describe('routeFitPadding', () => {
+  it.each([[1280, 700], [760, 300], [375, 640], [320, 540], [320, 539], [375, 250], [0, 0]])(
+    'leaves room to draw the route on a %i × %i map', (clientWidth, clientHeight) => {
+      const p = routeFitPadding({ clientWidth, clientHeight });
+      if (clientWidth > 0) {
+        expect(clientWidth - p.left - p.right).toBeGreaterThan(150);
+        expect(clientHeight - p.top - p.bottom).toBeGreaterThan(100);
+      }
+    });
+  it('keeps clear of the card: on its right on a wide map, above it on a phone', () => {
+    expect(routeFitPadding({ clientWidth: 1280, clientHeight: 700 }).left).toBeGreaterThan(376);
+    expect(routeFitPadding({ clientWidth: 375, clientHeight: 640 }).bottom).toBeGreaterThan(300);
   });
 });

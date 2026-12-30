@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { SPORT_COLORS, SPORT_ICONS } from '@/lib/constants';
 import { formatDist, fmtElev } from '@/lib/format';
 import { surfaceSummary } from '@/lib/explain';
+import { routeGpxUrl } from '@/lib/shared-route';
 import { useT } from '@/lib/i18n';
 
 export interface RouteCardRoute {
@@ -167,6 +168,18 @@ export default memo(function RouteCard({
             >
               {t('routeCard.openMap')}
             </Link>
+            <a
+              href={routeGpxUrl(route.id)}
+              download
+              data-testid="route-card-gpx"
+              style={{
+                padding: '7px 14px', background: '#fff', color: '#1a4731',
+                border: '1.5px solid #1a4731', borderRadius: 8, fontSize: 12, fontWeight: 700,
+                textDecoration: 'none', display: 'inline-block',
+              }}
+            >
+              {t('routeCard.downloadGpx')}
+            </a>
 
             {showActions === 'public' && (
               <>

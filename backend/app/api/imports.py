@@ -1,4 +1,4 @@
-"""File import API — supports .gpx and .zip (of .gpx files).
+"""File import API — supports .gpx, .fit, .tcx (gzipped or not) and .zip of them.
 
 POST /imports/files — multipart upload with sport + contribute_heatmap.
 Activities are stored immediately; the community map (static PMTiles) is
@@ -18,11 +18,13 @@ from app.config import VALID_SPORTS
 from app.rate_limit import limiter, user_or_ip_key
 from app.services import gpx as gpx_service
 from app.services import ingest as ingest_service
+from app.services import trace_files
 from app.services.archive_intake import MAX_CONSENT_TEXT_CHARS, MAX_LOCALE_CHARS
 from app.services.gpx_archive import archive_bundle, archive_gpx
 from app.services.provenance import COMMUNITY_SOURCE
 from app.services.run_jobs import trigger_ingest_archives_job
 from app.services.strava_utils import resolve_sport_cascade, resolve_sport_cascade_with_default
+from app.services.tcx_parser import SKIP_PLANNED, SKIP_SEVERAL
 
 router = APIRouter(tags=["imports"])
 log = logging.getLogger(__name__)
@@ -52,11 +54,27 @@ MAX_OPEN_ARCHIVES_PER_USER = int(os.environ.get("MAX_OPEN_ARCHIVES_PER_USER", "5
 MAX_ARCHIVE_INITS_PER_DAY = int(os.environ.get("MAX_ARCHIVE_INITS_PER_DAY", "20"))
 
 
+# Parser ``skip_code`` → reason code, when it is not a matter of sport.
+_SKIP_REASONS = {SKIP_PLANNED: "planned_route", SKIP_SEVERAL: "several_activities"}
+
+
+class ImportReason(BaseModel):
+    """Why one file (or zip member) was not imported — a stable CODE the UI
+    translates, next to the free-text ``errors`` kept for older clients.
+
+    ``duplicate`` | ``out_of_scope`` | ``unknown_sport`` | ``no_track`` |
+    ``planned_route`` | ``several_activities`` (skipped) ·
+    ``unreadable`` | ``too_dense`` | ``server_error`` (failed)."""
+    file: str
+    code: str
+
+
 class ImportResult(BaseModel):
     imported: int
     skipped: int
     failed: int
     errors: list[str]
+    reasons: list[ImportReason] = []
     activity_ids: list[str]
     heatmap_status: str  # "queued" | "inline" | "skipped" | "done"
     # ODbL contribution-consent audit row backing THIS upload (gap #7).
@@ -127,9 +145,9 @@ async def import_files(
     current_user: Annotated[AuthenticatedUser, Depends(get_uploading_user)],
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    # The user's EXPLICIT sport for a loose .gpx/.fit (the UI requires one).
-    # No default: a file whose own data can't tell its sport and that comes
-    # without one is skipped, never filed under a guessed layer. For a .zip
+    # The user's EXPLICIT sport for a loose file (optional: most FIT files
+    # carry their own). No default: a file whose own data can't tell its sport
+    # and that comes without one is skipped, never filed under a guessed layer. For a .zip
     # it is only a last resort (mixed sports — see the cascade below).
     sport: str | None = Form(None),
     contribute_heatmap: bool = Form(False),
@@ -139,7 +157,7 @@ async def import_files(
     consent_id: str | None = Form(None),
     rebuild_display: bool = Form(True),
 ) -> ImportResult:
-    """Upload and import a .gpx or .zip (of .gpx) file.
+    """Upload and import one activity file (.gpx, .fit, .tcx) or a .zip of them.
 
     Activities are stored immediately. Heatmap contribution runs
     out-of-band via Cloud Tasks (one task per activity).
@@ -205,9 +223,14 @@ async def import_files(
     is_zip = filename.endswith(".zip")
     parsed_list: list[dict] = []
     errors: list[str] = []
+    reasons: list[ImportReason] = []
+    upload_label = file.filename or "upload"
+
+    def _why(code: str, label: str | None = None) -> None:
+        reasons.append(ImportReason(file=label or upload_label, code=code))
 
     # Dense-coordinate DoS cap — same as /gpx/upload. Applied per parsed
-    # item, regardless of source format (single .gpx, single .fit, or
+    # item, regardless of source format (single file, or
     # any zip member). Without this cap a 49 MB .gpx with 10M trkpts at
     # /imports/files parses into hundreds of MB of Python tuples. The
     # parsers also bound points / records on the raw bytes BEFORE parsing
@@ -222,56 +245,50 @@ async def import_files(
                 f"{label}: too many coordinates ({cc} > {MAX_COORDS_PER_FILE}); "
                 "split or simplify the trace",
             )
+            _why("too_dense", label)
             return False
         return True
 
     # Per-file byte-size cap. The outer MAX_FILE_SIZE (50 MB) bounds the
     # whole upload; this cap matches `/gpx/upload`'s 10 MB so a single
-    # GPX/FIT can't allocate ~hundreds-of-MB of parser state before the
+    # trace can't allocate ~hundreds-of-MB of parser state before the
     # coord-cap kicks in post-parse. Same constant the HTTP single-file
     # path uses. ZIP archives have their own per-member cap inside
     # `parse_zip_of_gpx`. Audit 2026-05-29 GPX-S1.2.
-    if filename.endswith(".gpx"):
+    # What is archived below must match its name: a .gz is stored decompressed.
+    raw_name = file.filename or "upload.bin"
+    extension = trace_files.trace_extension(filename)
+    if extension is not None:
+        kind = extension[1:].upper()
         if len(content) > gpx_service.MAX_GPX_SIZE:
             raise HTTPException(
                 status_code=413,
-                detail=f"GPX file too large ({len(content)} > {gpx_service.MAX_GPX_SIZE} bytes); "
+                detail=f"{kind} file too large ({len(content)} > {gpx_service.MAX_GPX_SIZE} bytes); "
                 "split or simplify the trace",
             )
         # Parsers run off the event loop, one slot per process (parse_slot).
         try:
-            parsed = await run_in_threadpool(gpx_service.parse_gpx, content)
-            if _check_coord_cap(parsed, filename or "upload.gpx"):
-                parsed_list.append(parsed)
-        except gpx_service.TraceTooDenseError as exc:
-            errors.append(f"{filename or 'upload.gpx'}: {exc}")
-        except gpx_service.ParserBusyError as exc:
-            raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "10"}) from exc
-        except Exception:
-            log.info("imports/files: GPX parse failed (user=%s)", current_user.user_id, exc_info=True)
-            errors.append("GPX parse error: invalid or corrupted file")
-
-    elif filename.endswith(".fit"):
-        if len(content) > gpx_service.MAX_GPX_SIZE:
-            raise HTTPException(
-                status_code=413,
-                detail=f"FIT file too large ({len(content)} > {gpx_service.MAX_GPX_SIZE} bytes); "
-                "split or simplify the trace",
-            )
-        try:
-            from app.services.fit_parser import parse_fit
-            parsed = await run_in_threadpool(parse_fit, content)
-            if _check_coord_cap(parsed, filename or "upload.fit"):
+            if filename.endswith(".gz"):
+                content = await run_in_threadpool(trace_files.gunzip_bounded, content)
+                raw_name = raw_name.strip()[:-len(".gz")]
+            parsed = await run_in_threadpool(trace_files.parse_trace, content, filename)
+            if _check_coord_cap(parsed, filename):
                 parsed_list.append(parsed)
         except ImportError:
             raise HTTPException(status_code=422, detail="FIT file support not installed (pip install fitparse)") from None
+        except trace_files.UnzippedTooLargeError as exc:
+            raise HTTPException(
+                status_code=413, detail=f"{kind} file too large ({exc}); split or simplify the trace",
+            ) from exc
         except gpx_service.TraceTooDenseError as exc:
-            errors.append(f"{filename or 'upload.fit'}: {exc}")
+            errors.append(f"{filename}: {exc}")
+            _why("too_dense")
         except gpx_service.ParserBusyError as exc:
             raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "10"}) from exc
         except Exception:
-            log.info("imports/files: FIT parse failed (user=%s)", current_user.user_id, exc_info=True)
-            errors.append("FIT parse error: invalid or corrupted file")
+            log.info("imports/files: %s parse failed (user=%s)", kind, current_user.user_id, exc_info=True)
+            errors.append(f"{kind} parse error: invalid or corrupted file")
+            _why("unreadable")
 
     elif filename.endswith(".zip"):
         try:
@@ -287,11 +304,12 @@ async def import_files(
             label = item.get("source_file", "?")
             if "error" in item:
                 errors.append(f"{label}: {item['error']}")
+                _why("unreadable", label)
                 continue
             if _check_coord_cap(item, label):
                 parsed_list.append(item)
     else:
-        raise HTTPException(status_code=422, detail="Supported formats: .gpx, .fit, .zip")
+        raise HTTPException(status_code=422, detail="Supported formats: .gpx, .fit, .tcx, .zip")
 
     # In test mode: run synchronously for deterministic test results
     from app.config import TEST_MODE
@@ -315,9 +333,20 @@ async def import_files(
             # heatmap. See [[feedback_skip_beats_pollute_heatmap]].
             if parsed.get("skip_reason"):
                 skipped += 1
-                errors.append(
-                    f"{parsed.get('source_file', '?')}: {parsed['skip_reason']}",
-                )
+                member = parsed.get("source_file") or upload_label
+                errors.append(f"{member}: {parsed['skip_reason']}")
+                _why(_SKIP_REASONS.get(parsed.get("skip_code", ""), "out_of_scope"), member)
+                continue
+
+            # A file without a single position (indoor trainer, watch without
+            # GPS) has nothing to put on a map: an activity without geometry
+            # would only block a later, complete copy. Same rule as the archive
+            # job (``no_geometry``).
+            if not parsed.get("geometry_geojson"):
+                skipped += 1
+                member = parsed.get("source_file") or upload_label
+                errors.append(f"{member}: no GPS track")
+                _why("no_track", member)
                 continue
 
             # Sport cascade — SSOT `strava_utils.resolve_sport_cascade`
@@ -353,6 +382,7 @@ async def import_files(
                     "sport inconnu — choisissez le sport de cette trace "
                     "(unknown sport: pick one)",
                 )
+                _why("unknown_sport", parsed.get("source_file"))
                 continue
 
             activity_data = {
@@ -391,7 +421,10 @@ async def import_files(
                 if community_ok:
                     created_activity_ids.append(result["activity_id"])
             else:
+                # ``already_exists``: same file hash, or the same ride already
+                # there. The most common skip — say so instead of a bare count.
                 skipped += 1
+                _why("duplicate", parsed.get("source_file"))
         except Exception:
             failed += 1
             # Details (DB / ingest internals) stay in the server logs.
@@ -399,6 +432,7 @@ async def import_files(
             errors.append(
                 f"{parsed.get('source_file') or file.filename or '?'}: import failed (server error)",
             )
+            _why("server_error", parsed.get("source_file"))
 
     # Archive raw upload to uploads bucket (safety net for heatmap rebuild).
     # For single-file uploads, key by the activity_id (one file, one row).
@@ -417,7 +451,7 @@ async def import_files(
         else:
             background_tasks.add_task(
                 archive_gpx, current_user.user_id, activity_ids[0],
-                file.filename or "upload.bin", content,
+                raw_name, content,
             )
 
     # ONE community rebuild per batch: the batch-end trigger below. No
@@ -472,11 +506,22 @@ async def import_files(
         if not sync_mode and created_activity_ids:
             heatmap_status = trigger
 
+        # Batch end: recap email (first contribution / large batch only).
+        # Awaited here, not a background task: CPU is only guaranteed while a
+        # request is open and this is the batch's last one. Never raises; a
+        # batch that does not qualify costs two small queries.
+        from app.services.import_recap import send_files_recap
+
+        await run_in_threadpool(
+            send_files_recap, current_user.user_id, current_user.email, recorded_consent_id,
+        )
+
     return ImportResult(
         imported=imported,
         skipped=skipped,
         failed=failed,
         errors=errors,
+        reasons=reasons,
         activity_ids=activity_ids,
         heatmap_status=heatmap_status,
         consent_id=recorded_consent_id,
@@ -823,7 +868,7 @@ async def complete_strava_archive(
     run (unconfigured / transient failure), ``enqueue`` stays ``"scheduled"``
     and the daily backstop scheduler drains the row.
     """
-    from app.db.models import PendingArchive
+    from app.db.models import PendingArchive, User
     from app.db.session import SessionLocal
     from app.services import archive_intake
 
@@ -866,6 +911,10 @@ async def complete_strava_archive(
             .filter(PendingArchive.id == row.id, PendingArchive.status == "awaiting_upload")
             .update({PendingArchive.status: "uploaded"}, synchronize_session=False)
         )
+        if flipped == 1:
+            # The archive is here: the reminder to drop it has no object left.
+            db.query(User).filter(User.id == current_user.user_id).update(
+                {User.archive_reminder_due_at: None}, synchronize_session=False)
         db.commit()
         if flipped != 1:
             db.expire_all()

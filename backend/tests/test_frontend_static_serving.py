@@ -34,6 +34,7 @@ def export_dir(tmp_path: Path) -> Path:
     (out / "index.html").write_text(HOME)
     (out / "map.html").write_text(MAP)
     (out / "stats.html").write_text("<html><body>STATS</body></html>")
+    (out / "routes.html").write_text("<html><body>ROUTES</body></html>")
     (out / "auth" / "verify.html").write_text(VERIFY)
     (out / "me").mkdir()
     (out / "me" / "routes.html").write_text("<html><body>MES ITINERAIRES</body></html>")
@@ -93,6 +94,18 @@ def test_nested_page_colliding_with_an_api_path_serves_the_page_to_a_browser(cli
     api = client.get("/me/routes", headers={"accept": "*/*"})
     assert "application/json" in api.headers["content-type"]
     assert api.status_code == 401
+
+
+@pytest.mark.parametrize("path", ["/routes/x/gpx", "/routes/x/tags/water/gpx"])
+def test_a_download_under_a_page_name_is_never_the_page(client, path):
+    """Firefox sends Accept: text/html on an <a download>: the GPX button saved
+    routes.html under the name of the ride."""
+    page = client.get("/routes", headers={"accept": "text/html"})
+    assert "ROUTES" in page.text
+    browser = client.get(path, headers={"accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
+    fetched = client.get(path, headers={"accept": "*/*"})
+    assert "ROUTES" not in browser.text
+    assert (browser.status_code, browser.text) == (fetched.status_code, fetched.text)
 
 
 def test_nested_html_priority_never_escapes_the_export_dir(client):

@@ -122,6 +122,19 @@ describe('MapToolbar — Ma heatmap / Heatmap commune', () => {
     expect(container.querySelector('[data-testid="toggle-my-traces"]')).not.toBeNull();
   });
 
+  it('a visitor WITHOUT an account finds the gpx.studio overlay page from the map', async () => {
+    // It was only in the signed-in account menu: nothing on /map told a
+    // visitor that the heatmap can be used as an overlay.
+    auth.token = null;
+    await act(async () => { root = createRoot(container); root.render(<Harness />); });
+    for (const id of ['map-toolbar-calque', 'map-layers-calque']) {
+      const link = container.querySelector(`[data-testid="${id}"]`);
+      expect(link, `${id} must be rendered logged out`).not.toBeNull();
+      expect(link!.getAttribute('href')).toBe('/calque');
+    }
+    expect(container.querySelector('[data-testid="map-toolbar-calque"]')!.textContent).toBe('Calque gpx.studio');
+  });
+
   it('waymarked trails (GR, GT, VTT) can be switched off without unfolding "Plus de calques"', async () => {
     // Harness keeps showMoreLayers=false: the toggles must still be there.
     await act(async () => { root = createRoot(container); root.render(<Harness />); });

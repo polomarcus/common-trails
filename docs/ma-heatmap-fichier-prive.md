@@ -418,7 +418,7 @@ vectoriel** (pas de protocole `pmtiles://`). Le lien expose donc :
 | coût build | une pyramide z6–z14 par utilisateur partageant (la pyramide communautaire z6–z14 : ~10 k tuiles, ~70 s) à chaque rebuild | aucun |
 | stockage | quelques Mo × partages × 2 versions | aucun |
 | coût requête | lecture GCS | 1 Range + rastérisation MVT→PNG (Pillow, quelques dizaines de ms CPU) sur le web 512 Mi |
-| zooms | figés au build (les rasters publics par sport : z6–z12) | z4–z16 (sur-zoom de z14) |
+| zooms | figés au build (les rasters publics par sport : z6–z14) | z4–z16 (sur-zoom de z14) |
 | révocation | supprimer N objets | immédiate |
 
 Implémentation : `pmtiles_reader` lit en-tête + répertoires (cache LRU par

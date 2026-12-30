@@ -1,6 +1,5 @@
 """GPX parsing and export utilities."""
 import contextlib
-import gzip
 import hashlib
 import io
 import json
@@ -107,6 +106,7 @@ def _smoothed_elevation_gain(elevations: list[float | None]) -> float:
 # `STRAVA_CSV_TYPE_TO_SPORT` map was deleted to remove the drift that
 # let a "Gravel paradise" Ride classify as road on this path while the
 # CLI classified it as gravel.
+from app.services import trace_files  # noqa: E402
 from app.services.gpx_archive import safe_filename  # noqa: E402
 from app.services.strava_utils import GENERIC_ROAD as _GENERIC_ROAD  # noqa: E402
 from app.services.strava_utils import _norm_type  # noqa: E402
@@ -943,7 +943,7 @@ def is_junk_zip_member(name: str) -> bool:
 
 def is_ingestible_zip_member(name: str) -> bool:
     """True iff this zip member would actually be read + parsed by an
-    archive drain: ``.gpx`` / ``.fit``, optionally gzipped.
+    archive drain: ``.gpx`` / ``.fit`` / ``.tcx``, optionally gzipped.
 
     SSOT for BOTH zip paths (``parse_zip_of_gpx`` here and
     ``archive_intake.iter_zip_members``) AND for the zip-bomb caps: a real
@@ -955,12 +955,11 @@ def is_ingestible_zip_member(name: str) -> bool:
     every actual read is still bounded by MAX_ZIP_MEMBER_UNCOMPRESSED +
     the streaming gunzip budget.
     """
-    low = (name or "").lower()
-    return low.endswith((".gpx", ".gpx.gz", ".fit", ".fit.gz"))
+    return trace_files.trace_extension(name) is not None
 
 
 def parse_zip_of_gpx(content: bytes) -> list[dict]:
-    """Extract and parse all .gpx files from a ZIP archive.
+    """Extract and parse all activity files (GPX, FIT, TCX) of a ZIP archive.
 
     Defends against zip-bomb / malicious uploads via three caps and a
     member-name allowlist. See module-level constants for thresholds
@@ -1081,7 +1080,7 @@ def parse_zip_of_gpx(content: bytes) -> list[dict]:
                     raise ZipBombError(
                         f"ZIP member has unsafe path: {safe_filename(name, allow_path=True)!r}"
                     )
-                # Accept `.gpx`, `.gpx.gz`, `.fit`, and `.fit.gz` — Strava
+                # Accept every trace format, gzipped or not — Strava
                 # bulk exports post-2022 ship gzipped members
                 # (`activities/<id>.gpx.gz` or `.fit.gz`). Pre-fix the
                 # gzipped variants silently fell past this filter and the
@@ -1094,7 +1093,6 @@ def parse_zip_of_gpx(content: bytes) -> list[dict]:
                     # Strava export ``routes/*.gpx`` = PLANNED routes (no
                     # <time>, no CSV row), never rides — never ingested.
                     continue
-                is_fit = lower.endswith(".fit") or lower.endswith(".fit.gz")
                 try:
                     member_bytes = zf.read(name)
                     # Decompress STREAMING with a hard read budget if the
@@ -1112,41 +1110,26 @@ def parse_zip_of_gpx(content: bytes) -> list[dict]:
                     # PR #356 review S1.
                     if lower.endswith(".gz"):
                         try:
-                            with gzip.GzipFile(
-                                fileobj=io.BytesIO(member_bytes),
-                            ) as gz:
-                                member_bytes = gz.read(MAX_GPX_SIZE + 1)
+                            member_bytes = trace_files.gunzip_bounded(member_bytes)
                         except (OSError, EOFError):
                             log.info("zip member %s: gzip decompress failed",
                                      safe_filename(name, allow_path=True), exc_info=True)
                             results.append({"source_file": name, "error": "gzip decompress failed"})
                             continue
-                        if len(member_bytes) > MAX_GPX_SIZE:
-                            results.append({
-                                "source_file": name,
-                                "error": f"decompressed size > {MAX_GPX_SIZE} bytes "
-                                         "(streaming cap)",
-                            })
+                        except ValueError as exc:
+                            results.append({"source_file": name, "error": f"{exc} (streaming cap)"})
                             continue
-                    if is_fit:
-                        # FIT parser availability check has to wrap the
-                        # CALL site, not the import. `fit_parser.py`'s
-                        # `import fitparse` lives inside `parse_fit`
-                        # itself (line 17), so the wrapper module import
-                        # always succeeds — the ImportError only fires
-                        # at parse time. Audit PR #356 review S2.
-                        from app.services.fit_parser import parse_fit
-                        try:
-                            parsed = parse_fit(member_bytes)
-                        except ImportError:
-                            log.error("FIT support not installed (fitparse)", exc_info=True)
-                            results.append({
-                                "source_file": name,
-                                "error": "FIT support not installed",
-                            })
-                            continue
-                    else:
-                        parsed = parse_gpx(member_bytes)
+                    try:
+                        parsed = trace_files.parse_trace(member_bytes, name)
+                    except ImportError:
+                        # `fitparse` is imported when a FIT is parsed, not
+                        # before: a missing install only shows here.
+                        log.error("FIT support not installed (fitparse)", exc_info=True)
+                        results.append({
+                            "source_file": name,
+                            "error": "FIT support not installed",
+                        })
+                        continue
                     parsed["source_file"] = name
                     # Dense-coordinate DoS cap — the single-file path
                     # (gpx_upload.py:89) and the folder CLI both reject
@@ -1203,7 +1186,7 @@ def parse_zip_of_gpx(content: bytes) -> list[dict]:
                     # gets a stable, generic reason.
                     log.info("zip member %s: parse failed",
                              safe_filename(name, allow_path=True), exc_info=True)
-                    kind = "FIT" if is_fit else "GPX"
+                    kind = (trace_files.trace_extension(name) or ".gpx")[1:].upper()
                     results.append({"source_file": name, "error": f"{kind} parse failed (invalid or corrupted file)"})
     except zipfile.BadZipFile as exc:
         raise ValueError("Invalid ZIP file") from exc

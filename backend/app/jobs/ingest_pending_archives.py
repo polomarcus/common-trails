@@ -28,15 +28,13 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import gzip
-import io
 import logging
 import os
 import time
 
 from sqlalchemy import text as sa_text
 
-from app.services import archive_intake, garmin_connect
+from app.services import archive_intake, garmin_connect, trace_files
 from app.services import email as email_service
 from app.services import gpx as gpx_service
 from app.services import ingest as ingest_service
@@ -314,15 +312,12 @@ def decompress_member(raw: bytes, filename: str) -> tuple[bytes, str]:
     parsers hash their input), which the route-cleanup CLI relies on."""
     low = filename.lower()
     if low.endswith(".gz"):
-        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
-            raw = gz.read(gpx_service.MAX_GPX_SIZE + 1)
-        if len(raw) > gpx_service.MAX_GPX_SIZE:
-            raise ValueError(f"decompressed size > {gpx_service.MAX_GPX_SIZE} bytes")
+        raw = trace_files.gunzip_bounded(raw)
         low = low[:-3]
     return raw, low
 
 
-def _parse_member(raw: bytes, filename: str) -> dict:
+def _parse_member(raw: bytes, filename: str) -> trace_files.ParsedTrace:
     """Parse one stored member into a parsed-activity dict.
 
     Decompresses ``.gz`` with the same streaming budget the ZIP parser
@@ -331,10 +326,7 @@ def _parse_member(raw: bytes, filename: str) -> dict:
     raw, low = decompress_member(raw, filename)
     # Runs in the 8 GiB archive job, one member at a time: no web parse
     # budget here (a 24 h / multi-day ride must import).
-    if low.endswith(".fit"):
-        from app.services.fit_parser import parse_fit
-        return parse_fit(raw, bounded=False)
-    return gpx_service.parse_gpx(raw, bounded=False)
+    return trace_files.parse_trace(raw, low, bounded=False)
 
 
 def _effective_sport(
@@ -783,6 +775,7 @@ def _notify_archive_terminal(
         to, locale = contact
         if status == "done":
             subject, html = email_service.render_archive_done_email(
+                map_view=_archive_map_view(archive_id),
                 imported=counts.get("imported", 0),
                 skipped=counts.get("skipped", 0),
                 skipped_no_sport=counts.get("skipped_no_sport", 0),
@@ -797,6 +790,29 @@ def _notify_archive_terminal(
         email_service.send_email(to, subject, html)
     except Exception:
         log.warning("terminal email for archive %s failed", archive_id, exc_info=True)
+
+
+def _archive_map_view(archive_id: str) -> email_service.MapView | None:
+    """Map view framing what the archive's owner imported since the archive
+    was created — where the done email's "see the map" link opens. ``None``
+    (bare map link) when there is nothing to frame or the lookup fails."""
+    from app.db.session import SessionLocal
+    from app.services.import_recap import import_map_view
+
+    try:
+        db = SessionLocal()
+        try:
+            row = db.execute(sa_text(
+                "SELECT user_id, created_at FROM pending_archives WHERE id = :id"
+            ), {"id": archive_id}).mappings().first()
+            if row is None or row["created_at"] is None:
+                return None
+            return import_map_view(db, row["user_id"], row["created_at"])
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001 — the link falls back to the bare map
+        log.warning("map view for archive %s failed", archive_id, exc_info=True)
+        return None
 
 
 def _archive_owner_contact(archive_id: str) -> tuple[str, str] | None:

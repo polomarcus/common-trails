@@ -18,8 +18,6 @@ from app.services.ingest import (
     store_dfci_edges,
 )
 
-pytestmark = pytest.mark.slow
-
 # ── Sample API records ────────────────────────────────────────────────────
 
 SAMPLE_RECORD_LINESTRING = {

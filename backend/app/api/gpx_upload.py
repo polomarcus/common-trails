@@ -60,6 +60,11 @@ class GpxUploadResult(BaseModel):
     cells_indexed: int
     edges_indexed: int
     heatmap_status: str  # "queued" | "inline" | "skipped" | "done" | "failed"
+    # No (plausible) date → stored in "Ma heatmap" only, never on the public map
+    # (provenance.community_eligible_conditions). ``heatmap_status="skipped"``
+    # alone does not say so: a duplicate gives it too. About THIS file: with
+    # ``already_exists`` the stored row can have another date.
+    undated: bool
 
 
 @router.post("/gpx/upload", response_model=GpxUploadResult, status_code=202)
@@ -246,6 +251,7 @@ async def gpx_upload(
             cells_indexed=result.get("cells_indexed", 0),
             edges_indexed=result.get("edges_indexed", 0),
             heatmap_status="done",
+            undated=activity_data["activity_date"] is None,
         )
 
     # Production: store the activity immediately; the community map rebuild
@@ -285,13 +291,10 @@ async def gpx_upload(
     #            catches up on the next rebuild
     heatmap_status = "skipped"
     response_status = result["status"]
-    if (
-        community_ok
-        and result["status"] in ("created", "promoted")
-        # The date ``ingest_activity`` kept: an impossible one was dropped
-        # (stored undated → not on the public map, nothing to rebuild).
-        and activity_data.get("activity_date") is not None
-    ):
+    # The date ``ingest_activity`` kept: an impossible one was dropped
+    # (stored undated → not on the public map, nothing to rebuild).
+    undated = activity_data["activity_date"] is None
+    if community_ok and result["status"] in ("created", "promoted") and not undated:
         heatmap_status = request_community_rebuild()
         # We surface "processing" while the rebuild is pending so the UI can
         # show an indeterminate spinner instead of a final "done" badge.
@@ -307,4 +310,5 @@ async def gpx_upload(
         cells_indexed=result.get("cells_indexed", 0),
         edges_indexed=0,
         heatmap_status=heatmap_status,
+        undated=undated,
     )

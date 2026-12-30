@@ -23,6 +23,8 @@ import html as html_lib
 import logging
 import math
 import os
+import re
+from dataclasses import dataclass
 
 import httpx
 
@@ -62,8 +64,77 @@ def mask_email(address: str | None) -> str:
     return f"{local[:1]}***@{domain}"
 
 
-def send_email(to: str, subject: str, html: str) -> bool:
-    """Send one transactional email. Returns True on success, False otherwise.
+@dataclass(frozen=True)
+class MapView:
+    """Where a "see the map" link opens: the area the rider just imported."""
+
+    lat: float
+    lon: float
+    zoom: float
+
+
+_MAP_URL = "https://chemins-communs.fr/map"
+
+
+def map_url(view: MapView | None = None) -> str:
+    """``/map`` link, framed on ``view`` when there is one (the page reads
+    ``?lat=&lon=&zoom=``); the bare map otherwise."""
+    if view is None:
+        return _MAP_URL
+    return f"{_MAP_URL}?lat={view.lat:.3f}&lon={view.lon:.3f}&zoom={view.zoom:.1f}"
+
+
+_LINK_RE = re.compile(r'<a\b[^>]*?href="([^"]*)"[^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL)
+_BLOCK_END_RE = re.compile(r"</(?:p|div|h[1-6]|ul|ol|li)>|<br\s*/?>", re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def html_to_text(html: str) -> str:
+    """Plain-text alternative of one of OUR emails (simple, known markup).
+
+    A message with only an HTML part scores worse with spam filters and is
+    unreadable in a text-only client. Links keep their address
+    (``label (url)``), list items become ``- `` lines, blocks become
+    paragraphs. Not a general HTML converter.
+    """
+
+    # Link addresses are set aside while the text is unescaped: some templates
+    # insert a raw URL, and ``html.unescape`` would rewrite a parameter that
+    # merely looks like an entity (``&region=`` → ``®ion=``).
+    urls: list[str] = []
+
+    def _keep(url: str) -> str:
+        urls.append(url.replace("&amp;", "&"))
+        return f"\x00{len(urls) - 1}\x00"
+
+    def _link(match: re.Match[str]) -> str:
+        url = match.group(1).strip()
+        label = " ".join(_TAG_RE.sub("", match.group(2)).split())
+        bare = url.removeprefix("mailto:")
+        if not label or label in (url, bare):
+            return _keep(bare)
+        return f"{label} ({_keep(url)})"
+
+    text = _LINK_RE.sub(_link, html)
+    text = re.sub(r"<li\b[^>]*>", "- ", text, flags=re.IGNORECASE)
+    text = _BLOCK_END_RE.sub("\n", text)
+    text = html_lib.unescape(_TAG_RE.sub("", text))
+    text = re.sub(r"\x00(\d+)\x00", lambda m: urls[int(m.group(1))], text)
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    out: list[str] = []
+    for line in lines:
+        if line or (out and out[-1]):
+            out.append(line)
+    return "\n".join(out).strip() + "\n"
+
+
+def send_email(to: str, subject: str, html: str, text: str | None = None,
+               headers: dict[str, str] | None = None) -> bool:
+    """Send one email. Returns True on success, False otherwise.
+
+    Always sent as HTML + plain text: ``text`` defaults to
+    :func:`html_to_text` of the HTML part. ``headers`` are extra mail headers
+    (:func:`unsubscribe_headers` for a reminder).
 
     Never raises — a failed send is logged and returns False so callers on
     a no-enumeration path (magic-link request) can proceed unconditionally.
@@ -95,6 +166,8 @@ def send_email(to: str, subject: str, html: str) -> bool:
                 "to": [to],
                 "subject": subject,
                 "html": html,
+                "text": text if text is not None else html_to_text(html),
+                **({"headers": headers} if headers else {}),
             },
             timeout=_TIMEOUT_S,
         )
@@ -172,8 +245,12 @@ def render_archive_done_email(
     skipped_no_sport: int = 0,
     imported_undated: int = 0,
     imported_default_sport: int = 0,
+    map_view: MapView | None = None,
 ) -> tuple[str, str]:
     """Return ``(subject, html)`` for the "your archive finished draining" email.
+
+    ``map_view`` frames the "see the map" link on the area of the imported
+    rides (the bare map otherwise).
 
     Two wordings: the happy path (>=1 trace imported) and the nothing-new path
     (``imported == 0`` — typically every member was a duplicate of
@@ -210,7 +287,7 @@ def render_archive_done_email(
     only calls "Ride" — imported as road BY DEFAULT (``sport_is_default``).
     One line invites the rider to re-classify them from the map.
     """
-    map_url = "https://chemins-communs.fr/map"
+    map_link = html_lib.escape(map_url(map_view))
     default_sport = max(0, min(imported_default_sport, imported))
     no_sport = max(0, min(skipped_no_sport, skipped))
     other_skipped = skipped - no_sport
@@ -221,9 +298,10 @@ def render_archive_done_email(
     # public GCS, so it can be added as a custom OVERLAY ("calque") in gpx.studio
     # / VisuGPX via one URL. Promote it in the done email — closes the loop
     # ("your archive is in → here's how to plan on top of the whole heatmap").
-    # The XYZ template of the default (road) per-sport calque — what gpx.studio
-    # / VisuGPX accept (a TileJSON would be read as vector); the combined
-    # ``raster/`` pyramid is not built. The other sports are on the calque page.
+    # The XYZ template of the default calque (``bike``, every cycling sport) —
+    # what gpx.studio / VisuGPX accept (a TileJSON would be read as vector); the
+    # all-sports ``raster/`` pyramid is not built. The per-sport calques are on
+    # the calque page.
     from app.jobs.build_pmtiles import DEFAULT_CALQUE_SPORT, calque_prefix
 
     calque_url = f"{_heatmap_public_base_url()}/{calque_prefix(DEFAULT_CALQUE_SPORT)}/{{z}}/{{x}}/{{y}}.png"
@@ -270,7 +348,7 @@ def render_archive_done_email(
         calque_body = (
             "You can display the community heatmap as an overlay in "
             "<strong>gpx.studio</strong> or <strong>VisuGPX</strong> and plan your route on top of it — "
-            "add a custom map layer with this tile URL (road cycling; the other sports are on "
+            "add a custom map layer with this tile URL (all cycling; step-by-step and one overlay per sport on "
             f'<a href="{calque_page}" style="color:#2d6a4f">chemins-communs.fr/calque</a>):'
         )
     else:
@@ -321,8 +399,8 @@ def render_archive_done_email(
         calque_body = (
             "Tu peux afficher la heatmap communautaire en calque dans "
             "<strong>gpx.studio</strong> ou <strong>VisuGPX</strong> et tracer ton itinéraire par-dessus — "
-            "ajoute une couche de carte personnalisée avec cette URL de tuiles (vélo de route ; "
-            f'les autres sports sont sur <a href="{calque_page}" style="color:#2d6a4f">chemins-communs.fr/calque</a>) :'
+            "ajoute une couche de carte personnalisée avec cette URL de tuiles (tous les vélos ; "
+            f'le pas-à-pas et un calque par sport sont sur <a href="{calque_page}" style="color:#2d6a4f">chemins-communs.fr/calque</a>) :'
         )
 
     items = "".join(f'<li style="margin:0 0 4px">{li}</li>' for li in lines)
@@ -330,17 +408,129 @@ def render_archive_done_email(
   <p style="font-size:15px;line-height:1.5;margin:0 0 16px">{intro}</p>
   <ul style="font-size:15px;line-height:1.5;margin:0 0 24px;padding-left:20px">{items}</ul>
   <p style="margin:0 0 24px">
-    <a href="{map_url}"
+    <a href="{map_link}"
        style="display:inline-block;padding:12px 28px;background:#2d6a4f;color:#fff;
               text-decoration:none;border-radius:10px;font-weight:600;font-size:15px">
       {button}
     </a>
   </p>
-  <p style="font-size:12px;color:#999;word-break:break-all;margin:0 0 28px">{map_url}</p>
+  <p style="font-size:12px;color:#999;word-break:break-all;margin:0 0 28px">{map_link}</p>
   <div style="border:1px solid #d8e6df;background:#f4faf7;border-radius:10px;padding:14px 16px">
     <p style="font-size:14px;font-weight:600;margin:0 0 6px">{calque_title}</p>
     <p style="font-size:14px;line-height:1.5;color:#333;margin:0 0 8px">{calque_body}</p>
     <p style="font-size:12px;color:#2d6a4f;word-break:break-all;font-family:monospace;margin:0">{calque_url}</p>
+  </div>
+"""
+    return subject, _wrap_html(body)
+
+
+def render_files_done_email(
+    *,
+    imported: int,
+    locale: str = "fr",
+    contribute_heatmap: bool = True,
+    imported_undated: int = 0,
+    imported_default_sport: int = 0,
+    first_contribution: bool = False,
+    map_view: MapView | None = None,
+) -> tuple[str, str]:
+    """Return ``(subject, html)`` for the recap of a GPX / FIT drop.
+
+    Counterpart of :func:`render_archive_done_email` for ``/imports/files``,
+    with the same truthfulness rules: the rides are in "Ma heatmap" at once,
+    the community heatmap follows "usually within the hour" and only for DATED
+    rides the rider chose to share (``contribute_heatmap``). Skipped / refused
+    files are NOT repeated here: the page already listed each of them with its
+    reason when the drop finished. ``first_contribution`` adds a welcome line.
+    The calque (gpx.studio / VisuGPX overlay) is promoted with a link to its
+    page, where the address to paste depends on the tool.
+    """
+    map_link = html_lib.escape(map_url(map_view))
+    calque_page = "https://chemins-communs.fr/calque"
+    undated = max(0, min(imported_undated, imported))
+    default_sport = max(0, min(imported_default_sport, imported))
+    promise_public = contribute_heatmap and imported > undated
+    if locale == "en":
+        plural = "s" if imported != 1 else ""
+        subject = f"{imported} ride{plural} imported 🚴"
+        welcome = "Welcome, and thank you for your first contribution. " if first_contribution else ""
+        intro = (
+            f"{welcome}Your <strong>{imported}</strong> ride{plural} "
+            f"{'are' if imported != 1 else 'is'} visible right away in the "
+            "<strong>My heatmap</strong> layer on the map"
+            + ("; the community heatmap will include them, usually within the hour." if promise_public else ".")
+        )
+        lines = []
+        if undated:
+            lines.append(
+                f"<strong>{undated}</strong> with no date (planned routes?) — "
+                "visible in My heatmap only, not on the public map"
+            )
+        if default_sport:
+            lines.append(
+                f"<strong>{default_sport}</strong> bike ride{'s' if default_sport != 1 else ''} "
+                "with no specific type, filed under Road by default — "
+                "you can re-classify them from the map"
+            )
+        button = "See my rides on the map"
+        calque_title = "💡 Plan your next ride on the heatmap"
+        calque_body = (
+            "The community heatmap can be displayed as an overlay in <strong>gpx.studio</strong> "
+            "or <strong>VisuGPX</strong>, to draw your route where others actually ride. "
+            f'One address to paste, in a minute: <a href="{calque_page}" style="color:#2d6a4f">'
+            "chemins-communs.fr/calque</a>."
+        )
+    else:
+        plural = "s" if imported > 1 else ""
+        subject = f"{imported} sortie{plural} importée{plural} 🚴"
+        welcome = "Bienvenue, et merci pour ta première contribution. " if first_contribution else ""
+        intro = (
+            f"{welcome}{'Tes' if imported > 1 else 'Ta'} <strong>{imported}</strong> sortie{plural} "
+            f"{'sont' if imported > 1 else 'est'} visible{plural} dès maintenant "
+            "dans le calque <strong>Ma heatmap</strong> de la carte"
+            + (" ; la heatmap communautaire les intégrera, en général dans l'heure." if promise_public else ".")
+        )
+        lines = []
+        if undated:
+            lines.append(
+                f"<strong>{undated}</strong> trace{'s' if undated > 1 else ''} sans date "
+                f"(itinéraires planifiés ?) : visible{'s' if undated > 1 else ''} dans Ma heatmap "
+                "uniquement, pas sur la carte publique"
+            )
+        if default_sport:
+            dplural = "s" if default_sport > 1 else ""
+            lines.append(
+                f"<strong>{default_sport}</strong> sortie{dplural} vélo sans type précis, "
+                f"classée{dplural} « Route » par défaut — tu peux les reclasser depuis la carte"
+            )
+        button = "Voir mes sorties sur la carte"
+        calque_title = "💡 Trace ta prochaine sortie sur la heatmap"
+        calque_body = (
+            "La heatmap communautaire s'affiche en calque dans <strong>gpx.studio</strong> ou "
+            "<strong>VisuGPX</strong>, pour tracer là où les autres roulent vraiment. "
+            f'Une adresse à coller, une minute : <a href="{calque_page}" style="color:#2d6a4f">'
+            "chemins-communs.fr/calque</a>."
+        )
+
+    items = "".join(f'<li style="margin:0 0 4px">{li}</li>' for li in lines)
+    details = (
+        f'  <ul style="font-size:15px;line-height:1.5;margin:0 0 24px;padding-left:20px">{items}</ul>\n'
+        if lines
+        else ""
+    )
+    body = f"""\
+  <p style="font-size:15px;line-height:1.5;margin:0 0 16px">{intro}</p>
+{details}  <p style="margin:0 0 24px">
+    <a href="{map_link}"
+       style="display:inline-block;padding:12px 28px;background:#2d6a4f;color:#fff;
+              text-decoration:none;border-radius:10px;font-weight:600;font-size:15px">
+      {button}
+    </a>
+  </p>
+  <p style="font-size:12px;color:#999;word-break:break-all;margin:0 0 28px">{map_link}</p>
+  <div style="border:1px solid #d8e6df;background:#f4faf7;border-radius:10px;padding:14px 16px">
+    <p style="font-size:14px;font-weight:600;margin:0 0 6px">{calque_title}</p>
+    <p style="font-size:14px;line-height:1.5;color:#333;margin:0">{calque_body}</p>
   </div>
 """
     return subject, _wrap_html(body)
@@ -472,59 +662,133 @@ def render_archive_failed_email(last_error: str | None, locale: str = "fr") -> t
     return subject, _wrap_html(body)
 
 
-def render_resync_reminder_email() -> tuple[str, str]:
-    """Return ``(subject, html)`` for the yearly "re-sync your data" reminder.
+# ── Reminders (app.services.reminders) ───────────────────────────────────────
+# Bilingual in ONE email, French first (Paul's brief): the account has no language.
 
-    Bilingual in ONE email — French first, English below (Paul's brief) — because
-    the reminder is sent to the whole contributor base regardless of UI locale.
-    The community heatmap is fed by MANUAL uploads only (Strava-API stays
-    personal), so a contributor's rides since their last export never reach the
-    map; this nudges them to re-export from Strava/Garmin and re-upload. Same
-    self-contained, asset-free shell as the other transactional emails.
-    """
-    subject = "Tes dernières sorties manquent sur la carte 🚴 / Your latest rides are missing from the map"
-    map_url = "https://chemins-communs.fr/strava"
-    strava_url = "https://support.strava.com/hc/en-us/articles/216918437-Exporting-your-Data-and-Bulk-Export"
-    garmin_url = "https://www.garmin.com/fr-FR/account/datamanagement/exportdata"
+_SITE_URL = "https://chemins-communs.fr"
+_IMPORT_URL = f"{_SITE_URL}/strava"
+_STRAVA_EXPORT_URL = "https://support.strava.com/hc/en-us/articles/216918437-Exporting-your-Data-and-Bulk-Export"
+_GARMIN_EXPORT_URL = "https://www.garmin.com/fr-FR/account/datamanagement/exportdata"
 
-    body = f"""\
-  <p style="font-size:15px;line-height:1.5;margin:0 0 16px">
-    Bonjour,
-  </p>
-  <p style="font-size:15px;line-height:1.5;margin:0 0 16px">
-    La carte communautaire n'est enrichie que par les fichiers que tu
-    <strong>importes toi-même</strong> — tes sorties récentes n'y sont donc pas
-    encore. Pense à ré-exporter tes données depuis
-    <a href="{strava_url}" style="color:#2d6a4f">Strava</a> ou
-    <a href="{garmin_url}" style="color:#2d6a4f">Garmin</a> et à les redéposer :
-    chaque trace partagée renforce les chemins communs (sous licence ODbL, tes
-    départs et arrivées restent masqués).
-  </p>
-  <p style="margin:0 0 24px">
-    <a href="{map_url}"
+
+def unsubscribe_url(token: str) -> str:
+    return f"{_SITE_URL}/email/unsubscribe?token={token}"
+
+
+def unsubscribe_headers(link: str) -> dict[str, str]:
+    """The "unsubscribe" button of Gmail, Apple Mail… (RFC 8058, one click)."""
+    return {
+        "List-Unsubscribe": f"<{link}>",
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    }
+
+
+def _reminder_html(fr: list[str], fr_button: str, en: list[str], en_button: str, unsubscribe: str) -> str:
+    """French, a button to the import page, the same in English, then how to stop."""
+    paragraphs_fr = "".join(f'  <p style="font-size:15px;line-height:1.5;margin:0 0 16px">{p}</p>\n' for p in fr)
+    paragraphs_en = "".join(
+        f'  <p style="font-size:14px;line-height:1.5;color:#444;margin:0 0 12px"><em>{p}</em></p>\n' for p in en)
+    return _wrap_html(f"""\
+{paragraphs_fr}  <p style="margin:0 0 24px">
+    <a href="{_IMPORT_URL}"
        style="display:inline-block;padding:12px 28px;background:#2d6a4f;color:#fff;
               text-decoration:none;border-radius:10px;font-weight:600;font-size:15px">
-      Mettre à jour mes traces
+      {fr_button}
     </a>
   </p>
   <hr style="border:none;border-top:1px solid #e0e0e0;margin:0 0 24px" />
-  <p style="font-size:14px;line-height:1.5;color:#444;margin:0 0 12px">
-    <em>Hi,</em>
+{paragraphs_en}  <p style="font-size:14px;line-height:1.5;color:#444;margin:0 0 24px">
+    <em><a href="{_IMPORT_URL}" style="color:#2d6a4f">{en_button}</a></em>
   </p>
-  <p style="font-size:14px;line-height:1.5;color:#444;margin:0 0 12px">
-    <em>The community map only grows from the files you
-    <strong>upload yourself</strong> — so your recent rides aren't on it yet.
-    Re-export your data from
-    <a href="{strava_url}" style="color:#2d6a4f">Strava</a> or
-    <a href="{garmin_url}" style="color:#2d6a4f">Garmin</a> and upload it again:
-    every shared trace strengthens the common trails (ODbL-licensed; your start
-    and end points stay masked).</em>
+  <p style="font-size:12px;line-height:1.5;color:#777;margin:0">
+    <a href="{unsubscribe}" style="color:#777">Ne plus recevoir de rappels</a> ·
+    <a href="{unsubscribe}" style="color:#777">Stop these reminders</a>
   </p>
-  <p style="font-size:14px;line-height:1.5;color:#444;margin:0 0 24px">
-    <em><a href="{map_url}" style="color:#2d6a4f">Update my traces →</a></em>
-  </p>
-"""
-    return subject, _wrap_html(body)
+""")
+
+
+def _link(url: str, label: str) -> str:
+    return f'<a href="{url}" style="color:#2d6a4f">{label}</a>'
+
+
+def render_archive_reminder_email(unsubscribe: str) -> tuple[str, str]:
+    """``(subject, html)`` of the reminder the rider asked for while waiting for
+    their Strava / Garmin archive."""
+    return "Ton archive est arrivée ? / Has your archive arrived?", _reminder_html(
+        [
+            "Tu nous as demandé de te rappeler ton archive Strava ou Garmin.",
+            "Cherche leur message dans ta boîte (et dans les indésirables) : il contient un lien "
+            "pour télécharger un fichier .zip. Dépose ce fichier tel quel, on s'occupe du reste.",
+            "Rien reçu ? Strava met souvent quelques heures, Garmin un à deux jours, parfois "
+            "jusqu'à 30. Tu peux demander un nouveau rappel sur la même page.",
+        ],
+        "Déposer mon archive",
+        [
+            "You asked us to remind you about your Strava or Garmin archive.",
+            "Look for their message in your inbox (and in spam): it has a link to download a .zip "
+            "file. Drop that file as it is, we do the rest.",
+            "Nothing yet? Strava often takes a few hours, Garmin one to two days, sometimes up to "
+            "30. You can ask for another reminder on the same page.",
+        ],
+        "Drop my archive →",
+        unsubscribe,
+    )
+
+
+def render_first_upload_reminder_email(unsubscribe: str) -> tuple[str, str]:
+    """``(subject, html)`` of the one reminder to an account without any ride."""
+    return "Ta carte est encore vide / Your map is still empty", _reminder_html(
+        [
+            "Tu as créé un compte Chemins Communs, mais aucune de tes sorties n'y est encore.",
+            "Le plus rapide, deux minutes : exporte quelques sorties récentes de Strava, Garmin ou "
+            "Komoot et dépose les fichiers. Tu les vois aussitôt sur ta carte, et elles renforcent "
+            "les chemins de ton coin sur la carte commune (départs et arrivées masqués).",
+            f"Pour tout ton historique, demande ton archive à {_link(_STRAVA_EXPORT_URL, 'Strava')} "
+            f"(souvent quelques heures) ou à {_link(_GARMIN_EXPORT_URL, 'Garmin')} (un à deux jours).",
+            "C'est le seul rappel que tu recevras à ce sujet.",
+        ],
+        "Déposer mes premières sorties",
+        [
+            "You created a Chemins Communs account, but none of your rides are on it yet.",
+            "The quickest way, two minutes: export a few recent rides from Strava, Garmin or Komoot "
+            "and drop the files. You see them on your map right away, and they strengthen the trails "
+            "around you on the common map (start and end points masked).",
+            f"For your whole history, ask {_link(_STRAVA_EXPORT_URL, 'Strava')} (often a few hours) or "
+            f"{_link(_GARMIN_EXPORT_URL, 'Garmin')} (one to two days) for your archive.",
+            "This is the only reminder you will get about it.",
+        ],
+        "Drop my first rides →",
+        unsubscribe,
+    )
+
+
+def render_resync_reminder_email(unsubscribe: str) -> tuple[str, str]:
+    """``(subject, html)`` of the yearly "re-export and upload again" reminder.
+
+    The community heatmap is fed by MANUAL uploads only (Strava-API stays
+    personal), so a contributor's rides since their last export never reach the map.
+    """
+    strava, garmin = _link(_STRAVA_EXPORT_URL, "Strava"), _link(_GARMIN_EXPORT_URL, "Garmin")
+    subject = "Tes dernières sorties manquent sur la carte 🚴 / Your latest rides are missing from the map"
+    return subject, _reminder_html(
+        [
+            "Bonjour,",
+            "La carte communautaire n'est enrichie que par les fichiers que tu <strong>importes "
+            "toi-même</strong> — tes sorties récentes n'y sont donc pas encore. Pense à ré-exporter tes "
+            f"données depuis {strava} ou {garmin} et à les redéposer : chaque trace partagée renforce "
+            "les chemins communs (sous licence ODbL, tes départs et arrivées restent masqués).",
+        ],
+        "Mettre à jour mes traces",
+        [
+            "Hi,",
+            "The community map only grows from the files you <strong>upload yourself</strong> — so your "
+            f"recent rides aren't on it yet. Re-export your data from {strava} or {garmin} and upload it "
+            "again: every shared trace strengthens the common trails (ODbL-licensed; your start and end "
+            "points stay masked).",
+        ],
+        "Update my traces →",
+        unsubscribe,
+    )
 
 
 def render_email_change_email(confirm_url: str, locale: str = "fr") -> tuple[str, str]:

@@ -181,7 +181,7 @@ IMAGE="${REPO}/api:${IMAGE_TAG}"
 JOBS=(
   "common-trails-build-pmtiles-${ENV}"          # heatmap-display.pmtiles from RAW activities (raw-trace pivot)
   "common-trails-ingest-pending-archives-${ENV}" # drain uploaded archives (signed-URL flow) → manual_upload activities
-  "common-trails-resync-reminder-${ENV}"        # monthly "re-export + re-upload your data" reminder email (stale contributors)
+  "common-trails-resync-reminder-${ENV}"        # daily: the reminder emails that are due (archive, first upload, yearly re-sync)
 )
 
 # ── The COMPLETE, authoritative non-secret env set ───────────────────────────
@@ -223,12 +223,13 @@ HEATMAP_K_ANONYMITY: "1"
 HEATMAP_MIN_USERS: "1"
 TRACE_MASK_METERS: "200"
 HEATMAP_RAW_BBOX: "-12;34;32;62"
-# Publish the per-sport raster XYZ pyramids (raster-<sport>/{z}/{x}/{y}.png + tiles.json)
+# Publish the raster XYZ pyramids (raster-bike/ + raster-<sport>/{z}/{x}/{y}.png + tiles.json)
 # to the public heatmap bucket on every build so gpx.studio / VisuGPX can add the
 # heatmap as a custom overlay ("calque") via one URL. Read by build_pmtiles.main,
 # which runs only as the build-pmtiles job: the job's own env (job_env_for) is
 # what counts. The services copy below is inert since /internal/artefacts/rebuild
-# stopped building in-process (kept: harmless). z6-14, ~10k tiles, ~70s.
+# stopped building in-process (kept: harmless). z6-14, ~95k tiles of ~1 KB;
+# an unchanged tile is not re-uploaded.
 HEATMAP_RASTER_PYRAMID: "true"
 DATA_DIR: "/app/data"
 # User-facing origin — links in emails / post-login redirects default to
@@ -626,8 +627,11 @@ job_env_for() {
     # The re-sync reminder emailer: EMAIL_FROM so the reminder is sent from our
     # verified domain (not Resend's onboarding sender). RESEND_API_KEY is a
     # SECRET (job_secrets_for).
+    # FIRST_UPLOAD_REMINDER: the one email to confirmed accounts without any ride.
+    # On since 2026-12-30 (Paul). Once per account, 50 a day at most; "false" stops
+    # it. Who is due: run the job with `--dry-run` (docs/prod-deploy.md).
     "common-trails-resync-reminder-${ENV}")
-      echo "EMAIL_FROM=Chemins Communs <no-reply@chemins-communs.fr>" ;;
+      echo "EMAIL_FROM=Chemins Communs <no-reply@chemins-communs.fr>,FIRST_UPLOAD_REMINDER=true" ;;
     # The PMTiles builder MUST carry the raw-display knobs — the env-vars-file
     # above only reaches the SERVICES, and this JOB is what actually writes
     # heatmap-display.pmtiles to GCS. Same values as the service block.
@@ -639,8 +643,10 @@ job_env_for() {
     # out-of-band) but nothing asserted it. Without it the build SUCCEEDS yet
     # skips the GCS upload + raster pyramid ("HEATMAP_GCS_BUCKET unset →
     # skipping") — a silent no-op heatmap on any job recreate.
+    # + HEATMAP_TRACE_NETWORK: false stops building the trace network
+    # (itineraries); the heatmap is unaffected.
     "common-trails-build-pmtiles-${ENV}")
-      echo "HEATMAP_MIN_USERS=1,TRACE_MASK_METERS=200,HEATMAP_RAW_BBOX=-12;34;32;62,HEATMAP_RASTER_PYRAMID=true,HEATMAP_PUBLIC_BASE_URL=${HEATMAP_PUBLIC_BASE_URL},HEATMAP_GCS_BUCKET=${HEATMAP_GCS_BUCKET}" ;;
+      echo "HEATMAP_MIN_USERS=1,TRACE_MASK_METERS=200,HEATMAP_RAW_BBOX=-12;34;32;62,HEATMAP_RASTER_PYRAMID=true,HEATMAP_TRACE_NETWORK=true,HEATMAP_PUBLIC_BASE_URL=${HEATMAP_PUBLIC_BASE_URL},HEATMAP_GCS_BUCKET=${HEATMAP_GCS_BUCKET}" ;;
     *)
       echo "" ;;
   esac
@@ -672,6 +678,19 @@ job_memory_for() {
     # The re-sync reminder emailer: one indexed query + N Resend POSTs, trivial.
     "common-trails-resync-reminder-${ENV}")
       echo "512Mi" ;;
+    *)
+      echo "" ;;
+  esac
+}
+
+# ── Per-job timeout assertion ─────────────────────────────────────────────────
+# The PMTiles build took 47 to 49 min in December 2026 for a limit of 60, and the
+# trace network adds a few: cut short, it would leave the exports, the raster layer
+# and the statistics of the previous build. Echoes the duration for $1, or empty.
+job_timeout_for() {
+  case "$1" in
+    "common-trails-build-pmtiles-${ENV}")
+      echo "5400s" ;;
     *)
       echo "" ;;
   esac
@@ -711,7 +730,7 @@ job_secrets_for() {
 # (e.g. the api/jobs SAs' run.developer used by the event-driven triggers).
 #   drain   ← common-trails-drain-archives-daily-prod     (0 3 * * *)
 #   build   ← common-trails-rebuild-pmtiles-daily-prod    (0 11 * * 6 Paris — weekly, see §4)
-#   reminder← common-trails-resync-reminder-monthly-prod  (0 9 1 * *)
+#   reminder← common-trails-resync-reminder-monthly-prod  (0 9 * * * Paris — daily, see §4)
 job_scheduler_invoker_for() {
   case "$1" in
     "common-trails-ingest-pending-archives-${ENV}"|"common-trails-build-pmtiles-${ENV}"|"common-trails-resync-reminder-${ENV}")
@@ -743,6 +762,15 @@ for job in "${JOBS[@]}"; do
       echo "     ↳ memory asserted: ${job_mem}"
     else
       echo "   ✗ ${job}: memory assertion FAILED (${job_mem})" >&2
+      sync_failures=$((sync_failures + 1))
+    fi
+  fi
+  job_timeout="$(job_timeout_for "$job")"
+  if [[ -n "$job_timeout" ]]; then
+    if gcloud run jobs update "$job" --project="$PROJECT" --region="$REGION" --task-timeout="$job_timeout" >/dev/null 2>&1; then
+      echo "     ↳ timeout asserted: ${job_timeout}"
+    else
+      echo "   ✗ ${job}: timeout assertion FAILED (${job_timeout})" >&2
       sync_failures=$((sync_failures + 1))
     fi
   fi
@@ -787,19 +815,22 @@ done
 # so the scheduler is only a backstop. A full rebuild every day costs too much;
 # Saturday 11:00 Paris is enough (daytime, so a failed run is spotted quickly). The resource keeps its historical "-daily-" name
 # (renaming = delete + recreate). Idempotent; skipped if it doesn't exist.
-REBUILD_SCHEDULER="common-trails-rebuild-pmtiles-daily-prod"
-REBUILD_SCHEDULE="0 11 * * 6"
-if gcloud scheduler jobs describe "$REBUILD_SCHEDULER" --project="$PROJECT" --location="$REGION" >/dev/null 2>&1; then
-  if gcloud scheduler jobs update http "$REBUILD_SCHEDULER" --project="$PROJECT" --location="$REGION" \
-        --schedule="$REBUILD_SCHEDULE" --time-zone="Europe/Paris" >/dev/null 2>&1; then
-    echo "   ✓ scheduler ${REBUILD_SCHEDULER}: schedule asserted → ${REBUILD_SCHEDULE} (weekly)"
+assert_schedule() {  # <scheduler> <cron>, Paris time
+  if ! gcloud scheduler jobs describe "$1" --project="$PROJECT" --location="$REGION" >/dev/null 2>&1; then
+    echo "   ! scheduler $1: does not exist — SKIPPED"
+  elif gcloud scheduler jobs update http "$1" --project="$PROJECT" --location="$REGION" \
+        --schedule="$2" --time-zone="Europe/Paris" >/dev/null 2>&1; then
+    echo "   ✓ scheduler $1: schedule asserted → $2"
   else
-    echo "   ✗ scheduler ${REBUILD_SCHEDULER}: schedule update FAILED" >&2
+    echo "   ✗ scheduler $1: schedule update FAILED" >&2
     sync_failures=$((sync_failures + 1))
   fi
-else
-  echo "   ! scheduler ${REBUILD_SCHEDULER}: does not exist — SKIPPED"
-fi
+}
+assert_schedule "common-trails-rebuild-pmtiles-daily-prod" "0 11 * * 6"
+# Reminder emails: DAILY (historical "-monthly-" name kept, same reason). The date
+# promised by the "remind me in 3 days" button depends on it; nobody gets more
+# emails for it, each reminder is stamped on the account.
+assert_schedule "common-trails-resync-reminder-monthly-prod" "0 9 * * *"
 
 echo "──────────────────────────────────────────────────────────────────────"
 if [[ "$sync_failures" -gt 0 ]]; then

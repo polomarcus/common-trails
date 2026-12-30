@@ -14,8 +14,12 @@
 export const ARCHIVE_PENDING_KEY = 'cc_archive_pending_at';
 export const ARCHIVE_PENDING_WINDOW_MS = 2 * 60 * 60 * 1000;
 
+/** Sent on `window` when an archive was just accepted, for the rest of the page. */
+export const ARCHIVE_ACCEPTED_EVENT = 'cc:archive-accepted';
+
 export function markArchivePending(now: number = Date.now()): void {
   try { localStorage.setItem(ARCHIVE_PENDING_KEY, String(now)); } catch { /* storage unavailable */ }
+  window.dispatchEvent(new Event(ARCHIVE_ACCEPTED_EVENT));
 }
 
 export function isArchivePending(now: number = Date.now()): boolean {

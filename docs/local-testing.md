@@ -17,16 +17,18 @@ Open **http://localhost:3787** (demo account seeded automatically).
 
 | Tier | What it covers | Command | Needs |
 |---|---|---|---|
-| **Backend unit / fast** | pure logic, handlers (the `not slow` subset CI runs) | `make test` | clean test DB (auto) |
-| **Backend slow** | the `slow`-marked tests (throughput, DFCI store) | `make test-slow` | clean test DB (auto) |
+| **Backend** | parsers, handlers, jobs, migrations: exactly what CI runs | `make test` | docker |
+| **Backend timing** | only the `slow` tests (response times, drain throughput) | `make test-slow` | docker, a quiet machine |
 | **Frontend unit** | Vitest: components + `lib/` modules (jsdom) | `cd frontend && npm run test` | node 22 |
 | **E2E** | real browser: home, /map layers, import, auth, i18n | `cd e2e && npx playwright test` | `make up` + a fresh `frontend` build |
 
-- **`make test`** uses `.env.test` (a clean DB, `TEST_MODE=true`) and runs `-m "not slow"`.
-- Run one file directly against the dev DB:
+- **`make test`** runs `scripts/test-backend.sh`: throwaway containers, 4 workers, a freshly migrated database for every test file. It never touches the dev stack, which may stay up.
+- Some files only, or any other pytest option:
   ```bash
-  docker compose run --rm --no-deps backend pytest -ra tests/test_archive_import_e2e.py
+  scripts/test-backend.sh tests/test_archive_import_e2e.py -k strava
   ```
+- `WORKERS=0` runs in one process (easier to read when a test hangs); `WORKERS=2` on a busy machine.
+- A test never sees another file's data: create what it needs, and check that the result is not empty before comparing it.
 
 ## 3. Rebuild the heatmap + see it
 
@@ -41,7 +43,7 @@ docker compose exec -T backend cat /tmp/heatmap-display.pmtiles > frontend/publi
 # then hard-reload the browser (Cmd-Shift-R)
 ```
 
-Write the host file **in place** (`cat … >`), never `docker compose cp` — see Trap #2. `make pmtiles` does the same two steps (it still passes `--min-uc ${HEATMAP_K_ANONYMITY}`, which is only stamped into `stats.json`).
+Write the host file **in place** (`cat … >`), never `docker compose cp` — see Trap #2. `make pmtiles` does the same two steps (it still passes `--min-uc ${HEATMAP_K_ANONYMITY}`, which is only stamped into `stats.json`), and also copies `stats.json` and the trace network (itineraries), which the local site serves at `/trace-network.bin`.
 
 ## 4. Lint before pushing
 

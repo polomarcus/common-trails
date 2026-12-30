@@ -306,7 +306,7 @@ def test_send_email_raising_leaves_row_terminal_and_summary_intact():
 def test_done_email_promotes_the_gpxstudio_visugpx_calque():
     """The "your archive is imported" email must invite the user to add the
     community heatmap as a custom overlay ("calque") in gpx.studio / VisuGPX,
-    with a tile URL the build actually publishes: the road per-sport XYZ
+    with a tile URL the build actually publishes: the bike (all cycling) XYZ
     template (gpx.studio reads a TileJSON as vector; the combined ``raster/``
     pyramid is not built → it used to 404), plus the calque page for the other
     sports. Both locales."""
@@ -317,7 +317,7 @@ def test_done_email_promotes_the_gpxstudio_visugpx_calque():
         assert "gpx.studio" in html
         assert "VisuGPX" in html
         # Default (HEATMAP_PUBLIC_BASE_URL unset) = the raw GCS host.
-        assert "storage.googleapis.com/common-trails-heatmap-prod/raster-road/{z}/{x}/{y}.png" in html
+        assert "storage.googleapis.com/common-trails-heatmap-prod/raster-bike/{z}/{x}/{y}.png" in html
         assert "/raster/" not in html and "tiles.json" not in html
         assert 'href="https://chemins-communs.fr/calque"' in html
 
@@ -330,5 +330,5 @@ def test_done_email_calque_respects_public_base_url_env(monkeypatch):
     monkeypatch.setenv("HEATMAP_PUBLIC_BASE_URL", "https://chemins-communs.fr/tiles")
     for locale in ("fr", "en"):
         _subject, html = render_archive_done_email(imported=3, skipped=0, failed=0, locale=locale)
-        assert "https://chemins-communs.fr/tiles/raster-road/{z}/{x}/{y}.png" in html
+        assert "https://chemins-communs.fr/tiles/raster-bike/{z}/{x}/{y}.png" in html
         assert "storage.googleapis.com" not in html

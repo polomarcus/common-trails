@@ -12,9 +12,9 @@ NOT the dead ``heat_edges`` substrate. Reuses the Pillow rasteriser in
 
 Cost discipline (the load-bearing design choice): render ONLY the tiles a trace
 actually crosses, with the pyramid bbox derived from the DATA — NEVER the full
-``HEATMAP_RAW_BBOX`` rectangle (Europe z6-14 = ~5.3 M tiles). Popularity is
-bucketed on ``pass_count`` (not ``user_count``, which is ~1 everywhere at K=1 →
-a flat monochrome map).
+``HEATMAP_RAW_BBOX`` rectangle (Europe z6-14 = ~5.3 M tiles). Lines take the
+site's look (thin, one hue, light = rare → dark = frequent) from each feature's
+``heat_score``.
 """
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ import logging
 import math
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 from shapely.geometry import LineString
@@ -37,9 +38,11 @@ from app.services.heatmap_raster import (
 
 log = logging.getLogger(__name__)
 
-# A calque overlay never needs street-level z15+ (quadruples cost for detail an
-# overlay doesn't use). z6 = national overview, z14 (~2.4 km/tile) = "where do
-# people ride". Overridable via HEATMAP_RASTER_MAX_ZOOM.
+# A calque overlay never needs street-level z15+ (doubles the tile count again
+# for detail an overlay doesn't use, and the ~11 m simplification below would
+# start to show). z6 = national overview, z14 (~2.4 km/tile, ~9.5 m/px) = the
+# zoom at which a route is traced in gpx.studio. Overridable via
+# HEATMAP_RASTER_MAX_ZOOM.
 DEFAULT_MIN_ZOOM = 6
 DEFAULT_MAX_ZOOM = 14
 
@@ -134,6 +137,24 @@ def build_tilejson(
     }
 
 
+def _render_tiles(
+    tile_edges: dict[tuple[int, int], list[HeatEdge]], zoom: int, workers: int,
+) -> Iterable[tuple[tuple[int, int], bytes | None]]:
+    """Yield ``((x, y), png_or_None)`` for every occupied tile of one zoom, in
+    ``tile_edges`` order — serially, or on ``workers`` threads."""
+    if workers <= 1:
+        for (tx, ty), es in tile_edges.items():
+            yield (tx, ty), render_tile_png(es, tx, ty, zoom)
+        return
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        yield from zip(
+            tile_edges,
+            pool.map(lambda item: render_tile_png(item[1], item[0][0], item[0][1], zoom),
+                     tile_edges.items()),
+            strict=True,
+        )
+
+
 class ParsedFeature(NamedTuple):
     """One geojsonl LineString feature, parsed + RDP-simplified ONCE.
 
@@ -149,6 +170,9 @@ class ParsedFeature(NamedTuple):
     coords: tuple[tuple[float, float], ...]  # simplified (lon, lat) run
     pop: int  # pass_count fallback user_count fallback 1
     bounds: tuple[float, float, float, float]  # min_lon, min_lat, max_lon, max_lat
+    # The build's 0..1 popularity score (what the site colours by); None when
+    # the feature carries none → the renderer falls back on ``pop``.
+    heat: float | None = None
 
 
 def parse_heat_edges(geojsonl_path: str) -> list[ParsedFeature]:
@@ -194,12 +218,14 @@ def parse_heat_edges(geojsonl_path: str) -> list[ParsedFeature]:
                     pts = [(c[0], c[1]) for c in simp]
             except Exception:  # pragma: no cover - defensive; keep the raw pts
                 pass
-        # Bucket on pass_count (busy corridors burn brighter); user_count is ~1
-        # everywhere at K=1. render_tile_png buckets via HeatEdge.user_count, so
-        # feed pass_count there.
+        # Popularity = the build's heat_score (read below), like the site. The
+        # count is only the fallback for a feature without one: pass_count
+        # then (user_count is ~1 everywhere at K=1).
         pop = int(props.get("pass_count") or props.get("user_count") or 1)
+        heat_raw = props.get("heat_score")
+        heat = float(heat_raw) if isinstance(heat_raw, (int, float)) else None
         features.append(ParsedFeature(
-            sport=sport, coords=tuple(pts), pop=pop,
+            sport=sport, coords=tuple(pts), pop=pop, heat=heat,
             bounds=(f_min_lon, f_min_lat, f_max_lon, f_max_lat),
         ))
     return features
@@ -213,6 +239,7 @@ def render_pyramid_from_parsed(
     max_zoom: int = DEFAULT_MAX_ZOOM,
     sport_filter: Collection[str] | None = None,
     source: str = "<parsed>",
+    render_workers: int = 1,
 ) -> dict:
     """Render an XYZ PNG pyramid from PRE-PARSED features (``parse_heat_edges``)
     and push each non-empty tile via ``upload_png(z, x, y, png_bytes)``.
@@ -228,6 +255,12 @@ def render_pyramid_from_parsed(
     Never materialises more than the edge list; renders occupied tiles only.
     ``source`` labels the empty-corpus warning (the geojsonl path when called
     through the ``build_raster_pyramid`` wrapper).
+
+    ``render_workers`` > 1 rasterises the tiles of a zoom level on that many
+    threads. ~88 % of a tile's cost is the PNG (zlib) encode, which releases
+    the GIL, so 2 threads on the 2-vCPU build job halve the render time
+    (measured). Tiles, their bytes, and the order of the ``upload_png`` calls
+    (always made from the calling thread) are identical to the serial path.
     """
     edges: list[HeatEdge] = []
     min_lon = min_lat = math.inf
@@ -243,7 +276,8 @@ def render_pyramid_from_parsed(
         min_lat, max_lat = min(min_lat, f_min_lat), max(max_lat, f_max_lat)
         if len(pf.coords) < 2:
             continue  # degenerate feature: bounds-only, never rendered
-        edges.append(HeatEdge(coords=pf.coords, user_count=pf.pop, sport=pf.sport))
+        edges.append(HeatEdge(coords=pf.coords, user_count=pf.pop, sport=pf.sport,
+                              heat_score=pf.heat))
 
     stats = {"features": len(edges), "tiles": 0, "by_zoom": {}, "bounds": None}
     if not edges:
@@ -259,8 +293,7 @@ def render_pyramid_from_parsed(
             for txy in _tiles_for_polyline(edge.coords, zoom):
                 tile_edges[txy].append(edge)
         z_count = 0
-        for (tx, ty), es in tile_edges.items():
-            png = render_tile_png(es, tx, ty, zoom)
+        for (tx, ty), png in _render_tiles(tile_edges, zoom, render_workers):
             if png is None:
                 continue
             upload_png(zoom, tx, ty, png)

@@ -710,6 +710,7 @@ from app.api.me_heatmap import router as me_heatmap_router
 from app.api.me_stats import router as me_stats_router
 from app.api.notifications import router as notifications_router
 from app.api.path_ids import reject_malformed_path_ids
+from app.api.reminders import router as reminders_router
 from app.api.routes import router as routes_router
 from app.api.share import router as share_router
 from app.api.shared_heatmap import SharedHeatmapCORSMiddleware
@@ -764,7 +765,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
 )
-# Shared "Ma heatmap" links (/s/…): CORS `*` without credentials, Origin /
+# Shared "Ma heatmap" links (/s/…), the public export (/export/heatmap*) and the
+# GPX of a shared route (/share/…/route.gpx): CORS `*` without credentials, Origin /
 # Cookie / Authorization stripped — must wrap the credentialed CORSMiddleware
 # above (added after it = outer). Every other path is untouched.
 app.add_middleware(SharedHeatmapCORSMiddleware)
@@ -790,6 +792,9 @@ _HSTS_VALUE = "max-age=31536000"  # no includeSubDomains: every subdomain is not
 # from third-party hosts.
 _HTML_CSP = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
 _API_CSP = "default-src 'none'; frame-ancestors 'none'"
+# A script started as a worker obeys the policy of its OWN response, not the page's.
+# With _API_CSP the worker that draws routes could load neither its code nor the traces.
+_SCRIPT_CSP = "default-src 'none'; script-src 'self'; connect-src 'self' https:; frame-ancestors 'none'"
 
 
 def _request_is_https(request) -> bool:
@@ -804,8 +809,12 @@ def _apply_security_headers(request, response) -> None:
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     ct = response.headers.get("content-type", "")
-    if "Content-Security-Policy" not in response.headers:
-        response.headers["Content-Security-Policy"] = _HTML_CSP if "text/html" in ct else _API_CSP
+    # A 304 has no content type to choose by, and its headers replace those of the copy
+    # the browser kept: a script would inherit the policy of the API.
+    if "Content-Security-Policy" not in response.headers and response.status_code != 304:
+        response.headers["Content-Security-Policy"] = (
+            _HTML_CSP if "text/html" in ct else _SCRIPT_CSP if "javascript" in ct else _API_CSP
+        )
     if _is_prod or _frontend_is_https or _request_is_https(request):
         response.headers["Strict-Transport-Security"] = _HSTS_VALUE
 
@@ -821,6 +830,7 @@ app.include_router(me_stats_router)
 app.include_router(me_activities_router)
 app.include_router(me_heatmap_router)
 app.include_router(notifications_router)
+app.include_router(reminders_router)
 app.include_router(tags_export_router)
 app.include_router(share_router)
 app.include_router(shared_heatmap_router)
