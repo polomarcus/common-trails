@@ -1,0 +1,109 @@
+/**
+ * Drawing a route on /map in a real browser: the worker that searches the paths,
+ * the file it reads, the map gestures, then the real API. What the vitest page test
+ * replaces (worker, canvas, server) is what runs here.
+ *
+ * The network is `e2e/fixtures/trace-network.bin`: invented rides at sea, one road
+ * every 2 km (`backend/scripts/make_trace_network_fixture.py` describes it).
+ */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { test, expect, request, type Page } from '@playwright/test';
+
+const API_URL = process.env.API_URL || 'http://localhost:8787';
+const BASE_URL = process.env.BASE_URL || 'http://localhost:3787';
+const NETWORK = readFileSync(path.resolve(__dirname, '../fixtures/trace-network.bin'));
+
+/** (column, row) of the invented grid → [lon, lat]. */
+const place = (column: number, row: number): [number, number] => [
+  3.98 + (column * 2000) / (111_195 * Math.cos((42.94 * Math.PI) / 180)), 42.895 + (row * 2000) / 111_195];
+
+type MapWindow = { __mapInstance?: {
+  project: (p: [number, number]) => { x: number; y: number }; getCanvas: () => HTMLCanvasElement; getLayer: (id: string) => unknown } };
+
+/** Shown in the panel, or in its header on a phone. */
+const distance = (page: Page) => page.locator('[data-testid="planner-distance"]:visible');
+
+async function openTracer(page: Page) {
+  await page.context().route('**/heatmap-display.json*', (route) => route.fulfill({ json: { network_url: '/trace-network.bin' } }));
+  await page.context().route('**/trace-network.bin', (route) => route.fulfill({ body: NETWORK, contentType: 'application/octet-stream' }));
+  await page.goto(`${BASE_URL}/map?tracer=1&lat=42.94&lon=4.02&zoom=11`);
+  await expect(page.getByTestId('planner')).toBeVisible({ timeout: 20_000 });
+  // The layers of the drawing are on the map: it now listens to clicks.
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as MapWindow).__mapInstance?.getLayer('planner-line')), { timeout: 20_000 }).toBe(true);
+}
+
+async function tap(page: Page, column: number, row: number) {
+  const at = await page.evaluate((p) => {
+    const map = (window as unknown as MapWindow).__mapInstance!;
+    const box = map.getCanvas().getBoundingClientRect();
+    const { x, y } = map.project(p);
+    return { x: box.x + x, y: box.y + y };
+  }, place(column, row));
+  await page.mouse.click(at.x, at.y);
+}
+
+test('drawing a route: proposals on the traces, an edit, the GPX', async ({ page }) => {
+  await openTracer(page);
+  await page.getByTestId('planner-sport-route').click();
+  await tap(page, 0, 0);
+  await expect(page.getByTestId('planner-point')).toHaveCount(1);
+  await tap(page, 5, 5);
+  await expect(distance(page)).toHaveText(/^(19|20)\.\d km$/, { timeout: 20_000 });
+  await expect(page.getByTestId('planner-option-1')).toBeVisible();
+  await expect(page.getByTestId('planner-off-trace')).toHaveCount(0);
+
+  await page.getByTestId('planner-undo').click();
+  await expect(page.getByTestId('planner-point')).toHaveCount(1);
+  await tap(page, 5, 0);
+  await expect(distance(page)).toHaveText(/^(9|10)\.\d km$/);
+  // A tap on the line adds a point there, and changes nothing else.
+  await tap(page, 2.5, 0);
+  await expect(page.getByTestId('planner-point')).toHaveCount(3);
+  await expect(distance(page)).toHaveText(/^(9|10)\.\d km$/);
+
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('planner-gpx').click()]);
+  expect(download.suggestedFilename()).toMatch(/^Itineraire-de-10-km\.gpx$/);
+  const gpx = readFileSync(await download.path(), 'utf8');
+  expect(gpx.match(/<trkpt /g)!.length).toBeGreaterThan(300);
+});
+
+test('a drawn route is saved, changed and opened again', async ({ page }) => {
+  const api = await request.newContext();
+  const uid = `${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+  const registered = await api.post(`${API_URL}/auth/register`, {
+    data: { email: `test_${uid}@example.com`, password: 'testpassword123', username: `testuser_${uid}` },
+  });
+  expect(registered.status()).toBe(201);
+  const { access_token: token, user_id: userId } = await registered.json();
+  await page.context().addCookies([{ name: 'auth_token', value: token, url: API_URL }]);
+  await page.addInitScript((id) => { localStorage.setItem('user_id', id); }, userId);
+
+  await openTracer(page);
+  await page.getByTestId('planner-sport-route').click();
+  await tap(page, 2, 0);
+  await tap(page, 5, 0);
+  await expect(distance(page)).toHaveText(/^[56]\.\d km$/, { timeout: 20_000 });
+  await page.getByTestId('planner-save').click();
+  await page.getByTestId('planner-name').fill(`Sortie ${uid}`);
+  await page.getByTestId('planner-save-confirm').click();
+  await expect(page.getByTestId('planner-saved')).toBeVisible({ timeout: 20_000 });
+  const id = new URL(page.url()).searchParams.get('tracer')!;
+  // A connection of its own for each reading: the server closes the idle ones.
+  const read = async (headers: Record<string, string>) => (await request.newContext()).get(`${API_URL}/routes/${id}`, { headers });
+  const saved = await (await read({ Authorization: `Bearer ${token}` })).json();
+  expect(saved).toMatchObject({ name: `Sortie ${uid}`, visibility: 'private', sport: 'road' });
+  // Private: nobody else can read it.
+  expect((await read({})).status()).toBe(404);
+
+  await tap(page, 5, 2);
+  await expect(distance(page)).toHaveText(/^(9\.\d|10\.\d) km$/);
+  await page.getByTestId('planner-save').click();
+  await page.getByTestId('planner-save-confirm').click();
+  await expect(page.getByTestId('planner-saved')).toBeVisible({ timeout: 20_000 });
+
+  await page.reload();
+  await expect(distance(page)).toHaveText(/^(9\.\d|10\.\d) km$/, { timeout: 20_000 });
+  await expect(page.getByTestId('planner')).toContainText(`Sortie ${uid}`);
+  await expect(page.getByTestId('planner-point')).toHaveCount(3, { timeout: 20_000 });
+});
