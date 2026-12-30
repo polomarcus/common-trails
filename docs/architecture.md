@@ -64,10 +64,23 @@ flowchart LR
    consenties, masque les extrémités (`TRACE_MASK_METERS`, 200 m), applique le
    plancher `HEATMAP_MIN_USERS`, produit les couches `trails` + `heat_points`
    via tippecanoe, plus la pyramide raster et le GeoJSONL d'export.
+   Il produit aussi le **réseau de traces** `trace-network-<version>.bin` : le
+   graphe des chemins déjà parcourus, que le navigateur lit par plages pour
+   proposer des itinéraires. Un lien n'y existe que si quelqu'un est passé d'un
+   point à l'autre : deux routes qui se croisent sur un pont, deux branches d'un
+   lacet ou les deux côtés d'une coupure du GPS (plus de 300 m) ne sont pas reliés.
+   Deux passages à moins de 12 m et de direction voisine (25°) sont un seul chemin.
+   Mêmes traces masquées et même plancher que la carte ; aucun identifiant.
+   L'export écrit les sous-parcours dans un fichier temporaire, puis un autre
+   processus en fait le graphe (`backend/app/jobs/build_trace_network.py`) :
+   1,5 Go et 84 s pour 159 000 km synthétiques avec les 8 Go et 2 cœurs du job,
+   14 Mo publiés. S'il échoue, la heatmap se publie sans lui (erreur
+   `trace network: …` dans les logs) ; `HEATMAP_TRACE_NETWORK=false` le coupe.
 4. **Publication + pointeur.** Snapshot immuable
    `heatmap-display-<version>.pmtiles` → pointeur `heatmap-display.json` publié
    par **compare-and-set** sur `snapshot_started_at` → copie mutable → purge des
-   anciens snapshots. Des builds concurrents sont sans danger : un build plus
+   anciens snapshots et réseaux. Le pointeur annonce le réseau du même build
+   (`network_url`, absent s'il n'y en a pas). Des builds concurrents sont sans danger : un build plus
    ancien ne remplace jamais un pointeur plus récent
    (`_publish_pointer_cas`). Détails :
    [`heatmap-pipeline.md`](heatmap-pipeline.md#pmtiles-versioning-convention-phase-3).

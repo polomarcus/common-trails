@@ -274,3 +274,13 @@ def test_heatmap_rebuild_backstop_is_weekly_not_daily(gcloud_calls):
     schedule = _flag(updates[0], "schedule")
     assert schedule == "0 11 * * 6", f"rebuild backstop must stay weekly: {schedule!r}"
     assert _flag(updates[0], "time-zone") == "Europe/Paris"
+
+
+def test_the_heatmap_build_has_time_for_the_trace_network(gcloud_calls):
+    """It already took 49 of its 60 minutes before the network was added."""
+    from app.jobs.build_trace_network import MAX_SECONDS
+
+    job = "common-trails-build-pmtiles-prod"
+    asserted = [t for c in gcloud_calls if c[:4] == ["run", "jobs", "update", job] and (t := _flag(c, "task-timeout"))]
+    assert len(asserted) == 1
+    assert int(asserted[0].removesuffix("s")) >= 60 * 60 + MAX_SECONDS

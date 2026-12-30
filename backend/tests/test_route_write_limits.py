@@ -112,8 +112,10 @@ def test_malformed_waypoints_are_a_400(client, auth_headers, waypoints):
 
 
 def test_list_shows_the_version_geometry_of_a_route_without_one(client, auth_headers):
-    route_id = _route_id(client, auth_headers, geometry_geojson=None)
-    client.post(f"/routes/{route_id}/versions", json={"geometry_geojson": LINE}, headers=auth_headers)
+    route_id = _route_id(client, auth_headers)
+    with db_session.SessionLocal() as db:  # rows older than the column
+        db.get(Route, route_id).geometry_geojson = None
+        db.commit()
     listed = next(r for r in client.get("/routes").json() if r["id"] == route_id)
     assert json.loads(listed["geometry_geojson"])["coordinates"][0] == [3.0, 43.0]
 

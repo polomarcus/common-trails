@@ -26,6 +26,9 @@ Champs utiles (`_upload_to_export_bucket`, `backend/app/jobs/build_pmtiles.py`) 
 - `captured_at` — heure de publication.
 - `latest` / `latest_url` — snapshot immuable que `/map` charge.
 - `k_anonymity` — plancher réellement appliqué (`HEATMAP_MIN_USERS` en raw).
+- `network_url` — réseau de traces du même build, pour les itinéraires. Absent si sa
+  construction a échoué (chercher `trace network:` dans les logs du job) ou si elle est
+  coupée (`HEATMAP_TRACE_NETWORK=false`).
 
 ## 2. Lancer le build à la main
 
@@ -39,7 +42,7 @@ gcloud run jobs executions list --job=common-trails-build-pmtiles-prod --region=
 
 Le job porte déjà l'env raw (`job_env_for` dans `scripts/deploy-prod.sh`) :
 `HEATMAP_MIN_USERS=1`, `TRACE_MASK_METERS=200`, `HEATMAP_RAW_BBOX`,
-`HEATMAP_RASTER_PYRAMID=true`, `HEATMAP_PUBLIC_BASE_URL`, `HEATMAP_GCS_BUCKET`. Ne pas passer
+`HEATMAP_RASTER_PYRAMID=true`, `HEATMAP_TRACE_NETWORK=true`, `HEATMAP_PUBLIC_BASE_URL`, `HEATMAP_GCS_BUCKET`. Ne pas passer
 d'overrides d'env à la main : le prochain déploiement réasserte ces valeurs.
 
 ## 3. Builds concurrents : sans danger
@@ -77,7 +80,7 @@ Si le pointeur n'a pas bougé :
 
 ## Notes
 
-- Chaque build réussi purge les anciens snapshots immuables (garde le sien,
-  celui du pointeur et ceux créés après son départ) : une trace supprimée ne
-  survit pas dans un vieux snapshot sur notre bucket.
+- Chaque build réussi purge les anciens snapshots immuables et les anciens réseaux
+  de traces (garde les siens, ceux du pointeur et ceux créés après son départ) : une
+  trace supprimée ne survit pas dans un vieux fichier sur notre bucket.
 - Dev local : voir [`../local-testing.md`](../local-testing.md) §3.
