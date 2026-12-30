@@ -710,6 +710,7 @@ from app.api.me_heatmap import router as me_heatmap_router
 from app.api.me_stats import router as me_stats_router
 from app.api.notifications import router as notifications_router
 from app.api.path_ids import reject_malformed_path_ids
+from app.api.reminders import router as reminders_router
 from app.api.routes import router as routes_router
 from app.api.share import router as share_router
 from app.api.shared_heatmap import SharedHeatmapCORSMiddleware
@@ -822,6 +823,7 @@ app.include_router(me_stats_router)
 app.include_router(me_activities_router)
 app.include_router(me_heatmap_router)
 app.include_router(notifications_router)
+app.include_router(reminders_router)
 app.include_router(tags_export_router)
 app.include_router(share_router)
 app.include_router(shared_heatmap_router)

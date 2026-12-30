@@ -45,6 +45,7 @@ export default defineConfig({
       'lib/__tests__/my-heatmap-file.test.ts',
       'lib/__tests__/my-heatmap-share.test.tsx',
       'lib/__tests__/contribution-dropzone.test.tsx',
+      'lib/__tests__/archive-reminder.test.tsx',
       'lib/__tests__/safe-redirect.test.ts',
       'lib/__tests__/email-login-form.test.tsx',
       'lib/__tests__/map-activities-notice.test.tsx',

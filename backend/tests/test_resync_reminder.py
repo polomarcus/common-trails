@@ -1,7 +1,7 @@
-"""Real execute-and-assert tests for the yearly re-sync reminder job
-(``app.jobs.resync_reminder``).
+"""Real execute-and-assert tests for the yearly re-sync reminder
+(``app.jobs.resync_reminder``; the two other reminders: ``test_reminders.py``).
 
-Drives the REAL selection query + ``send_resync_reminders`` against the seeded
+Drives the REAL selection query + ``send_reminders`` against the seeded
 PostGIS DB (``send_email`` is monkeypatched so no mail leaves). Asserts the
 staleness / cadence / synthetic-address gating and the stamp-on-success
 semantics. Non-destructive: synthetic user_ids + a ``finally`` deleting exactly
@@ -14,6 +14,7 @@ from sqlalchemy import text as sa_text
 
 from app.db.session import SessionLocal
 from app.jobs import resync_reminder
+from app.services import reminders
 from app.services.email import render_resync_reminder_email
 
 _GEO = '{"type":"LineString","coordinates":[[3.0,43.6],[3.1,43.6]]}'
@@ -100,7 +101,7 @@ def test_selection_gates_stale_fresh_reminded_and_synthetic(monkeypatch):
         _mk_activity(db, noncommunity, uploaded_days_ago=210, source="strava_api")  # not eligible
         db.commit()
 
-        selected = {e for _id, e in resync_reminder._select_stale_contributors(db, stale_months=6)}
+        selected = {r.email for r in reminders.due_resync(db, stale_months=6)}
         stale_email = db.execute(sa_text("SELECT email FROM users WHERE id = :i"), {"i": stale}).scalar()
         assert stale_email in selected
         for other in (fresh, reminded, synth, noncommunity):
@@ -115,7 +116,7 @@ def test_send_stamps_on_success_only(monkeypatch):
     """A successful send stamps last_resync_reminder_at; a failure does not."""
     calls = []
     monkeypatch.setattr(resync_reminder, "send_email",
-                        lambda to, subject, html: (calls.append(to), True)[1])
+                        lambda to, subject, html, headers: (calls.append(to), True)[1])
     db = SessionLocal()
     uids = []
     try:
@@ -124,14 +125,14 @@ def test_send_stamps_on_success_only(monkeypatch):
         _mk_activity(db, u, uploaded_days_ago=240)
         db.commit()
 
-        res = resync_reminder.send_resync_reminders(stale_months=6)
-        assert res["sent"] >= 1
+        res = resync_reminder.send_reminders(stale_months=6)["resync"]
+        assert res.sent >= 1
         stamped = db.execute(
             sa_text("SELECT last_resync_reminder_at FROM users WHERE id = :i"), {"i": u}
         ).scalar()
         assert stamped is not None, "successful send must stamp last_resync_reminder_at"
         # Now stale-but-just-reminded → no longer selected.
-        again = {e for _id, e in resync_reminder._select_stale_contributors(db, stale_months=6)}
+        again = {r.email for r in reminders.due_resync(db, stale_months=6)}
         my_email = db.execute(sa_text("SELECT email FROM users WHERE id = :i"), {"i": u}).scalar()
         assert my_email not in again
     finally:
@@ -140,7 +141,7 @@ def test_send_stamps_on_success_only(monkeypatch):
 
 
 def test_send_failure_does_not_stamp(monkeypatch):
-    monkeypatch.setattr(resync_reminder, "send_email", lambda to, subject, html: False)
+    monkeypatch.setattr(resync_reminder, "send_email", lambda to, subject, html, headers: False)
     db = SessionLocal()
     uids = []
     try:
@@ -149,8 +150,8 @@ def test_send_failure_does_not_stamp(monkeypatch):
         _mk_activity(db, u, uploaded_days_ago=240)
         db.commit()
 
-        res = resync_reminder.send_resync_reminders(stale_months=6)
-        assert res["failed"] >= 1 and res["sent"] == 0
+        res = resync_reminder.send_reminders(stale_months=6)["resync"]
+        assert res.failed >= 1 and res.sent == 0
         stamped = db.execute(
             sa_text("SELECT last_resync_reminder_at FROM users WHERE id = :i"), {"i": u}
         ).scalar()
@@ -163,7 +164,7 @@ def test_send_failure_does_not_stamp(monkeypatch):
 def test_dry_run_neither_sends_nor_stamps(monkeypatch):
     calls = []
     monkeypatch.setattr(resync_reminder, "send_email",
-                        lambda to, subject, html: (calls.append(to), True)[1])
+                        lambda to, subject, html, headers: (calls.append(to), True)[1])
     db = SessionLocal()
     uids = []
     try:
@@ -172,8 +173,8 @@ def test_dry_run_neither_sends_nor_stamps(monkeypatch):
         _mk_activity(db, u, uploaded_days_ago=240)
         db.commit()
 
-        res = resync_reminder.send_resync_reminders(stale_months=6, dry_run=True)
-        assert res["dry_run"] is True and not calls
+        res = resync_reminder.send_reminders(stale_months=6, dry_run=True)["resync"]
+        assert res.due >= 1 and not calls
         stamped = db.execute(
             sa_text("SELECT last_resync_reminder_at FROM users WHERE id = :i"), {"i": u}
         ).scalar()
@@ -185,7 +186,7 @@ def test_dry_run_neither_sends_nor_stamps(monkeypatch):
 
 def test_reminder_email_is_bilingual():
     """One email, FR then EN — subject + both bodies present, self-contained."""
-    subject, html = render_resync_reminder_email()
+    subject, html = render_resync_reminder_email("https://chemins-communs.fr/email/unsubscribe?token=t")
     assert "🚴" in subject and "missing" in subject.lower()
     assert "carte communautaire" in html          # FR body
     assert "community map" in html                 # EN body
@@ -200,7 +201,7 @@ def test_default_cadence_is_once_a_year(monkeypatch):
     a contributor stale for 7 months, or reminded 7 months ago, is left alone."""
     sent: list[str] = []
     monkeypatch.setattr(resync_reminder, "send_email",
-                        lambda to, subject, html: sent.append(to) or True)
+                        lambda to, subject, html, headers: sent.append(to) or True)
     assert resync_reminder.DEFAULT_STALE_MONTHS == 12
     db = SessionLocal()
     uids = []
@@ -208,9 +209,12 @@ def test_default_cadence_is_once_a_year(monkeypatch):
         seven_months = _mk_user(db, f"m7-{uuid.uuid4().hex[:8]}@example.com", reminded_days_ago=None)
         reminded_7mo = _mk_user(db, f"r7-{uuid.uuid4().hex[:8]}@example.com", reminded_days_ago=210)
         over_a_year = _mk_user(db, f"y1-{uuid.uuid4().hex[:8]}@example.com", reminded_days_ago=None)
-        uids = [seven_months, reminded_7mo, over_a_year]
+        # The job runs every day: "a year" must not mean 360 days.
+        reminded_362d = _mk_user(db, f"r362-{uuid.uuid4().hex[:8]}@example.com", reminded_days_ago=362)
+        uids = [seven_months, reminded_7mo, over_a_year, reminded_362d]
         _mk_activity(db, seven_months, uploaded_days_ago=210)
         _mk_activity(db, reminded_7mo, uploaded_days_ago=500)
+        _mk_activity(db, reminded_362d, uploaded_days_ago=500)
         _mk_activity(db, over_a_year, uploaded_days_ago=400)
         db.commit()
         emails = {
@@ -218,11 +222,12 @@ def test_default_cadence_is_once_a_year(monkeypatch):
             for u in uids
         }
 
-        resync_reminder.send_resync_reminders()  # defaults, like the prod job
+        resync_reminder.send_reminders()  # defaults, like the prod job
 
         assert emails[over_a_year] in sent
         assert emails[seven_months] not in sent
         assert emails[reminded_7mo] not in sent
+        assert emails[reminded_362d] not in sent
     finally:
         _cleanup(db, uids)
         db.close()

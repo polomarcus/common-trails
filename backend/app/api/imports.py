@@ -868,7 +868,7 @@ async def complete_strava_archive(
     run (unconfigured / transient failure), ``enqueue`` stays ``"scheduled"``
     and the daily backstop scheduler drains the row.
     """
-    from app.db.models import PendingArchive
+    from app.db.models import PendingArchive, User
     from app.db.session import SessionLocal
     from app.services import archive_intake
 
@@ -911,6 +911,10 @@ async def complete_strava_archive(
             .filter(PendingArchive.id == row.id, PendingArchive.status == "awaiting_upload")
             .update({PendingArchive.status: "uploaded"}, synchronize_session=False)
         )
+        if flipped == 1:
+            # The archive is here: the reminder to drop it has no object left.
+            db.query(User).filter(User.id == current_user.user_id).update(
+                {User.archive_reminder_due_at: None}, synchronize_session=False)
         db.commit()
         if flipped != 1:
             db.expire_all()

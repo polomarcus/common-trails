@@ -59,12 +59,17 @@ class TestMaskedRecipients:
 
     def test_resync_reminder_logs_masked_addresses(self, monkeypatch, caplog):
         from app.jobs import resync_reminder
+        from app.services import reminders
 
-        monkeypatch.setattr(resync_reminder, "_select_stale_contributors", lambda db, months: [("u1", ADDRESS)])
-        monkeypatch.setattr(resync_reminder, "send_email", lambda *a: False)
+        due = [reminders.Recipient("u1", ADDRESS)]
+        monkeypatch.setattr(reminders, "due_archive", lambda db: due)
+        monkeypatch.setattr(reminders, "due_first_upload", lambda db: due)
+        monkeypatch.setattr(reminders, "due_resync", lambda db, months: due)
+        monkeypatch.setattr(reminders, "unsubscribe_token", lambda db, user_id: "t")
+        monkeypatch.setattr(resync_reminder, "send_email", lambda *a, **k: False)
         with caplog.at_level(logging.INFO, logger="app.jobs.resync_reminder"):
-            resync_reminder.send_resync_reminders(dry_run=True)
-            resync_reminder.send_resync_reminders(dry_run=False)
+            resync_reminder.send_reminders(dry_run=True)
+            resync_reminder.send_reminders(dry_run=False)
         assert ADDRESS not in caplog.text
         assert "j***@example.org" in caplog.text
 

@@ -181,7 +181,7 @@ IMAGE="${REPO}/api:${IMAGE_TAG}"
 JOBS=(
   "common-trails-build-pmtiles-${ENV}"          # heatmap-display.pmtiles from RAW activities (raw-trace pivot)
   "common-trails-ingest-pending-archives-${ENV}" # drain uploaded archives (signed-URL flow) → manual_upload activities
-  "common-trails-resync-reminder-${ENV}"        # monthly "re-export + re-upload your data" reminder email (stale contributors)
+  "common-trails-resync-reminder-${ENV}"        # daily: the reminder emails that are due (archive, first upload, yearly re-sync)
 )
 
 # ── The COMPLETE, authoritative non-secret env set ───────────────────────────
@@ -627,8 +627,11 @@ job_env_for() {
     # The re-sync reminder emailer: EMAIL_FROM so the reminder is sent from our
     # verified domain (not Resend's onboarding sender). RESEND_API_KEY is a
     # SECRET (job_secrets_for).
+    # FIRST_UPLOAD_REMINDER: the one email to confirmed accounts without any ride.
+    # Off until Paul says go: it writes to all of them, 50 a day at most. Check
+    # who is due first: run the job with `--dry-run` (docs/prod-deploy.md).
     "common-trails-resync-reminder-${ENV}")
-      echo "EMAIL_FROM=Chemins Communs <no-reply@chemins-communs.fr>" ;;
+      echo "EMAIL_FROM=Chemins Communs <no-reply@chemins-communs.fr>,FIRST_UPLOAD_REMINDER=false" ;;
     # The PMTiles builder MUST carry the raw-display knobs — the env-vars-file
     # above only reaches the SERVICES, and this JOB is what actually writes
     # heatmap-display.pmtiles to GCS. Same values as the service block.
@@ -712,7 +715,7 @@ job_secrets_for() {
 # (e.g. the api/jobs SAs' run.developer used by the event-driven triggers).
 #   drain   ← common-trails-drain-archives-daily-prod     (0 3 * * *)
 #   build   ← common-trails-rebuild-pmtiles-daily-prod    (0 11 * * 6 Paris — weekly, see §4)
-#   reminder← common-trails-resync-reminder-monthly-prod  (0 9 1 * *)
+#   reminder← common-trails-resync-reminder-monthly-prod  (0 9 * * * Paris — daily, see §4)
 job_scheduler_invoker_for() {
   case "$1" in
     "common-trails-ingest-pending-archives-${ENV}"|"common-trails-build-pmtiles-${ENV}"|"common-trails-resync-reminder-${ENV}")
@@ -788,19 +791,22 @@ done
 # so the scheduler is only a backstop. A full rebuild every day costs too much;
 # Saturday 11:00 Paris is enough (daytime, so a failed run is spotted quickly). The resource keeps its historical "-daily-" name
 # (renaming = delete + recreate). Idempotent; skipped if it doesn't exist.
-REBUILD_SCHEDULER="common-trails-rebuild-pmtiles-daily-prod"
-REBUILD_SCHEDULE="0 11 * * 6"
-if gcloud scheduler jobs describe "$REBUILD_SCHEDULER" --project="$PROJECT" --location="$REGION" >/dev/null 2>&1; then
-  if gcloud scheduler jobs update http "$REBUILD_SCHEDULER" --project="$PROJECT" --location="$REGION" \
-        --schedule="$REBUILD_SCHEDULE" --time-zone="Europe/Paris" >/dev/null 2>&1; then
-    echo "   ✓ scheduler ${REBUILD_SCHEDULER}: schedule asserted → ${REBUILD_SCHEDULE} (weekly)"
+assert_schedule() {  # <scheduler> <cron>, Paris time
+  if ! gcloud scheduler jobs describe "$1" --project="$PROJECT" --location="$REGION" >/dev/null 2>&1; then
+    echo "   ! scheduler $1: does not exist — SKIPPED"
+  elif gcloud scheduler jobs update http "$1" --project="$PROJECT" --location="$REGION" \
+        --schedule="$2" --time-zone="Europe/Paris" >/dev/null 2>&1; then
+    echo "   ✓ scheduler $1: schedule asserted → $2"
   else
-    echo "   ✗ scheduler ${REBUILD_SCHEDULER}: schedule update FAILED" >&2
+    echo "   ✗ scheduler $1: schedule update FAILED" >&2
     sync_failures=$((sync_failures + 1))
   fi
-else
-  echo "   ! scheduler ${REBUILD_SCHEDULER}: does not exist — SKIPPED"
-fi
+}
+assert_schedule "common-trails-rebuild-pmtiles-daily-prod" "0 11 * * 6"
+# Reminder emails: DAILY (historical "-monthly-" name kept, same reason). The date
+# promised by the "remind me in 3 days" button depends on it; nobody gets more
+# emails for it, each reminder is stamped on the account.
+assert_schedule "common-trails-resync-reminder-monthly-prod" "0 9 * * *"
 
 echo "──────────────────────────────────────────────────────────────────────"
 if [[ "$sync_failures" -gt 0 ]]; then

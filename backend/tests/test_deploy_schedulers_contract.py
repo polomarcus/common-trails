@@ -189,6 +189,20 @@ def test_deploy_needs_no_operator_input(tmp_path):
     assert "STRAVA" not in proc.stderr
 
 
+def test_reminder_job_runs_daily_and_keeps_first_upload_off(gcloud_calls):
+    """The date shown by "remind me in 3 days" needs a DAILY run (it was monthly),
+    and the first mass email waits for an explicit decision."""
+    schedules = {
+        c[4]: _flag(c, "schedule") for c in gcloud_calls if c[:4] == ["scheduler", "jobs", "update", "http"]
+    }
+    assert schedules == {
+        "common-trails-rebuild-pmtiles-daily-prod": "0 11 * * 6",
+        "common-trails-resync-reminder-monthly-prod": "0 9 * * *",
+    }
+    env = _job_env_update(gcloud_calls, "common-trails-resync-reminder-prod")
+    assert "FIRST_UPLOAD_REMINDER=false" in env
+
+
 def test_drain_job_carries_public_heatmap_base_url(gcloud_calls):
     """P2-1: the "traces on the map" email builds the calque URL from
     HEATMAP_PUBLIC_BASE_URL; the drain job must carry the first-party tiles base."""
