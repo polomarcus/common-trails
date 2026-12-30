@@ -20,7 +20,7 @@ export interface Plan {
 
 export const EMPTY_PLAN: Plan = { points: [], legs: [], choice: null, nextId: 1 };
 
-/** `no-trace`: nobody went that way in this sport, the leg is a straight line. */
+/** `no-trace`: nobody went that way in this sport, (part of) the leg is a straight line. */
 export type PlanNotice = 'no-trace' | PlannerFailure | null;
 
 export interface Edited { plan: Plan; notice: PlanNotice }
@@ -37,9 +37,13 @@ export interface EditContext {
 /** Shorter than this, other ways are not worth a choice. */
 const CHOICE_FROM_M = 1500;
 const PROPOSALS = 3;
+/** A straight join to the traces longer than this is worth a word. */
+const LONG_JOIN_M = 300;
 
 const metres = (a: LngLat, b: LngLat) => computeDistance(a[0], a[1], b[0], b[1]);
 const done = (plan: Plan, notice: PlanNotice = null): Edited => ({ plan, notice });
+const noticeOf = (legs: Leg[]): PlanNotice => (
+  legs.some((leg) => planPieces([leg]).some((piece) => !piece.onTrace && lineMetres(piece.line) > LONG_JOIN_M)) ? 'no-trace' : null);
 const lastPoint = (plan: Plan): PlanPoint | undefined => plan.points[plan.points.length - 1];
 
 async function snapped(at: LngLat, ctx: EditContext): Promise<LngLat> {
@@ -68,7 +72,7 @@ export async function appendPoint(plan: Plan, at: LngLat, ctx: EditContext, avoi
     ...next,
     legs: [...plan.legs, options[0]],
     choice: options.length > 1 ? { leg: plan.legs.length, options, picked: 0 } : null,
-  });
+  }, noticeOf(options));
 }
 
 /** Closes the loop, by another way when there is one. */
@@ -114,8 +118,9 @@ async function moveOne(plan: Plan, index: number, at: LngLat, ctx: EditContext):
   if (!ctx.follow) return done(withLegs(straight()));
   const reply = await ctx.ask({ op: 'move', sport: ctx.sport, before, after, via });
   if (!reply.ok) return done(plan, reply.failure);
-  const offTrace = reply.answer.some((leg, side) => leg && (leg.straight ? !(side ? after : before)!.straight : false));
-  return done(withLegs(reply.answer), offTrace ? 'no-trace' : null);
+  // A leg that was drawn straight on purpose needs no word.
+  const followed = reply.answer.filter((leg, side): leg is Leg => !!leg && !(side ? after : before)!.straight);
+  return done(withLegs(reply.answer), noticeOf(followed));
 }
 
 /** Puts a point on the line, without changing the line. */
@@ -153,7 +158,7 @@ export async function removePoint(plan: Plan, index: number, ctx: EditContext): 
   if (!ctx.follow || (before.straight && after.straight)) return done(replace(straight));
   const reply = await ctx.ask({ op: 'merge', sport: ctx.sport, before, after });
   if (!reply.ok) return done(plan, reply.failure);
-  return done(replace(reply.answer), reply.answer.straight ? 'no-trace' : null);
+  return done(replace(reply.answer), noticeOf([reply.answer]));
 }
 
 /** Same line, other way round. */

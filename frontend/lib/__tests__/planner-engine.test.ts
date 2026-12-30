@@ -137,10 +137,25 @@ describe('edits', () => {
     expect(Math.min(...west.map(([, north]) => north))).toBeGreaterThan(580);
   });
 
+  it('a place off the traces: follows them as near as they go, then straight, and says so', async () => {
+    const ctx = editing([DIRECT]);
+    const start = await appendPoint(EMPTY_PLAN, at(-3000, 0), ctx);
+    const { plan, notice } = await appendPoint(start.plan, at(2500, 1800), ctx);
+    expect(notice).toBe('no-trace');
+    expect(offTraceMetres(plan)).toBeGreaterThan(1750);
+    expect(offTraceMetres(plan)).toBeLessThan(2000);
+    // The traces would be the longer part off them: straight there.
+    const near = await appendPoint(start.plan, at(-2000, 1800), ctx);
+    expect(near).toMatchObject({ notice: 'no-trace', plan: { legs: [{ straight: true }] } });
+    // A short join (a car park beside the path) needs no warning.
+    expect((await appendPoint(start.plan, at(2500, 200), ctx)).notice).toBeNull();
+  });
+
   it('moving a point where nobody went says so, and keeps the drawing joined', async () => {
     const ctx = editing(LADDER);
     const plan = insertPoint(await draw(ctx, [-3000, 0], [3000, 0]), at(500, 0))!.plan;
-    const { plan: moved } = await movePoint(plan, 1, at(500, 3500), ctx);
+    const { plan: moved, notice } = await movePoint(plan, 1, at(500, 3500), ctx);
+    expect(notice).toBe('no-trace');
     expect(offTraceMetres(moved)).toBeGreaterThan(2000);
     for (let i = 0; i < moved.legs.length; i++) {
       const { line } = moved.legs[i];

@@ -235,11 +235,12 @@ export default function PlannerPanel(props: PlannerPanelProps) {
           <div className="planner-note warn" data-testid={`planner-notice-${notice}`}>{t(`planner.notice.${notice}`)}</div>
         ) : busy ? (
           <span data-testid="planner-busy" style={{ color: '#4b5563' }}>{t('planner.searching')}</span>
-        ) : plan.choice ? (
-          <span style={{ fontWeight: 700 }}>{t('planner.choice', { n: plan.choice.options.length })}</span>
-        ) : hint && !(restored && drawn && !state.canUndo) && <span style={{ color: '#4b5563' }}>{hint}</span>}
+        ) : !plan.choice && hint && !(restored && drawn && !state.canUndo) && <span style={{ color: '#4b5563' }}>{hint}</span>}
       </div>
 
+      {plan.choice && (
+        <div role="status" style={{ marginTop: 6, fontWeight: 700 }}>{t('planner.choice', { n: plan.choice.options.length })}</div>
+      )}
       {plan.choice && (
         <div className="planner-row" style={{ marginTop: 6 }} role="group" aria-label={t('planner.choice', { n: plan.choice.options.length })}>
           {plan.choice.options.map((leg, option) => (

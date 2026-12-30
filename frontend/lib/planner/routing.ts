@@ -4,9 +4,12 @@ import { straightLeg, type Leg, type LngLat } from '@/lib/planner/types';
 /** A click this close to a trace means that trace. */
 export const SNAP_M = 60;
 /** How far a point may be from the first trace, tried in turn. */
-const REACH_M = [SNAP_M, 150, 300, 600, 1200];
+const REACH_M = [SNAP_M, 150, 300, 600, 1200, 2500, 5000];
 /** Traces almost as close as the nearest one are all possible starts. */
 const REACH_SLACK_M = 40;
+const REACH_SLACK = 0.2;
+/** Off the traces for more than this share of the crow's way: straight there is simpler. */
+const MAX_JOINS = 0.6;
 /** A join longer than this is off the traces, and shown as such. */
 const GAP_M = 30;
 /** Two proposals share less than this. */
@@ -36,8 +39,8 @@ function access(g: Graph, point: XY): Map<number, number> {
   for (const reach of REACH_M) {
     const around = nodesAround(g, point[0], point[1], reach);
     if (!around.length) continue;
-    const nearest = Math.min(...around.map(([, metres]) => metres));
-    return new Map(around.filter(([, metres]) => metres <= nearest + REACH_SLACK_M)
+    const nearest = around.reduce((least, [, metres]) => Math.min(least, metres), Infinity);
+    return new Map(around.filter(([, metres]) => metres <= nearest + Math.max(REACH_SLACK_M, REACH_SLACK * nearest))
       .map(([node, metres]) => [node, 3 * metres]));
   }
   return new Map();
@@ -109,9 +112,11 @@ export function proposeLegs(g: Graph, from: LngLat, to: LngLat, count: number, a
   for (let attempt = 0; attempt < count + 3 && found.length < count; attempt++) {
     const path = findPath(g, sources, targets, attempt || avoid.length ? penalty : undefined);
     if (!path) break;
-    const metres = lengthOf(nodeLine(g, path));
+    const line = nodeLine(g, path);
+    if (distance(a, line[0]) + distance(line[line.length - 1], b) > MAX_JOINS * crow) break;
+    const metres = lengthOf(line);
     if (found.length && metres > MAX_DETOUR * found[0].metres) break;
-    const along = nodesAlong(g, nodeLine(g, path), SAME_PATH_M);
+    const along = nodesAlong(g, line, SAME_PATH_M);
     const shared = Math.max(0, ...found.map((other) => (
       path.reduce((sum, node) => sum + other.along[node], 0) / path.length)));
     if (shared < MAX_SHARED) found.push({ path, metres, along });
