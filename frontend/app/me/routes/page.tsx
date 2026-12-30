@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import RouteCard from '@/components/RouteCard';
 import { field, select, tapPrimary, tapSecondary } from '@/components/route/tap-styles';
+import EmailLoginForm from '@/components/EmailLoginForm';
 import TopNav from '@/components/TopNav';
 import { ApiError } from '@/lib/api-client';
 import { isAuthenticated } from '@/lib/auth';
@@ -88,8 +89,8 @@ export default function MeRoutesPage() {
 
         {state === 'signedOut' && (
           <div data-testid="me-routes-signed-out" style={panel}>
-            <p>{t('meRoutes.loginRequired')}</p>
-            <Link href="/?redirect=/me/routes" style={{ ...tapSecondary, padding: '10px 18px' }}>{t('nav.login')}</Link>
+            {/* Here, and not on the home page: that one takes an expired session for a valid one. */}
+            <EmailLoginForm variant="light" redirect="/me/routes" intro={<p style={{ marginBottom: 12 }}>{t('meRoutes.loginRequired')}</p>} />
           </div>
         )}
 

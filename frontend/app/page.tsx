@@ -8,7 +8,7 @@ import PlaceSearch from '@/components/PlaceSearch';
 import EmailLoginForm from '@/components/EmailLoginForm';
 import { HERO_MAP_CENTER, HERO_MAP_ZOOM, DFCI_COLOR, DFCI_COLOR_WHITE, DFCI_LINE_WIDTH, DFCI_DASH_ARRAY, DFCI_MIN_ZOOM } from '@/lib/routing-style';
 import { API_URL } from '@/lib/api-client';
-import { isAuthenticated, clearAuthState } from '@/lib/auth';
+import { isAuthenticated, leaveAccount } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
 import { calqueStyleUrl } from '@/lib/calque';
 import { fetchCommunityStats, getPmtilesUrl } from '@/lib/cdn-cache';
@@ -190,7 +190,7 @@ export default function HomePage() {
     try {
       await fetch(`${API_URL}/auth/logout`, { method: 'DELETE', credentials: 'include' });
     } catch { /* best-effort */ }
-    clearAuthState();
+    leaveAccount();
     setLoggedIn(false);
   };
 

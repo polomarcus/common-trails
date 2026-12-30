@@ -228,3 +228,27 @@ describe('withStructures', () => {
     expect(withStructures(raw, [])).toBe(raw);
   });
 });
+
+describe('factsWithin (a file about to be made)', () => {
+  it('keeps the altitudes that came, even when the ground never does', async () => {
+    const altimetry = fetch;
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => (
+      url.includes('altimetrie') ? altimetry(url, init) : new Promise(() => {}))); // tiles: no answer
+    ground = (x) => 100 + x * 0.05;
+    const { factsWithin } = await import('@/lib/planner/route-facts');
+    const { relief, surface } = await settle(factsWithin(eastward(4000), 12_000, 4_000));
+    expect(relief!.ascentM).toBeGreaterThan(190);
+    expect(surface).toBeNull();
+  });
+
+  it('has the time to ask for the altitudes of 200 km', async () => {
+    reply = async (lons) => {
+      await new Promise((r) => setTimeout(r, 200));
+      return answer(lons.map(() => 100));
+    };
+    const { factsWithin } = await import('@/lib/planner/route-facts');
+    const line = eastward(200_000);
+    const { relief } = await settle(factsWithin(line, 12_000, 4_000));
+    expect(relief!.elevations).toHaveLength(line.length);
+  });
+});

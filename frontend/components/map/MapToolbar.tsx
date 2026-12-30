@@ -565,13 +565,15 @@ export default function MapToolbar(props: MapToolbarProps) {
           });
         }}
         data-testid="toggle-explore-mode"
+        disabled={drawing} // the map belongs to the drawing
         style={{
           padding: '3px 10px',
           borderRadius: 5,
           border: `1px solid ${exploreMode ? '#3b82f6' : '#ccc'}`,
           background: exploreMode ? '#3b82f6' : '#fafafa',
           color: exploreMode ? '#fff' : '#3b82f6',
-          cursor: 'pointer',
+          opacity: drawing ? 0.4 : 1,
+          cursor: drawing ? 'default' : 'pointer',
           fontSize: 12,
           fontWeight: 600,
           whiteSpace: 'nowrap',
@@ -606,7 +608,9 @@ export default function MapToolbar(props: MapToolbarProps) {
         <button
           onClick={() => {
             if (!getToken()) {
-              router.push('/?redirect=/map');
+              // Back to the drawing in progress, if there is one.
+              const tracer = new URLSearchParams(window.location.search).get('tracer');
+              router.push(`/?redirect=${encodeURIComponent(tracer ? `/map?tracer=${tracer}` : '/map')}`);
             } else {
               setShowUserMenu((v) => !v);
             }

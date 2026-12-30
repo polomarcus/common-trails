@@ -25,11 +25,22 @@ export interface SessionState {
   dirty: boolean;
 }
 
-export interface SavedRoute { id: string; visibility: Visibility; sport: string }
+/** `name`: the one in the account. The drawing may have been renamed since. */
+export interface SavedRoute { id: string; name: string; visibility: Visibility; sport: string }
 
 export type SessionContent = Pick<SessionState, 'plan' | 'sport' | 'name' | 'route' | 'copiedFrom' | 'dirty'>;
 
+/** Whose drawing it is. "Clear" starts another one, "undo" comes back to the first. */
+type Identity = Pick<SessionState, 'name' | 'route' | 'copiedFrom' | 'dirty'>;
+const NOBODYS: Identity = { name: '', route: null, copiedFrom: null, dirty: false };
+/** One step of the history. `identity`: when the step changed it. */
+interface Step { plan: Plan; identity?: Identity }
+interface WaitingEdit { dropped: boolean; drop: () => void }
+
 const HISTORY_LENGTH = 100;
+
+/** Under which name a drawing is kept and found again: its route, or the one it copies. Null = a new one. */
+export const drawingKey = ({ route, copiedFrom }: Identity): string | null => route?.id ?? copiedFrom;
 
 /**
  * One drawing session. Edits run one after the other, each on the result of the
@@ -41,12 +52,14 @@ export class PlannerSession {
     plan: EMPTY_PLAN, sport: 'offroad', follow: true, busy: false, notice: null,
     canUndo: false, canRedo: false, name: '', route: null, copiedFrom: null, dirty: false,
   };
-  private past: Plan[] = [];
-  private future: Plan[] = [];
+  private past: Step[] = [];
+  private future: Step[] = [];
   private queue: Promise<void> = Promise.resolve();
-  private pending = 0;
-  /** Bumped to drop the edits still waiting. */
-  private generation = 0;
+  private waiting: WaitingEdit[] = [];
+  /** Ways picked while an edit was running on the plan before them. */
+  private picked: [Plan['choice'], number][] = [];
+  /** Another number = another drawing: an answer about the first one is not for it. */
+  drawing = 0;
   private listeners = new Set<() => void>();
 
   constructor(private readonly ask: AskPlanner) {}
@@ -63,34 +76,52 @@ export class PlannerSession {
     for (const listener of this.listeners) listener();
   }
 
+  private identity(): Identity {
+    const { name, route, copiedFrom, dirty } = this.state;
+    return { name, route, copiedFrom, dirty };
+  }
+
   /** Records a new plan as one step that "undo" takes back. */
   private commit(plan: Plan, notice: PlanNotice): void {
     if (plan === this.state.plan) { this.set({ notice }); return; }
-    this.past = [...this.past, this.state.plan].slice(-HISTORY_LENGTH);
+    this.past = [...this.past, { plan: this.state.plan }].slice(-HISTORY_LENGTH);
     this.future = [];
     this.set({ plan, notice, dirty: true });
   }
 
   /** Runs an edit after the ones already waiting. */
   private edit(reach: number, run: (plan: Plan, ctx: EditContext) => Promise<Edited> | Edited): Promise<void> {
-    const { generation } = this;
-    this.pending++;
+    let stop = () => {};
+    const stopped = new Promise<null>((resolve) => { stop = () => resolve(null); });
+    const edit: WaitingEdit = { dropped: false, drop: () => { edit.dropped = true; stop(); } };
+    this.waiting.push(edit);
     this.set({ busy: true });
     this.queue = this.queue.then(async () => {
-      if (generation !== this.generation) return;
+      if (edit.dropped) return;
       const { sport, follow, plan } = this.state;
-      const edited = await run(plan, { ask: this.ask, sport, follow, reach });
-      if (generation === this.generation) this.commit(edited.plan, edited.notice);
+      this.picked = [];
+      // Dropped while it runs: the next one does not wait for an answer nobody wants.
+      const edited = await Promise.race([run(plan, { ask: this.ask, sport, follow, reach }), stopped]);
+      if (!edited || edit.dropped) return;
+      if (edited.plan === plan) this.set({ notice: edited.notice });
+      else this.commit(this.picked.reduce((done, [choice, option]) => pickOption(done, option, choice), edited.plan), edited.notice);
     }).catch((error) => {
       console.error('[planner] edit failed:', error);
     }).finally(() => {
-      this.pending--;
-      this.set({ busy: this.pending > 0 });
+      this.waiting = this.waiting.filter((other) => other !== edit);
+      this.set({ busy: this.searching });
     });
     return this.queue;
   }
 
-  private dropPending(): void { this.generation++; }
+  private get searching(): boolean { return this.waiting.some((edit) => !edit.dropped); }
+
+  /** What is on its way belongs to the drawing that was here. */
+  private startOver(): void {
+    this.drawing++;
+    for (const edit of this.waiting) edit.drop();
+    this.set({ busy: false });
+  }
 
   append(at: LngLat, reach: number) { return this.edit(reach, (plan, ctx) => appendPoint(plan, at, ctx)); }
 
@@ -132,54 +163,65 @@ export class PlannerSession {
 
   /** Choosing among the proposals is not a step of its own. */
   pick(option: number): void {
+    const { choice } = this.state.plan;
     const plan = pickOption(this.state.plan, option);
-    if (plan !== this.state.plan) this.set({ plan, dirty: true });
+    if (plan === this.state.plan) return;
+    this.picked.push([choice, option]);
+    this.set({ plan, dirty: true });
   }
 
   undo(): void {
     // A search is running: undoing means "not that one".
-    if (this.pending > 0) { this.dropPending(); return; }
-    const previous = this.past.pop();
-    if (!previous) return;
-    this.future.push(this.state.plan);
-    this.set({ plan: previous, notice: null, dirty: true });
+    const last = this.waiting.filter((edit) => !edit.dropped).pop();
+    if (last) { last.drop(); this.set({ busy: this.searching }); return; }
+    this.go(this.past, this.future);
   }
 
-  redo(): void {
-    if (this.pending > 0) return;
-    const next = this.future.pop();
-    if (!next) return;
-    this.past.push(this.state.plan);
-    this.set({ plan: next, notice: null, dirty: true });
+  redo(): void { if (!this.searching) this.go(this.future, this.past); }
+
+  private go(from: Step[], to: Step[]): void {
+    const step = from.pop();
+    if (!step) return;
+    to.push({ plan: this.state.plan, identity: step.identity && this.identity() });
+    if (step.identity) this.drawing++;
+    this.set({ plan: step.plan, notice: null, dirty: true, ...step.identity });
   }
 
-  /** Starts over. "Undo" brings the drawing back, not the link with the saved route. */
+  /** Starts another drawing. "Undo" brings this one back whole, with its route. */
   clear(): void {
-    this.dropPending();
-    if (this.state.plan.points.length) this.commit({ ...EMPTY_PLAN, nextId: this.state.plan.nextId }, null);
-    this.set({ name: '', route: null, copiedFrom: null, dirty: false });
+    this.startOver();
+    const { plan } = this.state;
+    if (plan.points.length) this.past = [...this.past, { plan, identity: this.identity() }].slice(-HISTORY_LENGTH);
+    this.future = [];
+    this.set({ plan: { ...EMPTY_PLAN, nextId: plan.nextId }, notice: null, ...NOBODYS });
   }
 
   load(content: SessionContent): void {
-    this.dropPending();
+    this.startOver();
     this.past = [];
     this.future = [];
     this.set({ ...content, notice: null });
   }
 
   /** `plan`: what was sent. Edits made while it was being sent are still to save. */
-  markSaved(route: SavedRoute, name: string, plan: Plan): void {
-    this.set({ route, name, copiedFrom: null, dirty: plan !== this.state.plan });
+  markSaved(route: SavedRoute, plan: Plan): void {
+    this.set({ route, name: route.name, copiedFrom: null, dirty: plan !== this.state.plan });
   }
 
-  /** Changed on the server already: sharing is not an edit of the drawing. */
-  setVisibility(visibility: Visibility): void {
-    if (this.state.route) this.set({ route: { ...this.state.route, visibility } });
+  /** The route as the account has it now: it may have been renamed or shared elsewhere since. */
+  setRoute(route: SavedRoute): void {
+    const { route: before, name } = this.state;
+    if (before?.id === route.id) this.set({ route, name: name === before.name ? route.name : name });
   }
+
+  /** The route is no longer in the account: this is a new drawing, to save as such. */
+  forgetRoute(): void { this.set({ route: null, dirty: true }); }
 
   setName(name: string): void { this.set({ name, dirty: true }); }
 
-  setSport(sport: PlannerSport): void { this.set({ sport }); }
+  setSport(sport: PlannerSport): void {
+    if (sport !== this.state.sport) this.set({ sport, dirty: this.state.dirty || this.state.plan.points.length > 0 });
+  }
 
   setFollow(follow: boolean): void { this.set({ follow, notice: null }); }
 

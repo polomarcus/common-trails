@@ -8,7 +8,7 @@ Chemins Communs est une plateforme open source de cartographie multi-sport (rout
 
 La plupart des outils de routage (Strava, Komoot, etc.) sont propriétaires. Ils collectent d'énormes quantités de données d'usage des sentiers mais ne partagent pas les connaissances qui en résultent.
 
-Chemins Communs construit une **heatmap communautaire ouverte** : les traces consenties alimentent une carte de popularité publiée sous ODbL, que chacun peut exporter vers l'outil de routage de son choix (gpx.studio, BRouter, GraphHopper…). On peut aussi tracer son itinéraire sur la carte : l'outil ne propose que des chemins et des virages déjà empruntés par quelqu'un dans le même sport, et tire une ligne droite, signalée comme telle, là où personne n'est passé. Ce n'est pas un moteur de routage généraliste : il ne connaît que ce que la communauté a parcouru.
+Chemins Communs construit une **heatmap communautaire ouverte** : les traces consenties alimentent une carte de popularité publiée sous ODbL, que chacun peut exporter vers l'outil de routage de son choix (gpx.studio, BRouter, GraphHopper…). On peut aussi tracer son itinéraire sur la carte : l'outil ne propose que des chemins déjà empruntés par quelqu'un dans le même sport, et tire une ligne droite, signalée comme telle, là où personne n'est passé. Ce n'est pas un moteur de routage généraliste : il ne connaît que ce que la communauté a parcouru.
 
 ## Principes fondateurs
 

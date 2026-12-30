@@ -21,7 +21,11 @@ const fake = vi.hoisted(() => {
   const under: { hits: { layer: string; properties: any }[] } = { hits: [] };
   /** Where any place shows on the screen. */
   const screen = { at: { x: 100, y: 100 } };
+  /** Last filter and visibility given to each layer. */
+  const shown: Record<string, { filter?: unknown; visibility?: unknown }> = {};
   const own: Record<string, unknown> = {
+    setFilter: (id: string, filter: unknown) => { shown[id] = { ...shown[id], filter }; },
+    setLayoutProperty: (id: string, _: string, visibility: unknown) => { shown[id] = { ...shown[id], visibility }; },
     addSource: (id: string, spec: any) => { sources[id] = { ...spec, setData(d: unknown) { this.data = d; } }; },
     getSource: (id: string) => sources[id],
     removeSource: (id: string) => { delete sources[id]; },
@@ -47,7 +51,7 @@ const fake = vi.hoisted(() => {
     doubleClickZoom: { enable: () => {}, disable: () => {} },
   };
   const map = new Proxy(own, { get: (o, k: string) => (k in o ? o[k] : () => undefined) });
-  return { sources, layers, handlers, jumps, fits, markers, under, screen, map };
+  return { sources, layers, handlers, jumps, fits, markers, under, screen, shown, map };
 });
 const net = vi.hoisted(() => ({ files: {} as Record<string, Uint8Array> }));
 
@@ -285,12 +289,80 @@ describe('drawing a route on /map', () => {
 
   it('goes on after the map was rebuilt while the page was open', async () => {
     await openMap('?tracer=1');
-    await tap(-3000, 0);
+    // Before anything was read: the address found on opening leads nowhere now.
     net.files = { 'https://tiles.test/network-2.bin': networkFile(WAYS) };
     pointer.network_url = 'https://tiles.test/network-2.bin';
+    await tap(-3000, 0);
     await tap(3000, 0);
     expect($('planner-notice-unavailable')).toBeNull();
-    expect(drawn().every((f) => f.properties.onTrace)).toBe(true);
+    expect(drawn().map((f) => f.properties.onTrace)).toEqual([true]);
+  });
+
+  it('a refused move puts the point back where the drawing has it', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    const end = [...fake.markers].find((m: any) => m.element.classList.contains('planner-point-end')) as any;
+    const { lng, lat } = end.getLngLat();
+    end.setLngLat({ lng: lng + 5, lat }); // some 400 km away in one go
+    await act(async () => { for (const run of end.ends) run(); });
+    await calm();
+    expect($('planner-notice-too-far')).not.toBeNull();
+    expect(end.getLngLat()).toEqual({ lng, lat });
+  });
+
+  it('a pull that ends over the panel is given up', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    const fire = async (type: string, east: number, north: number, x: number) => {
+      const [lng, lat] = at(east, north);
+      await act(async () => {
+        for (const h of [...fake.handlers]) {
+          if (h.type === type && !h.layer) h.run({ lngLat: { lng, lat }, point: { x, y: 0 }, originalEvent: { button: 0 }, preventDefault: () => {} });
+        }
+      });
+    };
+    await fire('mousedown', 0, 0, 0);
+    await fire('mousemove', 0, 600, 50);
+    expect(document.querySelectorAll('.planner-point-middle')).toHaveLength(1);
+    await act(async () => { window.dispatchEvent(new MouseEvent('mouseup')); });
+    expect(document.querySelectorAll('.planner-point-middle')).toHaveLength(0);
+    await fire('mousemove', 0, 700, 90); // no button held any more
+    await calm();
+    expect(document.querySelectorAll('.planner-point-middle')).toHaveLength(0);
+    expect($('planner-distance')!.textContent).toBe('6.0 km');
+  });
+
+  it('the keyboard takes a point away, but never from behind the help window', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(0, 0);
+    await tap(3000, 0);
+    const key = async (name: string) => { await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true })); }); await calm(); };
+    const points = () => document.querySelectorAll('[data-testid="planner-point"]').length;
+    await act(async () => { document.querySelector<HTMLElement>('.planner-point-middle')!.click(); });
+    await click('planner-to-device');
+    await key('Backspace');
+    expect(points()).toBe(3);
+    await key('Escape');
+    await key('Delete');
+    expect(points()).toBe(2);
+  });
+
+  it('gives the map back as it was: sport and layers', async () => {
+    await openMap();
+    const trails = () => JSON.stringify(fake.shown['community-trails-line']);
+    const mine = () => fake.shown['user-activities-line']?.visibility;
+    await click('toggle-explore-mode'); // looking at the heatmap alone
+    const before = [trails(), mine()];
+    await click('map-draw-btn');
+    await click('planner-sport-running');
+    expect(($('toggle-explore-mode') as HTMLButtonElement).disabled).toBe(true);
+    expect(trails()).toContain('running');
+    await click('planner-close');
+    expect([trails(), mine()]).toEqual(before);
+    expect($('toggle-explore-mode')!.textContent).toContain('🔍 Mode exploration');
   });
 
   it('the drawing is found again after a reload', async () => {
@@ -301,7 +373,25 @@ describe('drawing a route on /map', () => {
     await openMap('?tracer=1');
     expect($('planner-restored')).not.toBeNull();
     expect($('planner-distance')!.textContent).toBe('6.0 km');
-    expect(fake.fits).toHaveLength(1); // and shown
+    expect(fake.fits).toHaveLength(0); // in sight already
+    await leave();
+    // The address says where to look, but the drawing is not there.
+    fake.screen.at = { x: 100, y: -9000 };
+    await openMap('?tracer=1&lat=48&lon=2&zoom=12');
+    expect(fake.fits).toHaveLength(1);
+  });
+
+  it('a tab left open never brings back a drawing that another tab has saved', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await click('planner-save');
+    await click('planner-save-confirm'); // signed out: the email opens another tab…
+    expect(localStorage.getItem('cc_planner:new')).not.toBeNull();
+    localStorage.removeItem('cc_planner:new'); // …which saves it
+    window.dispatchEvent(new Event('pagehide'));
+    await leave();
+    expect(localStorage.getItem('cc_planner:new')).toBeNull();
   });
 
   it('signed out: the GPX needs no account, saving asks for an email without losing the drawing', async () => {
@@ -356,6 +446,91 @@ describe('drawing a route on /map', () => {
     await click('planner-save');
     await click('planner-save-confirm');
     expect(sent[1]).toMatchObject({ method: 'PUT', url: expect.stringMatching(/\/routes\/r-new$/) });
+  });
+
+  it('cleared while it is being saved: the next drawing never replaces the saved one', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await click('planner-save');
+    let answer = () => {};
+    const { fetch: real } = globalThis;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && String(input).endsWith('/routes')) await new Promise<void>((resolve) => { answer = resolve; });
+      return real(input, init);
+    });
+    await act(async () => { $('planner-save-confirm')!.click(); });
+    await settle();
+    await act(async () => { $('planner-name')!.closest('form')!.querySelectorAll('button')[1].click(); });
+    await click('planner-clear');
+    await tap(-1000, 0);
+    await tap(1000, 0);
+    await act(async () => { answer(); });
+    await calm();
+    expect(window.location.search).toContain('tracer=1');
+    expect($('planner-save')).not.toBeNull(); // not saved yet
+    vi.stubGlobal('fetch', real);
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(sent.map((s) => s.method)).toEqual(['POST', 'POST']);
+  });
+
+  it('signing out leaves nothing of the drawing to the next person', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(localStorage.getItem('cc_planner:new')).not.toBeNull();
+    await click('map-import-btn');
+    await act(async () => { [...container.querySelectorAll('button')].find((b) => b.textContent!.includes('Se déconnecter'))!.click(); });
+    await calm();
+    expect(pushed).toEqual(['/?disconnected=1']);
+    await leave(); // closing the page does not write it back
+    expect(Object.keys(localStorage).filter((key) => key.startsWith('cc_planner'))).toEqual([]);
+  });
+
+  it('signing in from the toolbar comes back to the drawing', async () => {
+    await openMap('?tracer=1');
+    await click('map-import-btn');
+    expect(pushed).toEqual([`/?redirect=${encodeURIComponent('/map?tracer=1')}`]);
+  });
+
+  it('a new drawing after clearing a saved route is kept as a new one', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(window.location.search).toContain('tracer=r-new');
+    await click('planner-clear');
+    expect(window.location.search).toContain('tracer=1');
+    await tap(-1000, 0);
+    await tap(1000, 0);
+    await leave();
+    expect(localStorage.getItem('cc_planner:r-new')).toBeNull();
+    await openMap('?tracer=1');
+    expect($('planner-distance')!.textContent).toBe('2.0 km');
+  });
+
+  it('a route deleted elsewhere can be saved again as a new one', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await click('planner-save');
+    await click('planner-save-confirm');
+    await tap(2000, 300);
+    saveStatus = 404;
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect($('planner-save-error')!.textContent).toContain('supprimé');
+    saveStatus = 201;
+    await click('planner-save-confirm');
+    expect(sent.map((s) => s.method)).toEqual(['POST', 'PUT', 'POST']);
+    expect($('planner-saved')).not.toBeNull();
   });
 
   it('shares by link what is saved, and only that', async () => {
@@ -420,7 +595,7 @@ describe('drawing a route on /map', () => {
     await tap(3000, 0);
     await click('planner-save');
     await click('planner-save-confirm');
-    expect($('planner-save-error')!.textContent).toContain('Limite atteinte');
+    expect($('planner-save-error')!.textContent).toContain('compte est plein');
     expect($('planner-distance')!.textContent).toBe('6.0 km');
   });
 });
@@ -446,6 +621,19 @@ describe('opening a saved route', () => {
     // Left to the server, which keeps them: they may have changed in another tab.
     expect(sent[0].body).not.toHaveProperty('visibility');
     expect(sent[0].body).not.toHaveProperty('description');
+  });
+
+  it('mine, with changes kept in this browser: renamed and shared since, it says so', async () => {
+    routes['r-1'] = { ...saved('u-1'), visibility: 'private' };
+    await openMap('?tracer=r-1');
+    await click('planner-reverse');
+    await leave();
+    routes['r-1'] = { ...saved('u-1'), name: 'Tour du lac' };
+    await openMap('?tracer=r-1');
+    expect($('planner-restored')).not.toBeNull();
+    await click('planner-save');
+    expect(($('planner-name') as HTMLInputElement).value).toBe('Tour du lac');
+    expect($('planner-save-form')!.textContent).toContain('personnes qui ont le lien');
   });
 
   it('someone else’s: a private copy of my own', async () => {

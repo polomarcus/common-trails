@@ -107,6 +107,9 @@ export class PlannerMapView {
     this.drawMarkers(plan);
   }
 
+  /** Puts the points back where the plan has them: a move may have been refused. */
+  settle(): void { if (this.plan) this.drawMarkers(this.plan); }
+
   private drawMarkers(plan: Plan): void {
     if (!this.maplibre) return;
     // The two ends of a loop are one place: one marker, the start.
@@ -173,17 +176,20 @@ export class PlannerMapView {
     return best;
   }
 
-  /** Shows these lines whole, beside the panel. `onlyIfHidden`: leaves a map that shows them already. */
-  reveal(lines: LngLat[][], { onlyIfHidden = true, animate = true } = {}): void {
+  /** Shows these lines whole, beside the panel, unless the map shows them already: all of them, or just a part. */
+  reveal(lines: LngLat[][], { unless = 'all', animate = true }: { unless?: 'all' | 'part'; animate?: boolean } = {}): void {
     const points = lines.flat();
     const frame = this.map.getContainer()?.getBoundingClientRect();
     if (points.length < 2 || !frame) return;
     const [lons, lats] = [points.map((p) => p[0]), points.map((p) => p[1])];
     const box = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
     const padding = roomFor(frame, document.querySelector('[data-testid="planner"]')?.getBoundingClientRect());
-    if (onlyIfHidden && box.map((corner) => this.map.project(corner)).every(({ x, y }) => (
-      x >= padding.left - EDGE_PX && x <= frame.width - padding.right + EDGE_PX
-      && y >= padding.top - EDGE_PX && y <= frame.height - padding.bottom + EDGE_PX))) return;
+    const inSight = (place: number[]) => {
+      const { x, y } = this.map.project(place);
+      return x >= padding.left - EDGE_PX && x <= frame.width - padding.right + EDGE_PX
+        && y >= padding.top - EDGE_PX && y <= frame.height - padding.bottom + EDGE_PX;
+    };
+    if (unless === 'all' ? box.every(inSight) : points.some(inSight)) return;
     this.map.fitBounds(box, { padding, maxZoom: 15, animate });
   }
 
@@ -219,15 +225,20 @@ export class PlannerMapView {
     const stop = (ev?: any) => {
       this.map.off('mousemove', move);
       this.map.off('mouseup', up);
+      window.removeEventListener('mouseup', leave);
       if (!ghost) return;
       ghost.remove();
+      ghost = null;
       this.ignoreClickUntil = Date.now() + 300;
       if (ev) this.gestures.onPull(from, [ev.lngLat.lng, ev.lngLat.lat], this.reach());
     };
     const up = (ev: any) => stop(ev);
+    // Let go over the panel or outside the page: the map hears nothing of it.
+    const leave = () => stop();
     this.map.on('mousemove', move);
     this.map.on('mouseup', up);
-    this.cleanups.push(() => stop());
+    window.addEventListener('mouseup', leave);
+    this.cleanups.push(leave);
   };
 
   close(): void {

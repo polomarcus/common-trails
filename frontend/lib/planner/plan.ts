@@ -96,10 +96,17 @@ export function backToStart(plan: Plan, ctx: EditContext): Promise<Edited> {
   return appendPoint(plan, plan.points[0].at, ctx, plan.legs.filter((leg) => !leg.straight).map((leg) => leg.line));
 }
 
-export function pickOption(plan: Plan, picked: number): Plan {
-  if (!plan.choice?.options[picked]) return plan;
-  const { leg, options } = plan.choice;
-  return { ...plan, legs: plan.legs.map((l, i) => (i === leg ? options[picked] : l)), choice: { leg, options, picked } };
+/** Takes another of the ways found. `choice`: the one on screen, when the plan has gone further since. */
+export function pickOption(plan: Plan, picked: number, choice = plan.choice): Plan {
+  const other = choice?.options[picked];
+  if (!choice || !other) return plan;
+  const drawn = choice.options[choice.picked];
+  if (plan.choice !== choice && !plan.legs.includes(drawn)) return plan;
+  return {
+    ...plan,
+    legs: plan.legs.map((leg) => (leg === drawn ? other : leg)),
+    choice: plan.choice === choice ? { ...choice, picked } : plan.choice,
+  };
 }
 
 /** Start and end at the same place, with something in between. */

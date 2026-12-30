@@ -12,6 +12,7 @@ import { useT } from '@/lib/i18n';
 import type { Visibility } from '@/lib/my-routes';
 import { isLoop, lineMetres, offTraceMetres, planLine } from '@/lib/planner/plan';
 import type { LineFacts } from '@/lib/planner/route-facts';
+import { MAX_NAME } from '@/lib/planner/saved-routes';
 import type { SessionState } from '@/lib/planner/session';
 import type { PlannerSport } from '@/lib/planner/types';
 
@@ -37,6 +38,8 @@ export interface PlannerPanelProps {
   onClear: () => void;
   onRemoveSelected: () => void;
   onUnselect: () => void;
+  /** The file waits for the altitudes. */
+  downloading: boolean;
   onDownload: () => void;
   /** "Put it on my watch or GPS". */
   onHelp: () => void;
@@ -118,8 +121,8 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   const [name, setName] = useState('');
   const [sharing, setSharing] = useState(false);
   const [changingShare, setChangingShare] = useState(false);
-  useEffect(() => { if (save.status === 'saved' || save.status === 'login') setNaming(false); }, [save.status]);
-  const signingIn = save.status === 'login';
+  useEffect(() => { if (save === 'saved' || save === 'login') setNaming(false); }, [save]);
+  const signingIn = save === 'login';
 
   /** As the account has it: what a link shows is then what is on screen. */
   const saved = state.route && !state.dirty ? state.route : null;
@@ -236,7 +239,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
       {header}
       {count === 0 ? sports : <div className="planner-details">{sports}</div>}
 
-      {restored && drawn && !busy && !state.canUndo && save.status === 'idle' && (
+      {restored && drawn && !busy && !state.canUndo && save === 'idle' && (
         <div className="planner-note planner-block" role="status" data-testid="planner-restored">{t('planner.restored')}</div>
       )}
 
@@ -281,7 +284,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
       {drawn && <div className="planner-figures planner-block">{figures}</div>}
       {drawn && <div className="planner-details planner-block"><Ground facts={facts.whole} /></div>}
 
-      {(count > 0 || state.canUndo) && (
+      {(count > 0 || state.canUndo) && !naming && (
         <div className="planner-row planner-block">
           {tool('undo', props.onUndo, state.canUndo || busy)}
           {tool('redo', props.onRedo, state.canRedo && !busy)}
@@ -316,8 +319,8 @@ export default function PlannerPanel(props: PlannerPanelProps) {
               {t('common.save')}
             </button>
           )}
-          <button type="button" className="planner-action" data-testid="planner-gpx" onClick={props.onDownload} disabled={busy}>
-            {t('sharedRoute.downloadGpx')}
+          <button type="button" className="planner-action" data-testid="planner-gpx" onClick={props.onDownload} disabled={busy || props.downloading}>
+            {t(props.downloading ? 'planner.preparing' : 'sharedRoute.downloadGpx')}
           </button>
         </div>
       )}
@@ -343,7 +346,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
           <label>
             <span style={{ fontWeight: 700 }}>{t('planner.name')}</span>
             <input
-              data-testid="planner-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} autoFocus
+              data-testid="planner-name" value={name} maxLength={MAX_NAME} onChange={(e) => setName(e.target.value)} autoFocus
               style={{ width: '100%', boxSizing: 'border-box', padding: '9px 10px', fontSize: 16, border: '1.5px solid #d1d5db', borderRadius: 8, marginTop: 4 }}
             />
           </label>
@@ -351,8 +354,8 @@ export default function PlannerPanel(props: PlannerPanelProps) {
             {t(!state.route ? 'planner.savePrivate' : state.route.visibility === 'private' ? 'planner.saveOver' : 'planner.saveOverShared')}
           </p>
           <div className="planner-row" style={{ marginTop: 8 }}>
-            <button type="submit" className="planner-action main" data-testid="planner-save-confirm" disabled={!name.trim() || save.status === 'saving'}>
-              {t(save.status === 'saving' ? 'planner.saving' : 'common.save')}
+            <button type="submit" className="planner-action main" data-testid="planner-save-confirm" disabled={!name.trim() || save === 'saving'}>
+              {t(save === 'saving' ? 'planner.saving' : 'common.save')}
             </button>
             <button type="button" className="planner-action" onClick={() => setNaming(false)}>{t('common.cancel')}</button>
           </div>
@@ -371,12 +374,12 @@ export default function PlannerPanel(props: PlannerPanelProps) {
         </div>
       )}
 
-      {(save.status === 'error' || save.status === 'refused') && (
+      {(save === 'error' || save === 'full' || save === 'gone') && (
         <div role="alert" className="planner-note warn planner-block" data-testid="planner-save-error">
-          {save.status === 'refused' && save.reason ? save.reason : t('planner.saveError')}
+          {t(save === 'full' ? 'meRoutes.failed.full' : save === 'gone' ? 'planner.saveGone' : 'planner.saveError')}
         </div>
       )}
-      {save.status === 'saved' && !state.dirty && (
+      {save === 'saved' && !state.dirty && (
         <div role="status" className="planner-note planner-block" data-testid="planner-saved">
           {t('planner.savedNote')}{' '}
           <a href="/me/routes" style={{ color: '#1447e6', fontWeight: 700 }}>{t('planner.myRoutes')}</a>

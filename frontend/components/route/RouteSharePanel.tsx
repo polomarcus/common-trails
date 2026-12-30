@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { field, tapPrimary, tapQuiet, tapSecondary } from '@/components/route/tap-styles';
 import { useCopyLink } from '@/hooks/useCopyLink';
 import { useT } from '@/lib/i18n';
@@ -25,13 +25,22 @@ export default function RouteSharePanel({ route, busy, onVisibility }: Props) {
   const { copied, copy } = useCopyLink(url);
   const hasShareSheet = typeof navigator.share === 'function';
 
+  // The button that shared is gone: the keyboard goes on from the link.
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const justShared = useRef(false);
+  useEffect(() => {
+    if (justShared.current && route.visibility !== 'private') copyButton.current?.focus();
+    justShared.current = false;
+  }, [route.visibility]);
+
   // Closing the sheet rejects, and so does a browser that finds the tap too old:
   // the link and its buttons are on screen either way.
   const openShareSheet = () => navigator.share({ title: route.name, url }).catch(() => {});
 
   const share = async () => {
     setStopped(false);
-    if (!(await onVisibility('unlisted'))) return;
+    justShared.current = true;
+    if (!(await onVisibility('unlisted'))) { justShared.current = false; return; }
     // Some phones refuse a copy made after the server's answer: the panel then says to tap.
     await copy();
     if (hasShareSheet) await openShareSheet();
@@ -63,7 +72,7 @@ export default function RouteSharePanel({ route, busy, onVisibility }: Props) {
       />
       {copied === 'blocked' && <p role="alert" style={{ color: '#b42318' }}>{t('routeCard.copyBlocked')}</p>}
       <div style={{ display: 'grid', gridTemplateColumns: hasShareSheet ? '1fr 1fr' : '1fr', gap: 8 }}>
-        <button type="button" onClick={copy} data-testid="route-share-copy" style={tapPrimary}>
+        <button ref={copyButton} type="button" onClick={copy} data-testid="route-share-copy" style={tapPrimary}>
           <span aria-live="polite">{t(copied === 'yes' ? 'sharedRoute.copied' : 'sharedRoute.copyLink')}</span>
         </button>
         {hasShareSheet && (

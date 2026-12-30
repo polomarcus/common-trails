@@ -8,6 +8,7 @@ import { type CommunityStats, parseCommunityStats, buildStatsCandidates } from '
 import {
   resolveApiUrl, resolveStablePmtilesUrl, pointerUrlFor, immutableUrlFromPointer, networkUrlFromPointer,
 } from './env-url';
+import { fetchWithin } from './planner/shared-queue';
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 const CDN_BASE = process.env.NEXT_PUBLIC_CDN_URL || '';
@@ -41,14 +42,16 @@ async function resolvePmtilesViaPointer(stableUrl: string): Promise<string> {
   return immutableUrlFromPointer(await readPointer(stableUrl)) ?? stableUrl;
 }
 
+/** Without an answer: the stable name for the map, straight lines for the drawing tool. */
+const POINTER_TIMEOUT_MS = 8_000;
+
 /** The freshness pointer next to the PMTiles, null when it cannot be read. */
 async function readPointer(stableUrl: string): Promise<unknown> {
   try {
     // Align the cache-buster to the pointer's own 5-min cache window so we don't
     // defeat its caching while still picking up new versions promptly.
     const bucket = Math.floor(Date.now() / 300_000);
-    const res = await fetch(`${pointerUrlFor(stableUrl)}?t=${bucket}`);
-    return res.ok ? await res.json() : null;
+    return await fetchWithin(POINTER_TIMEOUT_MS, `${pointerUrlFor(stableUrl)}?t=${bucket}`, {}, async (res) => (res.ok ? res.json() : null));
   } catch {
     return null;
   }

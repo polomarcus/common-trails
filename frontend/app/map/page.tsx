@@ -213,13 +213,14 @@ export default function MapPage() {
   /** The map already shows what the visitor came for: don't jump to their home area. */
   const viewTakenRef = useRef(false);
   const takeView = useCallback(() => { viewTakenRef.current = true; }, []);
-  const sportBeforeDrawing = useRef('all');
+  /** What the visitor had on the map: given back when the drawing closes. */
+  const beforeDrawing = useRef({ sport: 'all', heatmap: true, myTraces: true, explore: false });
   const setTracerAddress = useCallback((value: string | null) => {
     window.history.replaceState(null, '', `${window.location.pathname}${withTracer(window.location.search, value)}`);
   }, []);
   const startDrawing = useCallback((id: string) => {
     drawingRef.current = true;
-    sportBeforeDrawing.current = heatmapSport;
+    beforeDrawing.current = { sport: heatmapSport, heatmap: layers.heatmap, myTraces: layers.myTraces, explore: exploreMode };
     setTracePopup(null);
     setHeatmapPopup(null);
     setHeatHover(null);
@@ -228,13 +229,16 @@ export default function MapPage() {
     closeRoute();
     setLayers((prev) => ({ ...prev, heatmap: true }));
     setTracer(id);
-  }, [heatmapSport, setHeatmapPopup, setHeatHover, setExploreMode, closeRoute, setLayers]);
+  }, [heatmapSport, layers.heatmap, layers.myTraces, exploreMode, setHeatmapPopup, setHeatHover, setExploreMode, closeRoute, setLayers]);
   const stopDrawing = useCallback(() => {
     drawingRef.current = false;
     setTracer(null);
     setTracerAddress(null);
-    setHeatmapSport(sportBeforeDrawing.current);
-  }, [setTracerAddress, setHeatmapSport]);
+    const { sport, heatmap, myTraces, explore } = beforeDrawing.current;
+    setHeatmapSport(sport);
+    setExploreMode(explore);
+    setLayers((prev) => ({ ...prev, heatmap, myTraces }));
+  }, [setTracerAddress, setHeatmapSport, setExploreMode, setLayers]);
   useEffect(() => {
     const asked = new URLSearchParams(window.location.search).get('tracer');
     if (asked) startDrawing(asked);
@@ -799,7 +803,7 @@ export default function MapPage() {
             routeId={tracer === '1' ? null : tracer}
             onClose={stopDrawing}
             onViewTaken={takeView}
-            onSaved={setTracerAddress}
+            onAddress={setTracerAddress}
             onSport={setHeatmapSport}
           />
         )}

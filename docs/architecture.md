@@ -67,7 +67,9 @@ flowchart LR
    Il produit aussi le **réseau de traces** `trace-network-<version>.bin` : le
    graphe des chemins déjà parcourus, que le navigateur lit par plages pour
    proposer des itinéraires. Un lien n'y existe que si quelqu'un est passé d'un
-   point à l'autre (deux routes qui se croisent sur un pont ne sont pas reliées).
+   point à l'autre : deux routes qui se croisent sur un pont, deux branches d'un
+   lacet ou les deux côtés d'une coupure du GPS (plus de 300 m) ne sont pas reliés.
+   Deux passages à moins de 12 m et de direction voisine (25°) sont un seul chemin.
    Mêmes traces masquées et même plancher que la carte ; aucun identifiant.
    L'export écrit les sous-parcours dans un fichier temporaire, puis un autre
    processus en fait le graphe (`backend/app/jobs/build_trace_network.py`) :
@@ -125,10 +127,11 @@ pointeur), n'en garde que ce qui sert au sport choisi, et y cherche le chemin.
 Le serveur ne calcule rien ; il ne reçoit l'itinéraire que si on l'enregistre
 (`/routes`, privé par défaut).
 
-- Rien n'est proposé hors des traces : un chemin, ou un virage, que personne n'a
-  pris n'existe pas dans le réseau. À défaut, une ligne droite en pointillés.
-- `plan.ts` : le tracé et ses retouches (une retouche ne change que ce qui est
-  proche) ; `routing.ts` : les propositions ; `session.ts` : l'ordre des gestes et
+- Rien n'est proposé hors des traces : un chemin que personne n'a pris n'existe pas
+  dans le réseau. À défaut, une ligne droite en pointillés. L'enchaînement peut être
+  nouveau : à un carrefour, l'outil peut passer d'une trace à une autre.
+- `plan.ts` : le tracé et ses retouches (une retouche change au plus 1 km de chaque
+  côté du point, plus quatre fois la longueur du geste) ; `routing.ts` : les propositions ; `session.ts` : l'ordre des gestes et
   l'annulation ; `map-view.ts` : la carte.
 - Un worker obéit à la politique de sécurité de sa propre réponse : les scripts ont
   donc la leur (`_SCRIPT_CSP`, `app/main.py`).

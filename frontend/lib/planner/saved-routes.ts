@@ -15,6 +15,11 @@ export function plannerSportOf(sport: string): PlannerSport {
   return sport === 'road' ? 'route' : sport === 'running' ? 'running' : 'offroad';
 }
 
+/** Longest name taken. */
+export const MAX_NAME = 200;
+
+const savedRoute = ({ id, name, visibility, sport }: SavedRoute): SavedRoute => ({ id, name, visibility, sport });
+
 export type LoadedRoute =
   | { status: 'ready'; content: SessionContent }
   | { status: 'missing' }
@@ -36,10 +41,8 @@ export async function loadRouteToEdit(id: string, copyName: (name: string) => st
       content: {
         plan: planFromLine(line, points),
         sport: plannerSportOf(data.sport),
-        name: mine ? data.name : copyName(data.name),
-        route: mine
-          ? { id: data.id, visibility: data.visibility, sport: data.sport }
-          : null,
+        name: mine ? data.name : copyName(data.name).slice(0, MAX_NAME),
+        route: mine ? savedRoute(data) : null,
         copiedFrom: mine ? null : data.id,
         dirty: !mine,
       },
@@ -51,9 +54,8 @@ export async function loadRouteToEdit(id: string, copyName: (name: string) => st
 
 export type SaveResult =
   | { status: 'saved'; route: SavedRoute }
-  /** `login`: the session has ended. `refused`: a limit of the account, `reason` says which. */
-  | { status: 'login' | 'error' }
-  | { status: 'refused'; reason: string };
+  /** `login`: the session has ended. `full`: a limit of the account. `gone`: deleted elsewhere since. */
+  | { status: 'login' | 'full' | 'gone' | 'error' };
 
 /** Creates the route, or replaces the one being edited. */
 export async function saveRoute(content: SessionContent, { relief, surface }: LineFacts): Promise<SaveResult> {
@@ -81,13 +83,10 @@ export async function saveRoute(content: SessionContent, { relief, surface }: Li
       body: JSON.stringify(body),
     });
     if (response.status === 401) return { status: 'login' };
-    if (response.status === 409) return { status: 'refused', reason: String((await response.json()).detail ?? '') };
+    if (response.status === 409) return { status: 'full' };
+    if (response.status === 404 && route) return { status: 'gone' };
     if (!response.ok) return { status: 'error' };
-    const saved = await response.json();
-    return {
-      status: 'saved',
-      route: { id: saved.id, visibility: saved.visibility, sport: saved.sport },
-    };
+    return { status: 'saved', route: savedRoute(await response.json()) };
   } catch {
     return { status: 'error' };
   }

@@ -29,6 +29,7 @@ export default function PrivacyPage() {
             <P>{t('privacy.dataCollectedIntro')}</P>
             <Ul>
               <Li>{t('privacy.gpsTraces')}</Li>
+              <Li>{t('privacy.savedRoutes')}</Li>
               <Li>{t('privacy.activityMeta')}</Li>
             </Ul>
             <P>{t('privacy.alsoCollect')}</P>
@@ -70,6 +71,8 @@ export default function PrivacyPage() {
             <Ul>
               <Li>{t('privacy.mapServicesTiles')}</Li>
               <Li>{t('privacy.mapServicesIgn')}</Li>
+              <Li>{t('privacy.mapServicesSearch')}</Li>
+              <Li>{t('privacy.mapServicesLayers')}</Li>
             </Ul>
           </Section>
 

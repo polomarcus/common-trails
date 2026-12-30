@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { isAuthenticated as checkAuth, getCurrentUserId, clearAuthState } from '@/lib/auth';
+import { isAuthenticated as checkAuth, getCurrentUserId, leaveAccount } from '@/lib/auth';
 import { API_URL } from '@/lib/api-client';
 
 interface AuthState {
@@ -37,7 +37,7 @@ export function useAuth(): AuthState {
     try {
       await fetch(`${API_URL}/auth/logout`, { method: 'DELETE', credentials: 'include' });
     } catch { /* best-effort cookie clear */ }
-    clearAuthState();
+    leaveAccount();
     setUserId(null);
   }, []);
 

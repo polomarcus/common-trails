@@ -6,7 +6,8 @@ import type { AskPlanner } from '@/lib/planner/client';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/planner/draft';
 import { gpxFileName, planToGpx } from '@/lib/planner/gpx';
 import { lineMetres, planLine } from '@/lib/planner/plan';
-import { PlannerSession } from '@/lib/planner/session';
+import type { PlannerRequest } from '@/lib/planner/service';
+import { drawingKey, PlannerSession } from '@/lib/planner/session';
 import type { Leg, LngLat } from '@/lib/planner/types';
 
 /** An engine that joins two points through their middle, when told to. */
@@ -28,6 +29,7 @@ function slowEngine() {
   };
   return { ask, settle };
 }
+const ROUTE = { id: 'r-1', name: 'Boucle', visibility: 'private' as const, sport: 'gravel' };
 const norths = (session: PlannerSession) => session.getState().plan.points.map((p) => Math.round(metresOf(p.at)[1]));
 
 describe('edits', () => {
@@ -80,13 +82,99 @@ describe('edits', () => {
     void session.append(at(0, 500), 60);
     await settle();
     const sent = session.getState().plan;
-    const route = { id: 'r-1', visibility: 'private' as const, sport: 'gravel' };
-    session.markSaved(route, 'Boucle', sent);
+    session.markSaved(ROUTE, sent);
     expect(session.getState().dirty).toBe(false);
     void session.append(at(0, 900), 60);
     await settle();
-    session.markSaved(route, 'Boucle', sent);
+    session.markSaved(ROUTE, sent);
     expect(session.getState().dirty).toBe(true);
+  });
+
+  it('undo during several searches cancels the last click, and does not wait for its answer', async () => {
+    const { ask, settle } = slowEngine();
+    const session = new PlannerSession(ask);
+    for (const north of [0, 500, 900, 1300]) void session.append(at(0, north), 60);
+    session.undo();
+    await settle();
+    expect(norths(session)).toEqual([0, 500, 900]);
+    // An engine that never answers holds nothing back once its edit is dropped.
+    const mute = new PlannerSession(((request) => (request.op === 'snap'
+      ? Promise.resolve({ ok: true, answer: null }) : new Promise(() => {}))) as AskPlanner);
+    void mute.append(at(0, 0), 60);
+    void mute.append(at(0, 500), 60);
+    await settle();
+    mute.undo();
+    expect(mute.getState().busy).toBe(false);
+    mute.setFollow(false);
+    void mute.append(at(0, 900), 60);
+    await settle();
+    expect(norths(mute)).toEqual([0, 900]);
+  });
+
+  it('a way picked while the next one is searched stays picked', async () => {
+    const { ask, settle } = slowEngine();
+    const answers: Leg[][] = [];
+    const session = new PlannerSession((async (request: PlannerRequest) => {
+      const reply = await ask(request);
+      if (request.op !== 'propose' || !reply.ok) return reply;
+      const leg = (reply.answer as Leg[])[0];
+      answers.push([leg, { ...leg, line: [leg.line[0], at(300, 1000), leg.line[2]] }]);
+      return { ok: true, answer: answers[answers.length - 1] };
+    }) as AskPlanner);
+    void session.append(at(0, 0), 60);
+    void session.append(at(0, 2000), 60);
+    await settle();
+    void session.append(at(0, 4000), 60);
+    session.pick(1);
+    expect(session.getState().plan.legs[0]).toBe(answers[0][1]); // at once
+    await settle();
+    expect(session.getState().plan.legs).toEqual([answers[0][1], answers[1][0]]);
+    session.undo();
+    expect(session.getState().plan.legs).toEqual([answers[0][1]]);
+  });
+
+  it('clearing a saved route starts another drawing, and undo brings the route back with it', async () => {
+    const { ask, settle } = slowEngine();
+    const session = new PlannerSession(ask);
+    void session.append(at(0, 0), 60);
+    void session.append(at(0, 500), 60);
+    await settle();
+    session.markSaved(ROUTE, session.getState().plan);
+    expect(drawingKey(session.getState())).toBe('r-1');
+    const { drawing } = session;
+    session.clear();
+    expect(session.getState()).toMatchObject({ route: null, name: '', dirty: false });
+    expect(drawingKey(session.getState())).toBeNull();
+    expect(session.drawing).not.toBe(drawing);
+    session.undo();
+    expect(session.getState()).toMatchObject({ route: ROUTE, name: 'Boucle', dirty: false });
+    session.redo();
+    expect(session.getState()).toMatchObject({ route: null, name: '' });
+  });
+
+  it('another sport is a change to save, but not on an empty map', async () => {
+    const { ask, settle } = slowEngine();
+    const session = new PlannerSession(ask);
+    session.setSport('running');
+    expect(session.getState().dirty).toBe(false);
+    void session.append(at(0, 0), 60);
+    void session.append(at(0, 500), 60);
+    await settle();
+    session.markSaved(ROUTE, session.getState().plan);
+    session.setSport('running');
+    expect(session.getState().dirty).toBe(false);
+    session.setSport('route');
+    expect(session.getState().dirty).toBe(true);
+  });
+
+  it('a route renamed elsewhere takes its new name, unless it was renamed here too', () => {
+    const session = new PlannerSession(slowEngine().ask);
+    session.markSaved(ROUTE, session.getState().plan);
+    session.setRoute({ ...ROUTE, name: 'Tour du lac', visibility: 'unlisted' });
+    expect(session.getState()).toMatchObject({ name: 'Tour du lac', route: { visibility: 'unlisted' } });
+    session.setName('Le mien');
+    session.setRoute({ ...ROUTE, name: 'Encore un autre' });
+    expect(session.getState().name).toBe('Le mien');
   });
 });
 

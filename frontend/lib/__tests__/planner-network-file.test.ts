@@ -6,6 +6,7 @@ import { at, networkFile, type Way } from './helpers/trace-network';
 import { httpRangeReader, NetworkStore } from '@/lib/planner/network-store';
 import { answerRequest, type PlannerRequest } from '@/lib/planner/service';
 import { resolveTraceNetworkUrl } from '@/lib/cdn-cache';
+import { startPlanner } from '@/lib/planner/client';
 import { lineMetres } from '@/lib/planner/plan';
 import type { Leg, LngLat, PlannerSport } from '@/lib/planner/types';
 
@@ -60,6 +61,26 @@ describe('the network file', () => {
     expect(await answerRequest(store, PROPOSE)).toEqual({ ok: false, failure: 'unavailable' });
   });
 
+  it('gives up on a server that never answers, and on a file cut short', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', (_: string, init: RequestInit) => new Promise((_ok, fail) => {
+      init.signal!.addEventListener('abort', () => fail(new Error('aborted')));
+    }));
+    const silent = answerRequest(new NetworkStore(httpRangeReader('https://tiles.test/network.bin')), PROPOSE);
+    const pointer = resolveTraceNetworkUrl('https://site.test');
+    await vi.advanceTimersByTimeAsync(60_000);
+    vi.useRealTimers();
+    expect(await silent).toEqual({ ok: false, failure: 'unavailable' });
+    expect(await pointer).toBeNull();
+    // Half an index, then the whole file: the bad read is not kept.
+    let whole = false;
+    const store = new NetworkStore(async (start, length) => FILE.slice(start, whole ? start + length : 60).buffer as ArrayBuffer);
+    expect(await answerRequest(store, PROPOSE)).toEqual({ ok: false, failure: 'unavailable' });
+    whole = true;
+    expect(await answerRequest(store, PROPOSE)).toMatchObject({ ok: true });
+  });
+
   it('refuses a trip that would load half a country', async () => {
     serve();
     const store = new NetworkStore(httpRangeReader('https://tiles.test/network.bin'));
@@ -105,6 +126,30 @@ describe('the file written by the build', () => {
     expect(passesBy(along, place(2.5, 3))).toBe(true);
     const [against] = await ways('route', place(5, 3), place(0, 3));
     expect(passesBy(against, place(2.5, 3))).toBe(false);
+  });
+});
+
+describe('the worker', () => {
+  it('is started again after its script failed once', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let broken = true;
+    const started: string[] = [];
+    vi.stubGlobal('Worker', class {
+      onmessage: ((e: unknown) => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      constructor() { started.push(broken ? 'broken' : 'fine'); if (broken) setTimeout(() => this.onerror?.({ message: 'network' })); }
+      postMessage(data: { id?: number }) {
+        if (data.id && !broken) setTimeout(() => this.onmessage?.({ data: { id: data.id, reply: { ok: true, answer: [] } } }));
+      }
+      terminate() {}
+    });
+    const client = startPlanner('https://tiles.test/network.bin');
+    expect(await client.ask(PROPOSE)).toEqual({ ok: false, failure: 'unavailable' });
+    broken = false;
+    expect(await client.ask(PROPOSE)).toEqual({ ok: true, answer: [] });
+    client.close();
+    expect(await client.ask(PROPOSE)).toEqual({ ok: false, failure: 'unavailable' });
+    expect(started).toEqual(['broken', 'fine']);
   });
 });
 

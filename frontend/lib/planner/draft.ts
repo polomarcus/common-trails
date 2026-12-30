@@ -6,14 +6,16 @@ import type { SessionContent } from '@/lib/planner/session';
 const PREFIX = 'cc_planner:';
 const VERSION = 1;
 
-/** `null`: a new drawing. Otherwise the route being edited. */
+/** See `drawingKey`. */
 const keyOf = (routeId: string | null) => `${PREFIX}${routeId ?? 'new'}`;
 
 export function saveDraft(routeId: string | null, content: SessionContent): void {
   try {
     if (!content.plan.points.length || !content.dirty) { clearDraft(routeId); return; }
     const round = (n: number) => Math.round(n * 1e6) / 1e6;
-    const plan = { ...content.plan, choice: null };
+    const { choice: _, points, ...rest } = content.plan;
+    // Without the lines that only serve to take a point away: the storage is small.
+    const plan = { ...rest, choice: null, points: points.map(({ without: __, ...point }) => point) };
     localStorage.setItem(keyOf(routeId), JSON.stringify(
       { v: VERSION, content: { ...content, plan } },
       (_, value) => (typeof value === 'number' ? round(value) : value),
@@ -30,6 +32,13 @@ export function loadDraft(routeId: string | null): SessionContent | null {
   } catch {
     return null;
   }
+}
+
+/** On leaving the account: the next person on this browser starts with nothing. */
+export function clearAllDrafts(): void {
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX)) localStorage.removeItem(key);
+  } catch { /* nothing stored then */ }
 }
 
 export function clearDraft(routeId: string | null): void {

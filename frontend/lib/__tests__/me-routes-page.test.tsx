@@ -139,14 +139,16 @@ describe('/me/routes', () => {
   it('asks to sign in, and comes back here afterwards', async () => {
     localStorage.clear();
     await open();
-    expect($('me-routes-signed-out')?.querySelector('a')?.getAttribute('href')).toBe('/?redirect=/me/routes');
     expect(fetch).not.toHaveBeenCalled();
     act(() => root!.unmount());
     container.remove();
     localStorage.setItem('user_id', 'u-1'); // the browser remembers, the session is over
     listStatus = 401;
     await open();
-    expect($('me-routes-signed-out')).not.toBeNull();
+    // On this page: the home page would take that session for a valid one, and show no form.
+    await type($('email-login-input', $('me-routes-signed-out')!), 'toi@exemple.fr');
+    await click($('email-login-submit'));
+    expect(calls).toEqual([{ method: 'POST', path: expect.stringMatching(/\/auth\/email\/request$/), body: expect.objectContaining({ redirect: '/me/routes' }) }]);
   });
 
   it('says when the list could not be loaded, and tries again', async () => {
@@ -230,6 +232,7 @@ describe('/me/routes', () => {
       expect(db[0].visibility).toBe('unlisted');
       expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^https?:\/\/[^/]+\/share\/r-1$/));
       expect($('route-share-copy')?.textContent).toContain('Lien copié');
+      expect(document.activeElement).toBe($('route-share-copy')); // the button used is gone
       expect($('route-card-visibility')?.textContent).toContain('Partagé par lien');
       expect($('route-share-panel')?.textContent).toContain('EN ENTIER');
       await click($('route-share-stop'));

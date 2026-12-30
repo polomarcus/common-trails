@@ -9,16 +9,22 @@ export interface LineFacts {
 }
 
 export async function fetchFacts(line: LngLat[], signal?: AbortSignal): Promise<LineFacts> {
-  const [relief, surface] = await Promise.all([fetchElevation(line, { signal }), fetchSurface(line, { signal })]);
-  return { relief: relief && surface ? withStructures(relief, surface.structures) : relief, surface };
+  return assemble(...await Promise.all([fetchElevation(line, { signal }), fetchSurface(line, { signal })]));
 }
 
-/** The facts, or what is missing after `ms`: a file must not wait for a slow service. */
-export async function factsWithin(line: LngLat[], ms: number): Promise<LineFacts> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  const late = new Promise<LineFacts>((resolve) => {
-    controller.signal.addEventListener('abort', () => resolve({ relief: null, surface: null }));
-  });
-  try { return await Promise.race([fetchFacts(line, controller.signal), late]); } finally { clearTimeout(timer); }
+const assemble = (relief: LineFacts['relief'], surface: LineFacts['surface']): LineFacts => (
+  { relief: relief && surface ? withStructures(relief, surface.structures) : relief, surface });
+
+/** What is known after `reliefMs` and `surfaceMs` at most: a slow service must not hold a file for ever. */
+export async function factsWithin(line: LngLat[], reliefMs: number, surfaceMs: number): Promise<LineFacts> {
+  const within = async <T>(ms: number, ask: (signal: AbortSignal) => Promise<T | null>): Promise<T | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    try { return await ask(controller.signal); } finally { clearTimeout(timer); }
+  };
+  const [relief, surface] = await Promise.all([
+    within(reliefMs, (signal) => fetchElevation(line, { signal })),
+    within(surfaceMs, (signal) => fetchSurface(line, { signal })),
+  ]);
+  return assemble(relief, surface);
 }

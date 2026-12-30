@@ -5,7 +5,7 @@ import { resolveTraceNetworkUrl } from '@/lib/cdn-cache';
 import { startPlanner, type AskPlanner, type PlannerClient } from '@/lib/planner/client';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/planner/draft';
 import { loadRouteToEdit } from '@/lib/planner/saved-routes';
-import { PlannerSession, type SavedRoute, type SessionState } from '@/lib/planner/session';
+import { drawingKey, PlannerSession, type SavedRoute, type SessionState } from '@/lib/planner/session';
 
 export type OpeningStatus = 'loading' | 'ready' | 'missing' | 'error';
 
@@ -14,6 +14,7 @@ interface Engine {
   url: string | null;
   client: PlannerClient;
 }
+const SAVED_FIELDS = ['plan', 'sport', 'name', 'route', 'copiedFrom', 'dirty'] as const;
 const UNAVAILABLE = { ok: false, failure: 'unavailable' } as const;
 
 /** One drawing: a new one (`routeId` null), or a saved route. Kept in the browser as it changes. */
@@ -38,8 +39,8 @@ export function usePlannerSession(routeId: string | null, copyName: (name: strin
   const [opening, setOpening] = useState<OpeningStatus>('loading');
   /** The drawing comes from this browser: say so, nobody expects it. */
   const [restored, setRestored] = useState(false);
-  /** Under which name the draft is kept. */
-  const draftId = useRef<string | null>(routeId);
+  /** What this browser keeps, as this tab last read or wrote it. */
+  const kept = useRef<{ key: string | null; state: SessionState } | null>(null);
   const copyNameRef = useRef(copyName);
   copyNameRef.current = copyName;
 
@@ -49,19 +50,24 @@ export function usePlannerSession(routeId: string | null, copyName: (name: strin
   }, []);
 
   const open = useCallback(async (isCurrent: () => boolean) => {
-    const draft = loadDraft(draftId.current);
-    if (draft || !draftId.current) {
+    const ready = () => { kept.current = { key: routeId, state: session.getState() }; setOpening('ready'); };
+    const draft = loadDraft(routeId);
+    setRestored(!!draft);
+    if (draft || !routeId) {
       if (draft) session.load(draft);
-      setRestored(!!draft);
-      setOpening('ready');
+      ready();
+      if (!draft?.route) return;
+      const now = await loadRouteToEdit(draft.route.id, String);
+      if (isCurrent() && now.status === 'ready' && now.content.route) session.setRoute(now.content.route);
       return;
     }
     setOpening('loading');
-    const loaded = await loadRouteToEdit(draftId.current, (name) => copyNameRef.current(name));
+    const loaded = await loadRouteToEdit(routeId, (name) => copyNameRef.current(name));
     if (!isCurrent()) return;
-    if (loaded.status === 'ready') session.load(loaded.content);
-    setOpening(loaded.status);
-  }, [session]);
+    if (loaded.status !== 'ready') { setOpening(loaded.status); return; }
+    session.load(loaded.content);
+    ready();
+  }, [routeId, session]);
 
   useEffect(() => {
     let current = true;
@@ -69,7 +75,16 @@ export function usePlannerSession(routeId: string | null, copyName: (name: strin
     return () => { current = false; };
   }, [open]);
 
-  const keep = useCallback(() => saveDraft(draftId.current, session.getState()), [session]);
+  // Only what changed in this tab: another one may have saved the drawing, or gone further.
+  const keep = useCallback(() => {
+    const state = session.getState();
+    const last = kept.current;
+    if (!last || SAVED_FIELDS.every((field) => state[field] === last.state[field])) return;
+    const key = drawingKey(state);
+    if (key !== last.key) clearDraft(last.key);
+    saveDraft(key, state);
+    kept.current = { key, state };
+  }, [session]);
   useEffect(() => {
     if (opening !== 'ready') return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -79,12 +94,11 @@ export function usePlannerSession(routeId: string | null, copyName: (name: strin
   }, [opening, session, keep]);
 
   /** The drawing is now this route of the account. */
-  const attach = useCallback((route: SavedRoute, name: string, plan: SessionState['plan']) => {
-    clearDraft(draftId.current);
-    draftId.current = route.id;
-    session.markSaved(route, name, plan);
+  const attach = useCallback((route: SavedRoute, plan: SessionState['plan']) => {
+    session.markSaved(route, plan);
     setRestored(false);
-  }, [session]);
+    keep();
+  }, [session, keep]);
 
   return { session, state, opening, restored, keep, attach, retry: () => { void open(() => true); } };
 }

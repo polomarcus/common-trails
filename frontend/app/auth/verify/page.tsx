@@ -53,6 +53,9 @@ export default function VerifyMagicLinkPage() {
           : t('emailAuth.verifyError');
 
   const isError = state === 'error' || state === 'missing';
+  // A new link has to lead to the same place (a drawing in progress…).
+  const redirect = isError ? new URLSearchParams(window.location.search).get('redirect') : null;
+  const retryHref = redirect ? `/?redirect=${encodeURIComponent(redirect)}` : '/';
 
   return (
     <div style={{
@@ -84,7 +87,7 @@ export default function VerifyMagicLinkPage() {
         </p>
         {isError && (
           <Link
-            href="/"
+            href={retryHref}
             data-testid="verify-back-home"
             style={{
               display: 'inline-block', marginTop: 20, padding: '10px 24px',
