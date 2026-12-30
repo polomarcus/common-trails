@@ -15,8 +15,10 @@ still what happens in an environment where `EMAIL_FROM` is unset.
 ## What's already done (code side)
 
 - Secret `RESEND_API_KEY` is in GCP Secret Manager (version 1) and wired into
-  `scripts/deploy-prod.sh` (`--set-secrets`).
-- `EMAIL_FROM` is set in `deploy-prod.sh`'s env block (now the verified domain sender).
+  `scripts/deploy-prod.sh`: the two services (`--set-secrets`), the drain and
+  reminder jobs (`job_secrets_for`).
+- `EMAIL_FROM` is set in `deploy-prod.sh` for the services (env block) and for those
+  two jobs (`job_env_for`).
 - `backend/app/services/email.py` sends via the Resend HTTP API; no-ops in
   `TEST_MODE` so tests/dev never send.
 
@@ -34,20 +36,22 @@ still what happens in an environment where `EMAIL_FROM` is unset.
 3. **Create those records at your DNS registrar** for `chemins-communs.fr`.
 4. **Click *Verify*** in Resend. Verification usually completes within minutes
    (can take up to a few hours for DNS to propagate).
-5. **Flip `EMAIL_FROM`** to a verified address, in TWO places (keep them in
-   sync):
-   - `scripts/deploy-prod.sh` — the `EMAIL_FROM:` line in the env block, e.g.
+5. **Flip `EMAIL_FROM`** to a verified address in `scripts/deploy-prod.sh`, in
+   THREE places (keep them in sync):
+   - the `EMAIL_FROM:` line in the env block, e.g.
      `EMAIL_FROM: "Chemins Communs <bonjour@chemins-communs.fr>"`
+   - the `EMAIL_FROM=…` of the drain job and of the reminder job in `job_env_for`
    - then redeploy: `DEPLOY_YES=1 scripts/deploy-prod.sh <IMAGE_TAG>`
      (or just re-run the deploy — `EMAIL_FROM` is a plain env var, no rebuild
      needed).
 6. **Smoke test**: on chemins-communs.fr, enter your email → you should get the
-   login link within seconds. Click it → you land signed in on `/strava`.
+   login link within seconds. Click it → you land signed in on the page you came
+   from, else on `/map` (or `/strava` for an account without any ride).
 
 ## Notes
 
 - The magic link is single-use and valid 15 min (`MAGIC_LINK_TTL_MIN`).
-- Rate limit: ≤3 requests per email and per IP per 15 min.
+- Rate limit: 3 requests per email and 20 per IP, per 15 min (`backend/app/api/auth.py`).
 - If an email doesn't arrive, check the Resend dashboard *Logs* — an unverified
   domain or a recipient other than the account owner (on the test sender) shows
   up there as rejected.

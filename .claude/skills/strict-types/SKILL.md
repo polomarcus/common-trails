@@ -18,8 +18,9 @@ the return or parameter type of structured data**. Define a named type.
      `garmin_connect.ConnectActivity`, `archive_intake.IntakeResult`;
    - Pydantic `BaseModel` for FastAPI request/response schemas (`response_model=` on
      the route, e.g. `ImportResult`, `DefaultSportStatus`);
-   - `TypedDict` for dict-shaped data serialized as-is to JSON (GeoJSON properties,
-     the heatmap pointer / stats payloads).
+   - `TypedDict` for data that must stay a dict: several producers filling the same
+     keys (`trace_files.ParsedTrace`, what `parse_trace` returns for GPX, FIT and
+     TCX), or a payload serialized as-is to JSON.
 4. **Name it after what it represents** (`InferenceReport`, `ConnectActivity`), not
    after its structure.
 5. **Don't refactor untouched code** to satisfy this — only the functions you are

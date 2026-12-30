@@ -29,6 +29,9 @@ open http://localhost:3787
 
 Compte admin auto-créé : `admin@admin` / `admin`
 
+Clone neuf, ou `localhost` qui ne répond pas : voir les pièges 4 et 5 de
+[`local-testing.md`](local-testing.md#traps-the-silent-ones-that-cost-hours).
+
 ## Lancer les tests
 
 ```bash
@@ -59,9 +62,9 @@ qu'il est long : la CI ne le lancerait plus. Détails : [`local-testing.md`](loc
 ### Simplicité et explicabilité
 
 - Algorithmes déterministes et explicables (pas de ML)
-- Données locales (pas de dépendance runtime à des APIs externes)
+- La heatmap et le calcul d'itinéraire ne dépendent d'aucune API externe (données du projet, calcul dans le navigateur). Services externes utilisés, tous facultatifs pour ces deux-là : fonds de carte et revêtement (OpenFreeMap, IGN…), altitude (IGN), recherche de lieu (Photon), nom de lieu (Nominatim, relayé par le backend)
 
-### Intégrité des traces (méthodologie Crouzet)
+### Intégrité des traces
 
 - Ne JAMAIS altérer une trace GPX importée sans consentement explicite
 - Pas d'auto-reroute, pas de simplification, pas de snap
@@ -70,19 +73,19 @@ qu'il est long : la CI ne le lancerait plus. Détails : [`local-testing.md`](loc
 ### Frontend statique
 
 - `output: 'export'` dans next.config — pas de `next start`
-- Servir `out/` avec un serveur statique (python3 http.server, Caddy, etc.)
+- Servir `out/` avec `python3 frontend/serve.py <out> 3787` : les PMTiles se lisent par morceaux (requêtes HTTP `Range`), que `python3 -m http.server` ne gère pas
 - Pas de SSR, pas d'API routes Next.js
 
 ### TEST_MODE
 
-En `TEST_MODE=true` (défaut Docker Compose), tous les appels externes sont remplacés par des stubs. Aucun appel réseau vers Strava, Overpass, etc.
+En `TEST_MODE=true` (défaut Docker Compose), aucun email, aucune tâche Cloud Tasks et aucun job Cloud Run ne part. Le lien de connexion s'affiche dans les logs du backend, et la connexion par mot de passe (`admin@admin`) n'existe que là. Le nom de lieu (Nominatim) est toujours demandé au vrai service.
 
 ## Gotchas fréquents
 
 - PostGIS upgrade nécessite `docker compose down -v` pour supprimer le volume PG
 - `next start` ne fonctionne pas avec `output: 'export'`
 - FastAPI `RedirectResponse` retourne 307 par défaut (pas 302)
-- MapLibre 4.x : `attributionControl: true` invalide → utiliser `{}` ou omettre
+- MapLibre : `attributionControl: true` invalide → utiliser `{}` ou omettre
 - Next.js 16 met à jour automatiquement `tsconfig.json` et génère `next-env.d.ts`
 
 ## CI / Branches
@@ -91,5 +94,4 @@ Voir [`ci.md`](ci.md) et [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 - Ne jamais pusher directement sur `main`
 - Branches de feature : `feat/<nom>`
-- Branches CI debug : `ci-debug/<run_id>-<slug>`
 - Toujours valider localement avant de pusher (build + tests + E2E)
