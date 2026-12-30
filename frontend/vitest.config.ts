@@ -15,6 +15,7 @@ export default defineConfig({
       'lib/__tests__/home-view.test.ts',
       'lib/__tests__/public-script-refs.test.ts',
       'lib/__tests__/map-close-activity-layers.test.tsx',
+      'lib/__tests__/map-shared-route.test.tsx',
       'lib/__tests__/gpx-utils.test.ts',
       'lib/__tests__/format.test.ts',
       'lib/__tests__/folder-zip.test.ts',

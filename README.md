@@ -186,7 +186,7 @@ Contributions are welcome — a bug fix, a new region, better cartography, docs.
 ```bash
 git checkout -b feat/<slug>        # never commit on main
 # … change code …
-docker compose exec backend pytest -q          # backend
+scripts/test-backend.sh                        # backend
 cd frontend && npm run build && npx tsc --noEmit  # frontend build + types
 ruff check backend/                             # Python lint
 git commit -s -m "feat: <what>"                 # -s = Developer Certificate of Origin

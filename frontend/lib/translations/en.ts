@@ -225,7 +225,6 @@ const en: Translations = {
   'map.elevCalc': 'Computing optimal elevation…',
   'map.gravelCheck': 'Checking if it works for gravel…',
   'map.importSuccess': '✓ {count} activity(ies) imported',
-  'map.gpxDownloaded': '✓ GPX downloaded',
   'map.importFailed': '{count} failed',
   'map.betaBanner': 'Every imported GPS trace enriches the community map.',
   'map.highContrast': 'High contrast',
@@ -640,6 +639,7 @@ const en: Translations = {
   'routeCard.forkedFrom': 'Inspired by an original',
   'routeCard.forkCount': '{count} variant{s}',
   'routeCard.openMap': '🗺️ Open map',
+  'routeCard.downloadGpx': 'GPX',
   'routeCard.makePrivate': '🔒 Make private',
   'routeCard.makePublic': '🌍 Make public',
   'routeCard.clone': '🍴 Variant',
@@ -648,6 +648,17 @@ const en: Translations = {
 
   // ── PlaceSearch ──────────────────────────────────────────────────────────────
   'placeSearch.placeholder': 'Search for a place...',
+
+  // ── Shared route (/map?route=) ───────────────────────────────────────────────
+  'sharedRoute.loading': 'Loading the route…',
+  'sharedRoute.missing': 'This route no longer exists, or it is private. If it is yours, sign in to open it.',
+  'sharedRoute.error': 'The route could not be loaded.',
+  'sharedRoute.noTrace': 'This route has no track.',
+  'sharedRoute.downloadGpx': 'Download the GPX',
+  'sharedRoute.openGpxStudio': 'Open in gpx.studio ↗',
+  'sharedRoute.copyLink': 'Copy the link',
+  'sharedRoute.copied': '✓ Link copied',
+  'sharedRoute.private': 'Private route: only you can open it. Make it public to share it.',
 
   // ── PublicRoutesPanel ────────────────────────────────────────────────────────
   'publicRoutes.title': '🗺️ Public routes',

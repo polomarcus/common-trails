@@ -131,6 +131,20 @@ export function getTrackBbox(coords: [number, number][]): [number, number, numbe
   return [minLon, minLat, maxLon, maxLat];
 }
 
+export interface FitPadding { top: number; bottom: number; left: number; right: number }
+
+/** Room to keep around an opened route so its card (bottom-left, 360 px wide,
+ * nearly the full width on a phone) does not cover it. */
+export function routeFitPadding(container?: { clientWidth: number; clientHeight: number } | null): FitPadding {
+  const even = { top: 60, bottom: 60, left: 60, right: 60 };
+  if (!container) return even;
+  const { clientWidth: w, clientHeight: h } = container;
+  if (w >= 760) return { ...even, left: 410 };
+  // MapLibre refuses to fit when the padding leaves no room: short maps get the whole height.
+  if (h >= 540) return { top: 40, bottom: 370, left: 30, right: 30 };
+  return { top: 20, bottom: 20, left: 20, right: 20 };
+}
+
 export function totalDistanceKm(pts: [number, number][]): number {
   let d = 0;
   for (let i = 1; i < pts.length; i++) d += haversineKm(pts[i - 1], pts[i]);

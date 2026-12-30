@@ -72,7 +72,7 @@ include = ["app*"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 markers = [
-    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "slow: measures a duration, needs a quiet machine; CI does not run it",
 ]
 
 [tool.ruff]

@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { SPORT_COLORS } from '@/lib/constants';
 import { WAYMARKED_LAYERS } from '@/lib/basemap-styles';
-import { getTrackBbox, activityDisplayGeometry } from '@/lib/map-utils';
+import { getTrackBbox, activityDisplayGeometry, routeFitPadding } from '@/lib/map-utils';
 import { applyUserTraceOpacity } from '@/lib/user-traces-layers';
 import { getHeatmapAppearance } from '@/lib/heatmap-appearance';
 import {
@@ -15,6 +15,19 @@ import { buildProfileData } from '@/lib/elevation-profile';
 import type { LayerToggles, WaymarkedToggles } from '@/hooks/useLayerToggles';
 
 export const VARIANT_COLORS = ['#9c27b0', '#00897b', '#e65100', '#1565c0'];
+
+/** What an open ride or route hides so its line stands out. */
+const HIDDEN_LAYERS = ['heatmap', 'dfci', 'myTraces'] as const;
+const HIDDEN_WAYMARKED = ['hiking', 'cycling', 'mtb'] as const;
+
+/** The toggles once it closes: what it hid comes back, and whatever the rider
+ * switched meanwhile stays as they left it. */
+function withShownBack<T extends object>(now: T, before: T | null, hidden: readonly (keyof T)[]): T {
+  if (!before) return now;
+  const back = { ...now };
+  for (const key of hidden) back[key] = now[key] || before[key];
+  return back;
+}
 
 export function useMapLayerSync(params: {
   mapInstance: unknown;
@@ -146,8 +159,11 @@ export function useMapLayerSync(params: {
         console.warn(`[waymarked-toggle] layer ${layerId} NOT FOUND`);
       }
     }
-    // Persist to localStorage
-    try { localStorage.setItem('cc_waymarked', JSON.stringify(waymarked)); } catch { /* ignore */ }
+    // Persist to localStorage — the rider's own choice, not the overlays an open
+    // route hides: leaving the page from a shared link must not lose it.
+    try {
+      localStorage.setItem('cc_waymarked', JSON.stringify(withShownBack(waymarked, waymarkedBeforeRouteRef.current, HIDDEN_WAYMARKED)));
+    } catch { /* ignore */ }
   }, [mapInstance, waymarked]);
 
   // ── Route visibility mode — update paint props when toggling Normal/HC ────
@@ -292,7 +308,7 @@ export function useMapLayerSync(params: {
         const saved = layersBeforeActivityRef.current;
         layersBeforeActivityRef.current = null;
         // A route still open keeps the overlays hidden; it restores on close.
-        if (!(viewedRoute?.coords && viewedRoute.coords.length >= 2)) setLayers(saved);
+        if (!(viewedRoute?.coords && viewedRoute.coords.length >= 2)) setLayers((now) => withShownBack(now, saved, HIDDEN_LAYERS));
       }
       // Clear markers only if no viewed route is showing either
       if (!viewedRoute) {
@@ -303,6 +319,7 @@ export function useMapLayerSync(params: {
 
   // ── Sync viewed route onto the map ────────────────────────────────────────
 
+  const fittedRouteRef = useRef<unknown>(null);
   useEffect(() => {
     if (!mapInstance || !layersReady.current) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -310,7 +327,11 @@ export function useMapLayerSync(params: {
     m.getSource('viewed-route')?.setData({
       type: 'FeatureCollection',
       features: viewedRoute?.coords && viewedRoute.coords.length >= 2
-        ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: viewedRoute.coords }, properties: {} }]
+        ? [{
+            type: 'Feature',
+            geometry: activityDisplayGeometry(viewedRoute), // broken at its gaps, like a ride
+            properties: { color: SPORT_COLORS[viewedRoute.sport] ?? '#2d6a4f' },
+          }]
         : [],
     });
     // Parent route (fork origin) — dashed orange line for comparison
@@ -328,8 +349,13 @@ export function useMapLayerSync(params: {
         ...viewedRoute.coords,
         ...(viewedRoute.parentCoords ?? []),
       ];
-      const bbox = getTrackBbox(allPts);
-      m.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 60, maxZoom: 16 });
+      // Once per opened route: switching the basemap remounts the map, and the
+      // rider keeps the spot they were looking at.
+      if (fittedRouteRef.current !== viewedRoute) {
+        fittedRouteRef.current = viewedRoute;
+        const bbox = getTrackBbox(allPts);
+        m.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: routeFitPadding(m.getContainer?.()), maxZoom: 16 });
+      }
       // Hide overlays so the route is clearly visible
       if (!layersBeforeRouteRef.current) {
         // Same as the ride: an open ride's snapshot is the real "before".
@@ -348,11 +374,12 @@ export function useMapLayerSync(params: {
         const saved = layersBeforeRouteRef.current; // same lazy-updater trap as above
         layersBeforeRouteRef.current = null;
         // A ride still selected keeps the overlays hidden; it restores on close.
-        if (!selectedActivity) setLayers(saved);
+        if (!selectedActivity) setLayers((now) => withShownBack(now, saved, HIDDEN_LAYERS));
       }
       if (waymarkedBeforeRouteRef.current) {
-        setWaymarked(waymarkedBeforeRouteRef.current);
+        const saved = waymarkedBeforeRouteRef.current;
         waymarkedBeforeRouteRef.current = null;
+        setWaymarked((now) => withShownBack(now, saved, HIDDEN_WAYMARKED));
       }
       if (!selectedActivity) {
         clearTraceMarkers();

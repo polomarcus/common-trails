@@ -18,6 +18,7 @@ import {
   communityTrailsSourceSpec, communityTrailsLineLayerSpec,
   communityTrailsArrowLayerSpec, LINE_CRISP_MINZOOM,
 } from '@/lib/community-heatmap-layers';
+import { INNER_CASING_COLOR, NORMAL, OUTER_CASING_COLOR } from '@/lib/routing-style';
 import type { ActivityItem } from '@/lib/map-utils';
 import { trace } from '@/lib/perf-trace';
 import {
@@ -323,6 +324,37 @@ function addUserLayers(m: any): void {
     type: 'symbol',
     source: 'selected-activity',
     minzoom: 10,
+    layout: directionArrowLayout(),
+  });
+
+  // ③c Route opened from its link (?route=<id>): dark + white casing under a
+  // brand-colour core, readable on any basemap. Same widths as the high-contrast
+  // toggle in useMapLayerSync (routing-style.ts).
+  m.addSource('viewed-route', {
+    type: 'geojson',
+    data: { type: 'FeatureCollection', features: [] },
+  });
+  const round = { 'line-cap': 'round', 'line-join': 'round' };
+  m.addLayer({
+    id: 'viewed-route-outer-casing', type: 'line', source: 'viewed-route', layout: round,
+    paint: {
+      'line-color': OUTER_CASING_COLOR, 'line-width': NORMAL.viewOuterCasingWidth,
+      'line-opacity': NORMAL.outerCasingOpacity, 'line-blur': NORMAL.outerCasingBlur,
+    },
+  });
+  m.addLayer({
+    id: 'viewed-route-inner-casing', type: 'line', source: 'viewed-route', layout: round,
+    paint: {
+      'line-color': INNER_CASING_COLOR, 'line-width': NORMAL.viewInnerCasingWidth,
+      'line-opacity': NORMAL.innerCasingOpacity, 'line-blur': NORMAL.innerCasingBlur,
+    },
+  });
+  m.addLayer({
+    id: 'viewed-route-line', type: 'line', source: 'viewed-route', layout: round,
+    paint: { 'line-color': ['coalesce', ['get', 'color'], '#2d6a4f'], 'line-width': NORMAL.viewCoreWidth },
+  });
+  m.addLayer({
+    id: 'viewed-route-arrows', type: 'symbol', source: 'viewed-route', minzoom: 10,
     layout: directionArrowLayout(),
   });
 
