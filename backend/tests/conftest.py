@@ -1,8 +1,14 @@
 """Pytest configuration and shared fixtures."""
 import os
+import subprocess
+import tempfile
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy import text as sa_text
+from sqlalchemy.engine import make_url
 
 # Force test mode before importing anything
 os.environ["TEST_MODE"] = "true"
@@ -16,12 +22,52 @@ os.environ.setdefault(
     "postgresql://postgres:postgres@db:5432/common_trails",
 )
 
+# A folder of its own: one test drops an index.html there, which would change what
+# "/" answers to the tests of another worker.
+os.environ["FRONTEND_DIR"] = tempfile.mkdtemp(prefix="ct-static-")
+
+
+def _create_database(name: str, template: str = "template1") -> None:
+    admin = create_engine(_SHARED_DB, isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(sa_text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        conn.execute(sa_text(f'CREATE DATABASE "{name}" TEMPLATE "{template}"'))
+    admin.dispose()
+
+
+# ``pytest -n N``: every worker has its own database, and every test FILE starts on
+# a freshly migrated one (``_fresh_database``). Files land on the workers in any
+# order: in a shared database, one that counts rows, scans a whole table or replays
+# a migration would pass or fail depending on its neighbours.
+_WORKER = os.environ.get("PYTEST_XDIST_WORKER")
+_SHARED_DB = make_url(os.environ["DATABASE_URL"])
+_OWN_DB = f"{_SHARED_DB.database}_{_WORKER}"
+if _WORKER:
+    _create_database(f"{_OWN_DB}_migrated")
+    subprocess.run(
+        ["alembic", "upgrade", "head"], cwd=Path(__file__).resolve().parents[1], check=True,
+        stdout=subprocess.DEVNULL,
+        env={**os.environ, "DATABASE_URL": _SHARED_DB.set(
+            database=f"{_OWN_DB}_migrated").render_as_string(hide_password=False)},
+    )
+    # Already there when the files are loaded: some check it then, and skip without it.
+    _create_database(_OWN_DB, template=f"{_OWN_DB}_migrated")
+    os.environ["DATABASE_URL"] = _SHARED_DB.set(database=_OWN_DB).render_as_string(hide_password=False)
+
 from app import scan_guard  # noqa: E402
+from app.db.session import engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.rate_limit import limiter  # noqa: E402
 
 # Force-disable rate limiting after import (module-level flag may differ from env var)
 limiter.enabled = False
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _fresh_database() -> None:
+    if _WORKER:
+        engine.dispose()
+        _create_database(_OWN_DB, template=f"{_OWN_DB}_migrated")
 
 
 @pytest.fixture(scope="session")

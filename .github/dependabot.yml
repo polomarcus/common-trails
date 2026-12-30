@@ -43,7 +43,7 @@ updates:
   # Actions are pinned to commit SHAs (a moved tag cannot swap their code);
   # Dependabot bumps the SHA and its version comment together.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories: ["/", "/.github/actions/*"]
     schedule: { interval: "weekly", day: "monday", time: "06:00", timezone: "Europe/Paris" }
     cooldown: { default-days: 7 }
     groups:

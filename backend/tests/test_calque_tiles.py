@@ -138,7 +138,7 @@ def test_backend_ramps_mirror_the_site():
             ts = candidate.read_text()
             break
     if ts is None:
-        # CI mounts ./frontend/lib (docker-compose.backend.yml): a missing file
+        # CI mounts ./frontend/lib (scripts/test-backend.sh): a missing file
         # there means the guard silently stopped guarding — fail, don't skip.
         # The skip is only for a local run where ./backend alone is mounted.
         if os.environ.get("CI"):

@@ -1,10 +1,6 @@
 """Tests for GitHub-like routes API (fork / PR / tags / soft delete / collections)."""
 import json
 
-import pytest
-
-pytestmark = pytest.mark.slow
-
 GEOJSON_LINE = json.dumps({
     "type": "LineString",
     "coordinates": [[4.83, 45.75], [4.84, 45.76], [4.85, 45.77]],
