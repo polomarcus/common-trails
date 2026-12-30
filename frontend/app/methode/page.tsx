@@ -176,15 +176,10 @@ export default function MethodePage() {
           <P>{t('methode.integrityDesc')}</P>
         </Card>
 
-        {/* Le routage : on te laisse les meilleurs outils */}
+        {/* Le tracé d'itinéraire */}
         <Card>
           <Title emoji="🧭">{t('methode.routingTitle')}</Title>
           <P>{t('methode.routingDesc')}</P>
-          <div style={{ display: 'flex', gap: 8, margin: '4px 0 10px', flexWrap: 'wrap' }}>
-            <Pill color="#3b82f6">gpx.studio</Pill>
-            <Pill color="#3b82f6">BRouter</Pill>
-            <Pill color="#3b82f6">Komoot</Pill>
-          </div>
           <P muted>{t('methode.routingNote')}</P>
         </Card>
 

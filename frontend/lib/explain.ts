@@ -15,6 +15,10 @@ const SENTENCES: Record<string, string> = {
 };
 
 export const SURFACE_FR: Record<string, string> = {
+  // What the editor of /map saves; the finer kinds below are on older routes.
+  paved: "goudron",
+  unpaved: "chemin",
+  trail: "sentier",
   asphalt: "asphalte",
   gravel: "gravel",
   dirt: "terre",
@@ -30,19 +34,20 @@ const SPORT_FR: Record<string, string> = {
   running: "course",
 };
 
-export function surfaceSummary(surfacePct: Record<string, number> | undefined): string {
+export function surfaceSummary(
+  surfacePct: Record<string, number> | undefined,
+  label: (key: string) => string = (key) => SURFACE_FR[key] || key,
+): string {
   if (!surfacePct) return "";
   const known = Object.entries(surfacePct)
     .filter(([k, v]) => k !== "unknown" && v > 0)
     .sort((a, b) => b[1] - a[1]);
   if (known.length === 0) return "";
-  if (known[0][1] >= 80) return SURFACE_FR[known[0][0]] || known[0][0];
+  if (known[0][1] >= 80) return label(known[0][0]);
   if (known.length >= 2) {
-    const n1 = SURFACE_FR[known[0][0]] || known[0][0];
-    const n2 = SURFACE_FR[known[1][0]] || known[1][0];
-    return `${Math.round(known[0][1])}% ${n1}, ${Math.round(known[1][1])}% ${n2}`;
+    return `${Math.round(known[0][1])}% ${label(known[0][0])}, ${Math.round(known[1][1])}% ${label(known[1][0])}`;
   }
-  return `${Math.round(known[0][1])}% ${SURFACE_FR[known[0][0]] || known[0][0]}`;
+  return `${Math.round(known[0][1])}% ${label(known[0][0])}`;
 }
 
 function heatSportSummary(heatSportPct: Record<string, number> | undefined): string {
