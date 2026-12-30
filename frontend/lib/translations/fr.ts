@@ -225,7 +225,6 @@ const fr: Translations = {
   'map.elevCalc': 'Calcul du dénivelé optimal…',
   'map.gravelCheck': 'On vérifie que ça passe en gravel…',
   'map.importSuccess': '✓ {count} activité(s) importée(s)',
-  'map.gpxDownloaded': '✓ GPX téléchargé',
   'map.importFailed': '{count} échouée{s}',
   'map.betaBanner': 'Chaque trace GPS importée enrichit la carte communautaire.',
   'map.highContrast': 'Contraste élevé',
@@ -638,6 +637,7 @@ const fr: Translations = {
   'routeCard.forkedFrom': "Inspiré d'un original",
   'routeCard.forkCount': '{count} variante{s}',
   'routeCard.openMap': '🗺️ Ouvrir la carte',
+  'routeCard.downloadGpx': 'GPX',
   'routeCard.makePrivate': '🔒 Rendre privé',
   'routeCard.makePublic': '🌍 Rendre public',
   'routeCard.clone': '🍴 Variante',
@@ -646,6 +646,17 @@ const fr: Translations = {
 
   // ── PlaceSearch ──────────────────────────────────────────────────────────────
   'placeSearch.placeholder': 'Rechercher un lieu...',
+
+  // ── Itinéraire partagé (/map?route=) ─────────────────────────────────────────
+  'sharedRoute.loading': 'Chargement de l’itinéraire…',
+  'sharedRoute.missing': 'Cet itinéraire n’existe plus, ou il est privé. S’il est à toi, connecte-toi pour l’ouvrir.',
+  'sharedRoute.error': 'L’itinéraire n’a pas pu être chargé.',
+  'sharedRoute.noTrace': 'Cet itinéraire n’a pas de tracé.',
+  'sharedRoute.downloadGpx': 'Télécharger le GPX',
+  'sharedRoute.openGpxStudio': 'Ouvrir dans gpx.studio ↗',
+  'sharedRoute.copyLink': 'Copier le lien',
+  'sharedRoute.copied': '✓ Lien copié',
+  'sharedRoute.private': 'Itinéraire privé : toi seul peux l’ouvrir. Rends-le public pour le partager.',
 
   // ── PublicRoutesPanel ────────────────────────────────────────────────────────
   'publicRoutes.title': '🗺️ Itinéraires publics',

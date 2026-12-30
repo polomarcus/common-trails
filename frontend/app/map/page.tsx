@@ -17,6 +17,7 @@ import { sportLabel } from '@/lib/sport-label';
 import MapToolbar from '@/components/map/MapToolbar';
 import MapLegend from '@/components/map/MapLegend';
 import SelectedActivityCard from '@/components/map/SelectedActivityCard';
+import SharedRouteCard from '@/components/map/SharedRouteCard';
 import MapActivitiesNotice, { MAP_ACTIVITIES_LIMIT } from '@/components/map/MapActivitiesNotice';
 import HeatmapUnavailableNotice from '@/components/map/HeatmapUnavailableNotice';
 import { watchHeatmapAvailability } from '@/lib/heatmap-availability';
@@ -27,6 +28,7 @@ import type { LayerToggles, WaymarkedToggles } from '@/hooks/useLayerToggles';
 import { useHeatmapControl } from '@/hooks/useHeatmapControl';
 import { useUserMenu } from '@/hooks/useUserMenu';
 import { useMapLayerSync } from '@/hooks/useMapLayerSync';
+import { useSharedRoute } from '@/hooks/useSharedRoute';
 import { NORMAL, HIGH_CONTRAST } from '@/lib/routing-style';
 import { withActivitySport } from '@/lib/activity-sport';
 import DefaultSportNotice from '@/components/map/DefaultSportNotice';
@@ -50,6 +52,12 @@ const IS_OFFLINE = process.env.NEXT_PUBLIC_MAP_OFFLINE === 'true';
 // (kept untouched — it optional-chains every removed source).
 const EMPTY_VARIANTS: never[] = [];
 const EMPTY_VARIANT_IDS = new Set<string>();
+
+/** The address already says where to look: a position, or a route to fit. */
+function opensOnAPlace(search: string): boolean {
+  const params = new URLSearchParams(search);
+  return params.has('lat') || params.has('route');
+}
 
 export default function MapPage() {
   const { t, locale } = useI18n();
@@ -178,8 +186,18 @@ export default function MapPage() {
   const [selectedActivity, setSelectedActivity] = useState<ActivityItem | null>(null);
   const layersBeforeActivityRef = useRef<LayerToggles | null>(null);
 
-  // Inert refs kept only to satisfy the shared useMapLayerSync signature
-  // (viewed-route / variant-overlays handling is a no-op now).
+  // Route opened from its link (?route=<id>) or from the public routes panel.
+  const {
+    status: routeStatus, route: viewedRoute, open: openSharedRoute, close: closeRoute, retry: retryRoute,
+  } = useSharedRoute();
+  // One card at a time: opening a route closes the ride, and the other way round.
+  const openRoute = useCallback((id: string) => {
+    setSelectedActivity(null);
+    void openSharedRoute(id);
+  }, [openSharedRoute]);
+  useEffect(() => { if (selectedActivity) closeRoute(); }, [selectedActivity, closeRoute]);
+
+  // Layers hidden while a route is open, restored on close (useMapLayerSync).
   const layersBeforeRouteRef = useRef<LayerToggles | null>(null);
   const waymarkedBeforeRouteRef = useRef<WaymarkedToggles | null>(null);
   const viewedRouteProfileDataRef = useRef<any>(null);
@@ -368,7 +386,7 @@ export default function MapPage() {
             m.fitBounds([[minLon, minLat], [maxLon, maxLat]], { padding: 60, maxZoom: 15 });
           }
         }
-        const hasPositionParam = new URLSearchParams(window.location.search).get('lat') !== null;
+        const hasPositionParam = opensOnAPlace(window.location.search);
         // Open on the rider's home area (where most rides start), not on
         // the latest ride — see lib/home-view.ts.
         const home = homeViewCenter(file.summary.activities.map((a) => a.start));
@@ -445,7 +463,7 @@ export default function MapPage() {
 
       // Open on the rider's home area (only if no specific activity/position
       // requested) — see lib/home-view.ts.
-      const hasPositionParam = new URLSearchParams(window.location.search).get('lat') !== null;
+      const hasPositionParam = opensOnAPlace(window.location.search);
       if (!actParam && !hasPositionParam) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const home = homeViewCenter(geojson.features.map((f: any) =>
@@ -512,7 +530,7 @@ export default function MapPage() {
     mapInstance, layersReady, layers, setLayers, waymarked, setWaymarked,
     highContrast, rv, heatmapSport, heatmapDays,
     loadCommunityHeatmap, loadDfciTrails,
-    selectedActivity, viewedRoute: null, editParentRoute: null,
+    selectedActivity, viewedRoute, editParentRoute: null,
     routeVariants: EMPTY_VARIANTS, visibleVariantIds: EMPTY_VARIANT_IDS,
     layersBeforeActivityRef, layersBeforeRouteRef, waymarkedBeforeRouteRef,
     updateTraceMarkers, clearTraceMarkers,
@@ -729,7 +747,8 @@ export default function MapPage() {
         <PublicRoutesPanel
           mapInstance={mapInstance}
           routeMode={false}
-          viewedRouteId={null}
+          viewedRouteId={viewedRoute?.id ?? null}
+          onOpenRoute={openRoute}
         />
 
         {/* Map legend — contextual, shows only active layers */}
@@ -1128,6 +1147,9 @@ export default function MapPage() {
             ))}
           </div>
         )}
+
+        {/* Route opened from a shared link — GPX, gpx.studio, copy the link */}
+        <SharedRouteCard status={routeStatus} route={viewedRoute} onClose={closeRoute} onRetry={retryRoute} />
 
         {/* Selected activity — floating detail card */}
         {selectedActivity && (
