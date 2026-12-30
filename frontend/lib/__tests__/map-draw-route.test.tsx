@@ -529,6 +529,23 @@ describe('drawing a route on /map', () => {
     expect(Object.keys(localStorage).filter((key) => key.startsWith('cc_planner'))).toEqual([]);
   });
 
+  it('shows what a tap opened, and the way to a watch once the file is there', async () => {
+    const seen: (string | undefined)[] = [];
+    Element.prototype.scrollIntoView = function (this: HTMLElement) { seen.push(this.dataset.testid); };
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }));
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    const hiddenOnPhones = () => $('planner-to-device')!.classList.contains('planner-details');
+    expect(hiddenOnPhones()).toBe(true);
+    await click('planner-gpx');
+    expect(hiddenOnPhones()).toBe(false);
+    await click('planner-save');
+    await click('planner-save-confirm'); // no account: the email field comes under the details
+    expect(seen).toEqual(['planner-save-form', 'planner-login']);
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
   it('signing in from the toolbar comes back to the drawing', async () => {
     await openMap('?tracer=1');
     await click('map-import-btn');

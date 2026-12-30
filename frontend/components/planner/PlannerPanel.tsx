@@ -111,6 +111,9 @@ const STYLE = `
 }
 `;
 
+/** What a tap has just opened may be below the edge of the panel. */
+const bringIntoView = (el: HTMLElement | null) => { el?.scrollIntoView?.({ block: 'nearest' }); };
+
 export default function PlannerPanel(props: PlannerPanelProps) {
   const t = useT();
   const { state, facts, opening, restored, selected, save } = props;
@@ -118,6 +121,8 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   /** Phones only: a wide screen always shows everything. */
   const [expanded, setExpanded] = useState(false);
   const [naming, setNaming] = useState(false);
+  /** With the file in hand, the next question is how to put it on a watch. */
+  const [downloaded, setDownloaded] = useState(false);
   const [name, setName] = useState('');
   const [sharing, setSharing] = useState(false);
   const [changingShare, setChangingShare] = useState(false);
@@ -319,28 +324,28 @@ export default function PlannerPanel(props: PlannerPanelProps) {
               {t('common.save')}
             </button>
           )}
-          <button type="button" className="planner-action" data-testid="planner-gpx" onClick={props.onDownload} disabled={busy || props.downloading}>
+          <button type="button" className="planner-action" data-testid="planner-gpx" onClick={() => { setDownloaded(true); props.onDownload(); }} disabled={busy || props.downloading}>
             {t(props.downloading ? 'planner.preparing' : 'sharedRoute.downloadGpx')}
           </button>
         </div>
       )}
 
       {drawn && saved && sharing && (
-        <div className="planner-block">
+        <div ref={bringIntoView} className="planner-block">
           <RouteSharePanel route={{ id: saved.id, name: state.name, visibility: saved.visibility }} busy={changingShare} onVisibility={changeVisibility} />
           {props.shareError && <div role="alert" data-testid="planner-share-error" className="planner-note warn planner-block">{props.shareError}</div>}
         </div>
       )}
 
       {drawn && !naming && (
-        <button type="button" className="planner-link planner-details" data-testid="planner-to-device" onClick={props.onHelp}>
+        <button type="button" className={`planner-link${downloaded ? '' : ' planner-details'}`} data-testid="planner-to-device" onClick={props.onHelp}>
           {t('planner.toDevice')}
         </button>
       )}
 
       {drawn && naming && (
         <form
-          className="planner-block" data-testid="planner-save-form"
+          ref={bringIntoView} className="planner-block" data-testid="planner-save-form"
           onSubmit={(e) => { e.preventDefault(); if (name.trim()) props.onSave(name.trim()); }}
         >
           <label>
@@ -363,7 +368,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
       )}
 
       {drawn && signingIn && (
-        <div className="planner-block" data-testid="planner-login">
+        <div ref={bringIntoView} className="planner-block" data-testid="planner-login">
           <EmailLoginForm variant="light" redirect={props.loginReturn} intro={
             <p style={{ margin: '0 0 8px' }}>
               <strong style={{ display: 'block' }}>{t('planner.login.title')}</strong>
@@ -375,12 +380,12 @@ export default function PlannerPanel(props: PlannerPanelProps) {
       )}
 
       {(save === 'error' || save === 'full' || save === 'gone') && (
-        <div role="alert" className="planner-note warn planner-block" data-testid="planner-save-error">
+        <div ref={bringIntoView} role="alert" className="planner-note warn planner-block" data-testid="planner-save-error">
           {t(save === 'full' ? 'meRoutes.failed.full' : save === 'gone' ? 'planner.saveGone' : 'planner.saveError')}
         </div>
       )}
       {save === 'saved' && !state.dirty && (
-        <div role="status" className="planner-note planner-block" data-testid="planner-saved">
+        <div ref={bringIntoView} role="status" className="planner-note planner-block" data-testid="planner-saved">
           {t('planner.savedNote')}{' '}
           <a href="/me/routes" style={{ color: '#1447e6', fontWeight: 700 }}>{t('planner.myRoutes')}</a>
         </div>
