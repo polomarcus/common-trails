@@ -1,6 +1,7 @@
 // A route opened on /map from its link (`/map?route=<id>`, what `/share/<id>`
 // redirects to), and the addresses to take it elsewhere.
 import { API_URL } from '@/lib/api-client';
+import { getCurrentUserId } from '@/lib/auth';
 import { lineParts } from '@/lib/map-utils';
 
 export interface SharedRoute {
@@ -11,6 +12,8 @@ export interface SharedRoute {
   visibility: string;
   distance_m: number | null;
   elevation_gain_m: number | null;
+  /** The signed-in rider owns it: decides what is offered, never what is allowed. */
+  isMine: boolean;
   /** [lon, lat] or [lon, lat, elevation_m], all parts in order. */
   coords: number[][];
   /** Set only when the trace has gaps (MultiLineString). */
@@ -41,6 +44,7 @@ export async function fetchSharedRoute(id: string): Promise<SharedRouteResult> {
         visibility: data.visibility,
         distance_m: data.distance_m ?? null,
         elevation_gain_m: data.elevation_gain_m ?? null,
+        isMine: !!data.owner_id && data.owner_id === getCurrentUserId(),
         coords: parts.flat(),
         parts: parts.length > 1 ? parts : undefined,
       },
@@ -60,6 +64,14 @@ export function withRouteParam(search: string, id: string | null): string {
   } else params.delete('route');
   const qs = params.toString();
   return qs ? `?${qs}` : '';
+}
+
+/** The editor of /map, on a new route. */
+export const NEW_ROUTE_URL = '/map?tracer=1';
+
+/** The editor on this route — on a copy of it when it belongs to someone else. */
+export function routeEditUrl(id: string): string {
+  return `/map?tracer=${encodeURIComponent(id)}`;
 }
 
 /** Download of the GPX, with the session: also works for the owner of a private route. */

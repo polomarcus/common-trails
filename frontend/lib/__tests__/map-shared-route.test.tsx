@@ -136,7 +136,21 @@ describe('/map?route=<id>', () => {
     expect($('shared-route-gpx')).not.toBeNull();
     expect($('shared-route-gpx-studio')).toBeNull();
     expect($('shared-route-copy')).toBeNull();
-    expect($('shared-route-private')).not.toBeNull();
+    expect($('shared-route-private')?.querySelector('a')?.getAttribute('href')).toBe('/me/routes');
+  });
+
+  it('offers its owner to edit it, and anyone else to adapt a copy', async () => {
+    route = () => json(detail({ owner_id: 'u-1' }));
+    for (const [visitor, label] of [[null, 'Copier et adapter'], ['u-2', 'Copier et adapter'], ['u-1', 'Modifier']]) {
+      if (visitor) localStorage.setItem('user_id', visitor);
+      await openMap(`?route=${ID}`);
+      expect($('shared-route-edit')?.textContent).toBe(label);
+      expect($('shared-route-edit')?.getAttribute('href')).toBe(`/map?tracer=${ID}`);
+      act(() => root!.unmount());
+      container.remove();
+    }
+    const asked = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(`/routes/${ID}`));
+    expect(asked).toHaveLength(3); // the route itself, once per visit: nothing more to know who it is
   });
 
   it('says so when the route is gone or private, and offers a retry on a failure', async () => {
