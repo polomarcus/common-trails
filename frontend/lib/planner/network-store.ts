@@ -1,5 +1,6 @@
 import { buildGraph, type Graph } from '@/lib/planner/network-graph';
 import { parseNetworkIndex, parseNetworkTile, type NetworkIndex, type NetworkTile } from '@/lib/planner/network-format';
+import { fetchWithin } from '@/lib/planner/shared-queue';
 import type { LngLat, PlannerSport } from '@/lib/planner/types';
 
 /** Bytes `start` to `start + length` of the network file. */
@@ -11,17 +12,20 @@ const HEAD_BYTES = 65_536;
 export const MAX_LEG_KM = 100;
 /** Tiles kept in memory (about 10 MB at worst). */
 const MAX_TILES = 160;
+/** A read that never answers must not hold the drawing. Long: a whole region comes at once on a slow network. */
+const READ_TIMEOUT_MS = 30_000;
 
 export class TooFarError extends Error {}
 
 /** HTTP reader. A server that ignores `Range` sends the whole file: still right. */
 export function httpRangeReader(url: string): RangeReader {
-  return async (start, length) => {
-    const response = await fetch(url, { headers: { Range: `bytes=${start}-${start + length - 1}` } });
-    if (response.status !== 206 && response.status !== 200) throw new Error(`trace network: HTTP ${response.status}`);
-    const body = await response.arrayBuffer();
-    return response.status === 206 ? body : body.slice(start, start + length);
-  };
+  return (start, length) => fetchWithin(
+    READ_TIMEOUT_MS, url, { headers: { Range: `bytes=${start}-${start + length - 1}` } },
+    async (response) => {
+      if (response.status !== 206 && response.status !== 200) throw new Error(`trace network: HTTP ${response.status}`);
+      const body = await response.arrayBuffer();
+      return response.status === 206 ? body : body.slice(start, start + length);
+    });
 }
 
 async function gunzip(data: ArrayBuffer): Promise<Uint8Array> {
@@ -42,7 +46,9 @@ export class NetworkStore {
       const head = await this.read(0, HEAD_BYTES);
       const parsed = parseNetworkIndex(head);
       if (!('need' in parsed)) return parsed;
-      return parseNetworkIndex(await this.read(0, parsed.need)) as NetworkIndex;
+      const whole = parseNetworkIndex(await this.read(0, parsed.need));
+      if ('need' in whole) throw new Error('trace network: index cut short');
+      return whole;
     })().catch((error) => { this.index = null; throw error; });
     return this.index;
   }

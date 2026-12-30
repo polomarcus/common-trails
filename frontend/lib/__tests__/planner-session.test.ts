@@ -13,7 +13,7 @@ import type { Leg, LngLat } from '@/lib/planner/types';
 function slowEngine() {
   const waiting: (() => void)[] = [];
   const traced = (from: LngLat, to: LngLat): Leg => ({
-    line: [from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], to], straight: false, gapStart: false, gapEnd: false });
+    line: [from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], to], straight: false, off: [] });
   const ask = ((request) => new Promise((resolve) => {
     if (request.op === 'snap') { resolve({ ok: true, answer: null } as never); return; }
     const answer = request.op === 'propose' ? [traced(request.from, request.to)]

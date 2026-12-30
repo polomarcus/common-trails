@@ -278,10 +278,6 @@ class TraceNetwork:
         lon = (self._anchor_x[node] + self._offset_x[node]) / self._band_scale(band)
         return lon, (self._anchor_y[node] + self._offset_y[node]) / _M_PER_DEG_LAT
 
-    def axis_deg(self, node: int) -> float:
-        """Axis of the path, 0 ≤ a < 180, east = 0, counter-clockwise."""
-        return math.degrees(math.atan2(self._axis_y[node], self._axis_x[node])) % 180
-
     def passes(self, node: int, group: int) -> int:
         """Distinct rides over the node."""
         return self._passes[group][node]

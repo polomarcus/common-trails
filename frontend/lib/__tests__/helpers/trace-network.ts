@@ -42,8 +42,6 @@ export function networkTile(ways: Way[]): NetworkTile {
     for (let i = 1; i < way.through.length; i++) {
       const [a, b] = [way.through[i - 1], way.through[i]];
       const steps = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 20));
-      const angle = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
-      const axis = Math.round((((angle % 180) + 180) % 180) / 11.25) % 16;
       for (let step = i === 1 ? 0 : 1; step <= steps; step++) {
         const [east, north] = [a[0] + ((b[0] - a[0]) * step) / steps, a[1] + ((b[1] - a[1]) * step) / steps];
         const key = `${Math.round(east)}/${Math.round(north)}${way.bridge ? `/${index}` : ''}`;
@@ -52,7 +50,7 @@ export function networkTile(ways: Way[]): NetworkTile {
           node = nodes.push({
             east, north,
             p1: (way.route ?? 0) | ((way.offroad ?? 0) << 4),
-            p2: (way.running ?? 0) | (axis << 4),
+            p2: way.running ?? 0,
           }) - 1;
           known.set(key, node);
         }

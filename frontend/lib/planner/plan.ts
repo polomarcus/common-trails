@@ -1,13 +1,21 @@
-import { computeDistance } from '@/lib/elevation';
 import type { AskPlanner } from '@/lib/planner/client';
 import type { PlannerFailure } from '@/lib/planner/service';
-import { straightLeg, type Leg, type LngLat, type PlannerSport } from '@/lib/planner/types';
+import {
+  glue, metresBetween, part, reversedLeg, straightLeg, straightOn, type Leg, type LngLat, type PlannerSport,
+} from '@/lib/planner/types';
 
 // The plan being drawn: points, and one leg between each pair. Every edit
 // returns a new plan and touches only the legs next to the point: what the
 // rider already drew never moves on its own.
 
-export interface PlanPoint { id: number; at: LngLat }
+export interface PlanPoint {
+  id: number;
+  at: LngLat;
+  /** Put on the line and still there: without it, the line is the same. */
+  onLine?: boolean;
+  /** The leg it was put on: taking the point away brings it back. */
+  without?: Leg;
+}
 
 export interface Plan {
   points: PlanPoint[];
@@ -40,7 +48,15 @@ const PROPOSALS = 3;
 /** A straight join to the traces longer than this is worth a word. */
 const LONG_JOIN_M = 300;
 
-const metres = (a: LngLat, b: LngLat) => computeDistance(a[0], a[1], b[0], b[1]);
+/**
+ * An edit redraws at most this much of the way on each side of the point, plus
+ * so many times the length of the gesture. The rest stays exactly as it is.
+ */
+const LOOSE_M = 1000;
+const LOOSE_PER_M = 4;
+/** Two ends this close are one place. */
+const SAME_PLACE_M = 2;
+
 const done = (plan: Plan, notice: PlanNotice = null): Edited => ({ plan, notice });
 const noticeOf = (legs: Leg[]): PlanNotice => (
   legs.some((leg) => planPieces([leg]).some((piece) => !piece.onTrace && lineMetres(piece.line) > LONG_JOIN_M)) ? 'no-trace' : null);
@@ -59,9 +75,9 @@ export async function appendPoint(plan: Plan, at: LngLat, ctx: EditContext, avoi
   const points = [...plan.points, { id: plan.nextId, at: to }];
   const next = { ...plan, points, choice: null, nextId: plan.nextId + 1 };
   if (!from) return done(next);
-  if (metres(from, to) < 1) return done(plan); // double click
+  if (metresBetween(from, to) < 1) return done(plan); // double click
   if (!ctx.follow) return done({ ...next, legs: [...plan.legs, straightLeg(from, to)] });
-  const count = metres(from, to) >= CHOICE_FROM_M ? PROPOSALS : 1;
+  const count = metresBetween(from, to) >= CHOICE_FROM_M ? PROPOSALS : 1;
   const reply = await ctx.ask({ op: 'propose', sport: ctx.sport, from, to, count, avoid });
   if (!reply.ok && reply.failure === 'too-far') return done(plan, 'too-far');
   const options = reply.ok ? reply.answer : [];
@@ -88,39 +104,69 @@ export function pickOption(plan: Plan, picked: number): Plan {
 
 /** Start and end at the same place, with something in between. */
 export function isLoop(plan: Plan): boolean {
-  const [first, last] = [plan.points[0]?.at, lastPoint(plan)?.at];
-  return plan.points.length > 2 && !!first && !!last && first[0] === last[0] && first[1] === last[1];
+  const end = lastPoint(plan);
+  return plan.points.length > 2 && metresBetween(plan.points[0].at, end!.at) < SAME_PLACE_M;
 }
 
 /** Moves a point: only the legs on its two sides change, and only near it. A loop stays a loop. */
 export async function movePoint(plan: Plan, index: number, at: LngLat, ctx: EditContext): Promise<Edited> {
+  const via = await snapped(at, ctx);
   const end = plan.points.length - 1;
-  if (!isLoop(plan) || (index !== 0 && index !== end)) return moveOne(plan, index, at, ctx);
-  const start = await moveOne(plan, 0, at, ctx);
+  if (!isLoop(plan) || (index !== 0 && index !== end)) return moveOne(plan, index, via, ctx);
+  const start = await moveOne(plan, 0, via, ctx);
   if (start.plan === plan) return start;
-  const both = await moveOne(start.plan, end, start.plan.points[0].at, ctx);
+  const both = await moveOne(start.plan, end, via, ctx);
   return both.plan === start.plan ? done(plan, both.notice) : { plan: both.plan, notice: both.notice ?? start.notice };
 }
 
-async function moveOne(plan: Plan, index: number, at: LngLat, ctx: EditContext): Promise<Edited> {
-  const via = await snapped(at, ctx);
-  const before = plan.legs[index - 1] ?? null;
-  const after = plan.legs[index] ?? null;
-  const points = plan.points.map((p, i) => (i === index ? { ...p, at: via } : p));
-  const withLegs = (sides: [Leg | null, Leg | null]): Plan => ({
-    ...plan, points, choice: null,
-    legs: plan.legs.map((leg, i) => (i === index - 1 ? sides[0] ?? leg : i === index ? sides[1] ?? leg : leg)),
-  });
-  const straight = (): [Leg | null, Leg | null] => [
-    before && straightLeg(before.line[0], via), after && straightLeg(via, after.line[after.line.length - 1])];
+async function moveOne(plan: Plan, index: number, via: LngLat, ctx: EditContext): Promise<Edited> {
+  const moved = metresBetween(plan.points[index].at, via);
+  const drawn = await redraw(plan.legs[index - 1] ?? null, plan.legs[index] ?? null, via, moved, ctx);
+  if ('failure' in drawn) return done(plan, drawn.failure);
+  const [before, after] = drawn.legs;
+  return done({
+    ...plan,
+    choice: null,
+    points: plan.points.map((p, i) => (i === index ? { ...p, at: via, onLine: false } : p)),
+    legs: plan.legs.map((leg, i) => (i === index - 1 ? before! : i === index ? after! : leg)),
+  }, drawn.notice);
+}
+
+/** The leg up to `loose` metres before its end (null: all of it is closer), and the rest. */
+function cut(leg: Leg, loose: number): [Leg | null, Leg] {
+  let left = 0;
+  for (let i = leg.line.length - 2; i > 0; i--) {
+    left += metresBetween(leg.line[i], leg.line[i + 1]);
+    if (left >= loose) return [part(leg, 0, i), part(leg, i)];
+  }
+  return [null, leg];
+}
+
+const reversed = (leg: Leg | null) => leg && reversedLeg(leg);
+const joined = (a: Leg | null, b: Leg | null) => (a && b ? glue(a, b) : a ?? b);
+
+type Redrawn = { legs: [Leg | null, Leg | null]; notice: PlanNotice } | { failure: PlannerFailure };
+
+/** The legs that reach and leave a point, once it has gone `moved` metres to `via`. */
+async function redraw(before: Leg | null, after: Leg | null, via: LngLat, moved: number, ctx: EditContext): Promise<Redrawn> {
+  const loose = LOOSE_M + LOOSE_PER_M * moved;
+  const [start, reach] = before ? cut(before, loose) : [null, null];
+  const [end, leave] = after ? cut(reversedLeg(after), loose).map(reversed) : [null, null];
+  const legs = (sides: [Leg | null, Leg | null]): [Leg | null, Leg | null] => [joined(start, sides[0]), joined(sides[1], end)];
   // Straight lines stay straight, wherever the switch is; nothing to compute.
-  if ((!before || before.straight) && (!after || after.straight)) return done(withLegs(straight()));
-  if (!ctx.follow) return done(withLegs(straight()));
-  const reply = await ctx.ask({ op: 'move', sport: ctx.sport, before, after, via });
-  if (!reply.ok) return done(plan, reply.failure);
+  if (!ctx.follow || ((!before || before.straight) && (!after || after.straight))) {
+    // Between two legs the change is as wide as the gesture: no going there and back.
+    const spare = before && after ? moved : 0;
+    return {
+      legs: legs([reach && straightOn(reach, via, spare), leave && reversedLeg(straightOn(reversedLeg(leave), via, spare))]),
+      notice: null,
+    };
+  }
+  const reply = await ctx.ask({ op: 'move', sport: ctx.sport, before: reach, after: leave, via });
+  if (!reply.ok) return { failure: reply.failure };
   // A leg that was drawn straight on purpose needs no word.
   const followed = reply.answer.filter((leg, side): leg is Leg => !!leg && !(side ? after : before)!.straight);
-  return done(withLegs(reply.answer), noticeOf(followed));
+  return { legs: legs(reply.answer), notice: noticeOf(followed) };
 }
 
 /** Puts a point on the line, without changing the line. */
@@ -129,16 +175,18 @@ export function insertPoint(plan: Plan, at: LngLat): { plan: Plan; index: number
   if (!spot) return null;
   const { leg: index, segment, at: here } = spot;
   const leg = plan.legs[index];
-  const before: Leg = { ...leg, line: [...leg.line.slice(0, segment + 1), here], gapEnd: false };
-  const after: Leg = { ...leg, line: [here, ...leg.line.slice(segment + 1)], gapStart: false };
-  // On the straight join between a point and the traces, both sides keep the mark.
-  if (leg.gapStart && segment === 0) after.gapStart = true;
-  if (leg.gapEnd && segment === leg.line.length - 2) before.gapEnd = true;
+  // On a stretch off the traces, both sides are.
+  const half = (from: LngLat, to: LngLat): Leg => ({ line: [from, to], straight: leg.straight, off: leg.off.includes(segment) ? [0] : [] });
+  const before = glue(part(leg, 0, segment), half(leg.line[segment], here));
+  const after = glue(half(here, leg.line[segment + 1]), part(leg, segment + 1));
   return {
     index: index + 1,
     plan: {
       ...plan,
-      points: [...plan.points.slice(0, index + 1), { id: plan.nextId, at: here }, ...plan.points.slice(index + 1)],
+      points: [
+        ...plan.points.slice(0, index + 1),
+        { id: plan.nextId, at: here, onLine: true, without: leg },
+        ...plan.points.slice(index + 1)],
       legs: [...plan.legs.slice(0, index), before, after, ...plan.legs.slice(index + 1)],
       choice: null,
       nextId: plan.nextId + 1,
@@ -147,25 +195,40 @@ export function insertPoint(plan: Plan, at: LngLat): { plan: Plan; index: number
 }
 
 export async function removePoint(plan: Plan, index: number, ctx: EditContext): Promise<Edited> {
-  const points = plan.points.filter((_, i) => i !== index);
-  const before = plan.legs[index - 1];
-  const after = plan.legs[index];
-  const next = { ...plan, points, choice: null };
+  const point = plan.points[index];
+  const [before, after] = [plan.legs[index - 1], plan.legs[index]];
+  const next = { ...plan, points: plan.points.filter((_, i) => i !== index), choice: null };
   if (!before || !after) return done({ ...next, legs: plan.legs.filter((leg) => leg !== (before ?? after)) });
-  const replace = (leg: Leg): Plan => ({
-    ...next, legs: [...plan.legs.slice(0, index - 1), leg, ...plan.legs.slice(index + 1)] });
-  const straight = straightLeg(before.line[0], after.line[after.line.length - 1]);
-  if (!ctx.follow || (before.straight && after.straight)) return done(replace(straight));
-  const reply = await ctx.ask({ op: 'merge', sport: ctx.sport, before, after });
+  // A loop without the only place it goes to: the start is left.
+  if (isLoop(plan) && plan.points.length === 3) return done({ ...next, points: [plan.points[0]], legs: [] });
+  const replace = (leg: Leg, notice: PlanNotice = null) => done({
+    ...next, legs: [...plan.legs.slice(0, index - 1), leg, ...plan.legs.slice(index + 1)] }, notice);
+
+  const { without } = point;
+  const [from, to] = [before.line[0], after.line[after.line.length - 1]];
+  const same = (a: LngLat, b: LngLat) => a[0] === b[0] && a[1] === b[1];
+  if (without && same(without.line[0], from) && same(without.line[without.line.length - 1], to)) return replace(without);
+  if (before.straight && after.straight) return replace(straightLeg(from, to));
+  if (point.onLine) return replace(glue(before, after));
+  if (before.straight || after.straight) {
+    // The leg on the traces goes on to the far end of the other one.
+    const goal = before.straight ? from : to;
+    const drawn = await redraw(
+      before.straight ? null : before, before.straight ? after : null, goal, metresBetween(point.at, goal), ctx);
+    return 'failure' in drawn ? done(plan, drawn.failure) : replace((drawn.legs[0] ?? drawn.legs[1])!, drawn.notice);
+  }
+  const loose = LOOSE_M + LOOSE_PER_M * nearestOn([[from, to]], point.at)!.metres;
+  const [start, reach] = cut(before, loose);
+  const [end, leave] = cut(reversedLeg(after), loose).map(reversed);
+  const reply = await ctx.ask({ op: 'merge', sport: ctx.sport, before: reach, after: leave! });
   if (!reply.ok) return done(plan, reply.failure);
-  return done(replace(reply.answer), noticeOf([reply.answer]));
+  return replace(joined(joined(start, reply.answer), end)!, noticeOf([reply.answer]));
 }
 
 /** Same line, other way round. */
 export function reversePlan(plan: Plan): Plan {
-  const legs = [...plan.legs].reverse().map((leg): Leg => (
-    { line: [...leg.line].reverse(), straight: leg.straight, gapStart: leg.gapEnd, gapEnd: leg.gapStart }));
-  return { ...plan, points: [...plan.points].reverse(), legs, choice: null };
+  const points = [...plan.points].reverse().map((p) => (p.without ? { ...p, without: reversedLeg(p.without) } : p));
+  return { ...plan, points, legs: [...plan.legs].reverse().map(reversedLeg), choice: null };
 }
 
 /** The plan as saved: a line, and the points on it, in order. The line is cut back at the points. */
@@ -177,6 +240,11 @@ export function planFromLine(line: LngLat[], points: LngLat[]): Plan {
     const from = cuts[cuts.length - 1] + 1;
     const found = line.findIndex((p, i) => i >= from && i < line.length - 1 && same(p, point));
     if (found > 0) cuts.push(found);
+  }
+  // A loop needs a place to go to: the farthest one.
+  if (cuts.length === 1 && line.length > 2 && metresBetween(line[0], line[line.length - 1]) < SAME_PLACE_M) {
+    const away = line.map((p) => metresBetween(line[0], p));
+    cuts.push(away.indexOf(Math.max(...away)));
   }
   cuts.push(line.length - 1);
   return {
@@ -191,11 +259,11 @@ export function planFromLine(line: LngLat[], points: LngLat[]): Plan {
 const TRACE_STEP_M = 45;
 
 function readLeg(line: LngLat[]): Leg {
-  const long = (i: number) => metres(line[i], line[i + 1]) > TRACE_STEP_M;
-  if (line.length === 2) return { line, straight: long(0), gapStart: false, gapEnd: false };
-  // A line drawn elsewhere has long jumps all along: they say nothing.
-  const inside = line.slice(1, -2).some((_, i) => long(i + 1));
-  return { line, straight: false, gapStart: !inside && long(0), gapEnd: !inside && long(line.length - 2) };
+  const off = line.slice(1).flatMap((p, i) => (metresBetween(line[i], p) > TRACE_STEP_M ? [i] : []));
+  if (line.length === 2) return { line, straight: off.length > 0, off };
+  // A line drawn elsewhere has long steps all along: they say nothing.
+  const inside = off.filter((i) => i > 0 && i < line.length - 2).length;
+  return { line, straight: false, off: inside > line.length / 20 ? [] : off };
 }
 
 export function planLine(plan: Plan): LngLat[] {
@@ -204,21 +272,22 @@ export function planLine(plan: Plan): LngLat[] {
 
 export function lineMetres(line: LngLat[]): number {
   let total = 0;
-  for (let i = 1; i < line.length; i++) total += metres(line[i - 1], line[i]);
+  for (let i = 1; i < line.length; i++) total += metresBetween(line[i - 1], line[i]);
   return total;
 }
 
 /** Pieces of the plan, on a trace or not: drawn plain or dashed. */
 export function planPieces(legs: Leg[]): { line: LngLat[]; onTrace: boolean }[] {
   return legs.flatMap((leg) => {
-    if (leg.straight) return [{ line: leg.line, onTrace: false }];
-    const start = leg.gapStart ? 1 : 0;
-    const end = leg.line.length - (leg.gapEnd ? 1 : 0);
-    return [
-      { line: leg.line.slice(0, start + 1), onTrace: false },
-      { line: leg.line.slice(start, end), onTrace: true },
-      { line: leg.line.slice(end - 1), onTrace: false },
-    ].filter((piece) => piece.line.length > 1);
+    const pieces: { line: LngLat[]; onTrace: boolean }[] = [];
+    const off = new Set(leg.off);
+    for (let i = 0; i < leg.line.length - 1; i++) {
+      const onTrace = !off.has(i);
+      const last = pieces[pieces.length - 1];
+      if (last?.onTrace === onTrace) last.line.push(leg.line[i + 1]);
+      else pieces.push({ line: [leg.line[i], leg.line[i + 1]], onTrace });
+    }
+    return pieces;
   });
 }
 
@@ -250,5 +319,5 @@ export function nearestOn(lines: LngLat[][], at: LngLat): Spot | null {
     }
   });
   const spot = best as Omit<Spot, 'metres'> | null;
-  return spot && { ...spot, metres: metres(at, spot.at) };
+  return spot && { ...spot, metres: metresBetween(at, spot.at) };
 }

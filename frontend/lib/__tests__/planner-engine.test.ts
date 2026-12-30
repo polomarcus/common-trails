@@ -1,11 +1,11 @@
 /**
  * The drawing engine, on an invented network. The promise made to riders: a
- * proposed way only uses paths, and turns, that someone took in that sport; and
- * an edit never moves what was drawn elsewhere.
+ * proposed way only uses paths that someone took in that sport, and an edit
+ * never moves what was drawn elsewhere.
  */
 import { describe, expect, it } from 'vitest';
 import { at, EXTENT, metresOf, networkTile, Z, type Way } from './helpers/trace-network';
-import { buildGraph } from '@/lib/planner/network-graph';
+import { buildGraph, type Graph } from '@/lib/planner/network-graph';
 import { proposeLegs, snapToTrace } from '@/lib/planner/routing';
 import { answerRequest } from '@/lib/planner/service';
 import type { NetworkStore } from '@/lib/planner/network-store';
@@ -20,7 +20,9 @@ const graph = (ways: Way[], sport: PlannerSport = 'offroad') => buildGraph([netw
 
 /** The editing functions on the real engine, without the worker. */
 function editing(ways: Way[], sport: PlannerSport = 'offroad'): EditContext {
-  const store = { graphFor: async (_: LngLat[], s: PlannerSport) => graph(ways, s) } as unknown as NetworkStore;
+  const built = new Map<PlannerSport, Graph>();
+  const graphFor = async (_: LngLat[], s: PlannerSport) => built.get(s) ?? built.set(s, graph(ways, s)).get(s)!;
+  const store = { graphFor } as unknown as NetworkStore;
   const ask = ((request) => answerRequest(store, request)) as AskPlanner;
   return { ask, sport, follow: true, reach: 60 };
 }
@@ -47,7 +49,7 @@ describe('proposals', () => {
     expect(lineMetres(ways[0].line)).toBeGreaterThan(5900);
     expect(lineMetres(ways[0].line)).toBeLessThan(6100);
     expect(northOf(ways[1].line)[1]).toBeGreaterThan(580);
-    expect(ways.every((w) => !w.straight && !w.gapStart && !w.gapEnd)).toBe(true);
+    expect(ways.every((w) => !w.straight && !w.off.length)).toBe(true);
   });
 
   it('never turn where two paths cross without anyone turning (a bridge)', () => {
@@ -84,8 +86,7 @@ describe('proposals', () => {
 
   it('mark the join when the click is away from the traces', () => {
     const [leg] = proposeLegs(graph([DIRECT]), at(-2000, 250), at(2000, 0), 1);
-    expect(leg.gapStart).toBe(true);
-    expect(leg.gapEnd).toBe(false);
+    expect(leg.off).toEqual([0]);
   });
 });
 
@@ -199,6 +200,96 @@ describe('edits', () => {
     expect(await removePoint(drawn, 1, silent)).toEqual({ plan: drawn, notice: 'unavailable' });
   });
 
+  // The way everybody takes, and the quiet one that the rider picked.
+  const BUSY: Way = { through: [[-6000, 0], [6000, 0]], offroad: 12 };
+  const QUIET: Way = { through: [[-5000, 0], [-5000, 1500], [5000, 1500], [5000, 0]], offroad: 1 };
+  const quietWay = async (ctx: EditContext) => pickOption(await draw(ctx, [-6000, 0], [6000, 0]), 1);
+  /** Metres of the first line that the second one leaves by more than 30 m. */
+  const lost = (before: LngLat[], after: LngLat[]) => {
+    const [a, b] = [before.map(metresOf), after.map(metresOf)];
+    return a.slice(1).reduce((sum, p, i) => (
+      b.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 30) ? sum : sum + Math.hypot(p[0] - a[i][0], p[1] - a[i][1])), 0);
+  };
+
+  it('a small move never gives back the busy way instead of the quiet one that was picked', async () => {
+    const ctx = editing([BUSY, QUIET]);
+    const plan = await quietWay(ctx);
+    const line = planLine(plan);
+    expect(northOf(line)[1]).toBeGreaterThan(1480);
+    for (const [index, to] of [[1, at(5900, 0)], [0, at(-5900, 0)]] as const) {
+      expect(lost(line, planLine((await movePoint(plan, index, to, ctx)).plan))).toBeLessThan(150);
+    }
+    const inserted = insertPoint(plan, at(4000, 1500))!;
+    const { plan: slid } = await movePoint(inserted.plan, inserted.index, at(4300, 1500), ctx);
+    expect(lost(line, planLine(slid))).toBeLessThan(50);
+  });
+
+  it('a point put on the line then taken away leaves the line as it was, moved in between or not', async () => {
+    const ctx = editing([BUSY, QUIET]);
+    const plan = await quietWay(ctx);
+    const { plan: put, index } = insertPoint(plan, at(0, 1500))!;
+    expect((await removePoint(put, index, ctx)).plan.legs).toEqual(plan.legs);
+    const { plan: moved } = await movePoint(put, index, at(0, 0), ctx);
+    expect(planLine(moved)).not.toEqual(planLine(put));
+    expect((await removePoint(moved, index, ctx)).plan.legs).toEqual(plan.legs);
+    // Turned round in the meantime.
+    const { plan: back } = await removePoint(reversePlan(put), 1, ctx);
+    expect(back.legs).toEqual(reversePlan(plan).legs);
+    // The start has moved since: the line cannot come back whole, but the way does not change.
+    const { plan: shorter } = await movePoint(put, 0, at(-5500, 0), ctx);
+    const { plan: gone } = await removePoint(shorter, 1, ctx);
+    expect(planLine(gone)).toEqual(planLine(shorter));
+  });
+
+  it('a point between a trace and a straight line: the trace stays', async () => {
+    const ctx = editing([BUSY, QUIET]);
+    const { plan } = await appendPoint(await quietWay(ctx), at(6000, 300), { ...ctx, follow: false });
+    for (const c of [ctx, { ...ctx, follow: false }]) {
+      const { plan: after } = await removePoint(plan, 1, c);
+      expect(after.legs).toHaveLength(1);
+      expect(lost(planLine(plan), planLine(after))).toBeLessThan(400);
+      const { plan: other } = await removePoint(reversePlan(plan), 1, c);
+      expect(lost(planLine(plan), planLine(other))).toBeLessThan(400);
+    }
+  });
+
+  it('a point between two paths that nothing links: without it, the hole still shows', async () => {
+    const ctx = editing([{ through: [[-6000, 0], [-500, 0]], offroad: 9 }, { through: [[500, 0], [6000, 0]], offroad: 9 }]);
+    const plan = await draw(ctx, [-5000, 0], [0, 0], [5000, 0]);
+    expect(offTraceMetres(plan)).toBeCloseTo(1000, -1);
+    const { plan: after, notice } = await removePoint(plan, 1, ctx);
+    expect(after.legs).toHaveLength(1);
+    expect(offTraceMetres(after)).toBeCloseTo(1000, -1);
+    expect(notice).toBe('no-trace');
+    // Saved and opened again too.
+    expect(offTraceMetres(planFromLine(planLine(after), []))).toBeCloseTo(1000, -1);
+  });
+
+  it('straight lines: moving a point redraws no more than the gesture', async () => {
+    const ctx = editing([{ through: [[-3000, 0], [-3000, 900], [3000, 900], [3000, 0]], offroad: 9 }]);
+    const { plan, index } = insertPoint(await draw(ctx, [-3000, 0], [3000, 0]), at(0, 900))!;
+    const { plan: moved } = await movePoint(plan, index, at(0, 1100), { ...ctx, follow: false });
+    expect(offTraceMetres(moved)).toBeGreaterThan(400);
+    expect(offTraceMetres(moved)).toBeLessThan(700);
+    expect(lineMetres(planLine(moved))).toBeLessThan(lineMetres(planLine(plan)) + 200);
+    expect(lost(planLine(plan), planLine(moved))).toBeLessThan(450);
+  });
+
+  it('a loop opened again is still one, even without its points, and its start can move', async () => {
+    const ctx = editing(LADDER);
+    const { plan } = await backToStart(await draw(ctx, [-3000, 0], [3000, 0]), ctx);
+    for (const points of [plan.points.map((p) => p.at), []]) {
+      const again = planFromLine(planLine(plan), points);
+      expect(isLoop(again)).toBe(true);
+      const { plan: moved } = await movePoint(again, 0, at(-2800, 25), ctx);
+      expect(isLoop(moved)).toBe(true);
+      expect(moved.points[0].at).toEqual(moved.points[2].at);
+      expect(lineMetres(planLine(moved))).toBeGreaterThan(0.8 * lineMetres(planLine(plan)));
+    }
+    // Without the only place it goes to, there is nowhere to go.
+    expect((await removePoint(plan, 1, ctx)).plan).toMatchObject({ points: [plan.points[0]], legs: [] });
+  });
+
   it('straight lines ask nothing of the engine', async () => {
     const mute = { ...editing([DIRECT]), follow: false, ask: (() => { throw new Error('asked'); }) as unknown as AskPlanner };
     const plan = await draw(mute, [-1000, 10], [0, 900], [1000, 10]);
@@ -212,7 +303,7 @@ describe('edits', () => {
     const plan = await draw(editing([DIRECT]), [-2000, 250], [0, 0], [2000, 0]);
     const reversed = reversePlan(plan);
     expect(planLine(reversed)).toEqual([...planLine(plan)].reverse());
-    expect(reversed.legs[1].gapEnd).toBe(true);
+    expect(reversed.legs[1].off).toEqual([reversed.legs[1].line.length - 2]);
     expect(planLine(reversePlan(reversed))).toEqual(planLine(plan));
   });
 

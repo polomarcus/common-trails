@@ -24,7 +24,6 @@ class Node:
     route: int
     offroad: int
     running: int
-    axis: int
 
 
 @dataclass(frozen=True)
@@ -105,7 +104,7 @@ def _read_tile(raw: bytes, x: int, y: int, nodes: dict[NodeId, Node], links: lis
     for i in range(n):
         lon = (x + (px[i] + 0.5) / 16384) / 2048 * 360 - 180
         lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + (py[i] + 0.5) / 16384) / 2048))))
-        nodes[x, y, i] = Node(lon, lat, route=p1[i] & 15, offroad=p1[i] >> 4, running=p2[i] & 15, axis=p2[i] >> 4)
+        nodes[x, y, i] = Node(lon, lat, route=p1[i] & 15, offroad=p1[i] >> 4, running=p2[i])
 
     def varint() -> int:
         nonlocal at

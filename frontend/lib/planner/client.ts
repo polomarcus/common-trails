@@ -12,30 +12,34 @@ export interface PlannerClient {
 export function startPlanner(url: string | null): PlannerClient {
   const waiting = new Map<number, (reply: PlannerReply) => void>();
   let worker: Worker | null = null;
+  let closed = !url;
   let id = 0;
   const giveUp = () => {
     worker?.terminate();
-    worker = null;
+    worker = null; // the next question starts another one
     for (const resolve of waiting.values()) resolve({ ok: false, failure: 'unavailable' });
     waiting.clear();
   };
-  if (url) {
+  const start = () => {
+    const started = new Worker(new URL('./planner.worker.ts', import.meta.url), { type: 'module' });
+    started.onmessage = (event: MessageEvent<{ id: number; reply: PlannerReply }>) => {
+      waiting.get(event.data.id)?.(event.data.reply);
+      waiting.delete(event.data.id);
+    };
+    started.onerror = (event) => { console.error('[planner] worker failed:', event.message); giveUp(); };
+    started.postMessage({ url });
+    return started;
+  };
+  const ask = (request: PlannerRequest) => new Promise<PlannerReply>((resolve) => {
+    if (closed) { resolve({ ok: false, failure: 'unavailable' }); return; }
+    waiting.set(++id, resolve);
     try {
-      worker = new Worker(new URL('./planner.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (event: MessageEvent<{ id: number; reply: PlannerReply }>) => {
-        waiting.get(event.data.id)?.(event.data.reply);
-        waiting.delete(event.data.id);
-      };
-      worker.onerror = (event) => { console.error('[planner] worker failed:', event.message); giveUp(); };
-      worker.postMessage({ url });
+      worker ??= start();
+      worker.postMessage({ id, request });
     } catch (error) {
       console.error('[planner] no worker:', error);
+      giveUp();
     }
-  }
-  const ask = (request: PlannerRequest) => new Promise<PlannerReply>((resolve) => {
-    if (!worker) { resolve({ ok: false, failure: 'unavailable' }); return; }
-    waiting.set(++id, resolve);
-    worker.postMessage({ id, request });
   });
-  return { ask: ask as AskPlanner, close: giveUp };
+  return { ask: ask as AskPlanner, close: () => { closed = true; giveUp(); } };
 }

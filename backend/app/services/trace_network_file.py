@@ -14,7 +14,7 @@ integers are little-endian.
 
   - ``px[n]``, ``py[n]`` (u16): position in the Web Mercator z11 tile, over 16384;
   - ``p1[n]`` (u8) = route level | offroad level << 4;
-  - ``p2[n]`` (u8) = running level | axis << 4 (0-180° in 16 sectors, east = 0);
+  - ``p2[n]`` (u8) = running level;
   - ``ne`` pairs of varints (u − previous u, v − u), u < v, sorted; ``ef[ne]`` (u8);
   - ``nc`` × (u u32, dx i8, dy i8, v u32, flags u8): v is in the tile (x+dx, y+dy).
 
@@ -51,7 +51,6 @@ FORMAT_VERSION = 1
 TILE_ZOOM = 11
 TILE_EXTENT = 16_384
 MAX_LEVEL = 15
-AXIS_SECTORS = 16
 
 _HIDDEN = -1
 _COUNTS = struct.Struct("<III")
@@ -138,11 +137,10 @@ def _place_nodes(network: TraceNetwork, passes_per_contributor: int, min_contrib
         x = (lon + 180) / 360 * side
         y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * side
         tile = int(x), int(y)
-        axis = int(network.axis_deg(node) / (180 / AXIS_SECTORS) + 0.5) % AXIS_SECTORS
         placed.px[node] = int((x - tile[0]) * TILE_EXTENT)
         placed.py[node] = int((y - tile[1]) * TILE_EXTENT)
         placed.p1[node] = route | offroad << 4
-        placed.p2[node] = running | axis << 4
+        placed.p2[node] = running
         tile_id = tile_ids.setdefault(tile, len(tile_ids))
         if tile_id == len(placed.tiles):
             placed.tiles.append(tile)

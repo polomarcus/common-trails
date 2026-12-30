@@ -1,5 +1,5 @@
 import { findPath, nodesAround, type Graph } from '@/lib/planner/network-graph';
-import { straightLeg, type Leg, type LngLat } from '@/lib/planner/types';
+import { glue, part, reversedLeg, straightLeg, straightOn, type Leg, type LngLat } from '@/lib/planner/types';
 
 /** A click this close to a trace means that trace. */
 export const SNAP_M = 60;
@@ -68,14 +68,14 @@ function smooth(line: XY[]): XY[] {
 
 const nodeLine = (g: Graph, path: number[]): XY[] => path.map((node) => [g.x[node], g.y[node]]);
 
-function toLeg(g: Graph, start: XY, line: XY[], end: XY): Leg {
-  const gapStart = distance(start, line[0]) > GAP_M;
-  const gapEnd = distance(end, line[line.length - 1]) > GAP_M;
-  const inner = smooth(line);
-  // A short join is absorbed: the point itself becomes the end of the line.
-  const points = [start, ...(gapStart ? inner : inner.slice(1)), ...[end]];
-  if (!gapEnd && points.length > 2) points.splice(points.length - 2, 1);
-  return { line: points.map(([x, y]) => g.toLngLat(x, y)), straight: false, gapStart, gapEnd };
+/** The leg along `path`. A short join is absorbed: the point itself becomes the end of the line. */
+function toLeg(g: Graph, start: LngLat, path: number[], end: LngLat): Leg {
+  const nodes = nodeLine(g, path);
+  const gapStart = distance(g.toXY(start), nodes[0]) > GAP_M;
+  const gapEnd = distance(g.toXY(end), nodes[nodes.length - 1]) > GAP_M;
+  const inner = smooth(nodes).map(([x, y]) => g.toLngLat(x, y)).slice(gapStart ? 0 : 1);
+  if (!gapEnd) inner.pop();
+  return { line: [start, ...inner, end], straight: false, off: [...(gapStart ? [0] : []), ...(gapEnd ? [inner.length] : [])] };
 }
 
 /** Marks the nodes within `reach` metres of a path. */
@@ -122,52 +122,48 @@ export function proposeLegs(g: Graph, from: LngLat, to: LngLat, count: number, a
     if (shared < MAX_SHARED) found.push({ path, metres, along });
     penalise(along, USED);
   }
-  return found.map(({ path }) => toLeg(g, a, nodeLine(g, path), b));
+  return found.map(({ path }) => toLeg(g, from, path, to));
 }
 
 /** Where a drawn line can be left or joined: node → [index in the line, cost to get there]. */
-function alongLine(g: Graph, line: XY[]): Map<number, [number, number]> {
+function alongLine(g: Graph, line: LngLat[]): Map<number, [number, number]> {
   const places = new Map<number, [number, number]>();
-  let metres = 0;
-  for (let i = 0; i < line.length; i++) {
-    if (i) metres += distance(line[i - 1], line[i]);
-    for (const [node, off] of nodesAround(g, line[i][0], line[i][1], MATCH_M)) {
-      const cost = (KEEP * metres + off) * g.effort[node];
-      const known = places.get(node);
-      if (!known || cost < known[1]) places.set(node, [i, cost]);
+  let effort = 1; // of the path under the line: where it has no trace, that of the last one
+  let cost = 0;
+  let previous: XY | null = null;
+  line.map(g.toXY).forEach((here, i) => {
+    const around = nodesAround(g, here[0], here[1], MATCH_M);
+    if (around.length) effort = g.effort[around.reduce((near, next) => (next[1] < near[1] ? next : near))[0]];
+    if (previous) cost += KEEP * distance(previous, here) * effort;
+    previous = here;
+    for (const [node, metres] of around) {
+      const total = cost + metres * g.effort[node];
+      if (total < (places.get(node)?.[1] ?? Infinity)) places.set(node, [i, total]);
     }
-  }
+  });
   return places;
 }
 
 const costs = (places: Map<number, [number, number]>) => new Map([...places].map(([node, [, cost]]) => [node, cost]));
 
-/** Follows `leg` as far as it is worth it, then goes to `end`. */
+/** Follows `leg` as far as it is worth it, then goes to `end`: straight if no trace leads there. */
 function extend(g: Graph, leg: Leg, end: LngLat): Leg {
-  const line = leg.line.map(g.toXY);
-  const goal = g.toXY(end);
-  const places = alongLine(g, line);
-  const path = findPath(g, costs(places), access(g, goal));
-  if (!path) {
-    // No trace there: keep the drawn line up to its nearest point, then go straight.
-    let nearest = 0;
-    line.forEach((p, i) => { if (distance(p, goal) < distance(line[nearest], goal)) nearest = i; });
-    if (nearest === 0) return straightLeg(leg.line[0], end);
-    return { line: [...leg.line.slice(0, nearest + 1), end], straight: false, gapStart: leg.gapStart, gapEnd: true };
-  }
+  const places = alongLine(g, leg.line);
+  const path = findPath(g, costs(places), access(g, g.toXY(end)));
+  if (!path) return straightOn(leg, end);
   const leaveAt = places.get(path[0])![0];
-  const tail = toLeg(g, line[leaveAt], nodeLine(g, path), goal);
-  return {
-    line: [...leg.line.slice(0, leaveAt), ...tail.line],
-    straight: false,
-    gapStart: leaveAt > 0 ? leg.gapStart : tail.gapStart,
-    gapEnd: tail.gapEnd,
-  };
+  return glue(part(leg, 0, leaveAt), toLeg(g, leg.line[leaveAt], path, end));
 }
 
-export const reversedLeg = (leg: Leg): Leg => (
-  { line: [...leg.line].reverse(), straight: leg.straight, gapStart: leg.gapEnd, gapEnd: leg.gapStart }
-);
+/** Goes from `start` to the drawn `leg`, and follows it to its end. Not `extend` on
+ * the reversed leg: the search has to run in the direction of travel. */
+function join(g: Graph, start: LngLat, leg: Leg): Leg {
+  const places = alongLine(g, [...leg.line].reverse());
+  const path = findPath(g, access(g, g.toXY(start)), costs(places));
+  if (!path) return reversedLeg(straightOn(reversedLeg(leg), start));
+  const joinAt = leg.line.length - 1 - places.get(path[path.length - 1])![0];
+  return glue(toLeg(g, start, path, leg.line[joinAt]), part(leg, joinAt));
+}
 
 /** The leg before and the leg after a point, once the point has moved to `via`. */
 export function moveBetween(g: Graph, before: Leg | null, after: Leg | null, via: LngLat): [Leg | null, Leg | null] {
@@ -177,44 +173,14 @@ export function moveBetween(g: Graph, before: Leg | null, after: Leg | null, via
   ];
 }
 
-/** Goes from `start` to the drawn `leg`, and follows it to its end. Not `extend` on
- * the reversed leg: the search has to run in the direction of travel. */
-function join(g: Graph, start: LngLat, leg: Leg): Leg {
-  const backwards = [...leg.line].reverse().map(g.toXY);
-  const from = g.toXY(start);
-  const places = alongLine(g, backwards);
-  const path = findPath(g, access(g, from), costs(places));
-  if (!path) return reversedLeg(extend(g, reversedLeg(leg), start));
-  const joinAt = leg.line.length - 1 - places.get(path[path.length - 1])![0];
-  const head = toLeg(g, from, nodeLine(g, path), g.toXY(leg.line[joinAt]));
-  return {
-    line: [...head.line, ...leg.line.slice(joinAt + 1)],
-    straight: false,
-    gapStart: head.gapStart,
-    gapEnd: joinAt < leg.line.length - 1 ? leg.gapEnd : head.gapEnd,
-  };
-}
-
-/** One leg instead of two, once the point between them is gone. */
+/** One leg instead of two that follow traces, once the point between them is gone. */
 export function mergeLegs(g: Graph, before: Leg, after: Leg): Leg {
-  const from = before.line[0];
-  const to = after.line[after.line.length - 1];
-  if (before.straight && after.straight) return straightLeg(from, to);
-  if (before.straight || after.straight) return proposeLegs(g, from, to, 1)[0] ?? straightLeg(from, to);
-  const head = before.line.map(g.toXY);
-  const tailBackwards = [...after.line].reverse().map(g.toXY);
-  const leaves = alongLine(g, head);
-  const joins = alongLine(g, tailBackwards);
+  const leaves = alongLine(g, before.line);
+  const joins = alongLine(g, [...after.line].reverse());
   const path = findPath(g, costs(leaves), costs(joins));
-  if (!path) return { ...before, line: [...before.line, ...after.line.slice(1)], gapEnd: after.gapEnd };
+  if (!path) return glue(before, after);
   const leaveAt = leaves.get(path[0])![0];
   const joinAt = after.line.length - 1 - joins.get(path[path.length - 1])![0];
-  const middle = smooth(nodeLine(g, path)).map(([x, y]) => g.toLngLat(x, y));
-  return {
-    line: [...before.line.slice(0, leaveAt), ...(leaveAt === 0 ? [from] : []), ...middle,
-      ...(joinAt === after.line.length - 1 ? [to] : []), ...after.line.slice(joinAt + 1)],
-    straight: false,
-    gapStart: before.gapStart,
-    gapEnd: after.gapEnd,
-  };
+  const middle = toLeg(g, before.line[leaveAt], path, after.line[joinAt]);
+  return glue(glue(part(before, 0, leaveAt), middle), part(after, joinAt));
 }

@@ -376,9 +376,8 @@ def test_write_then_read(tmp_path):
     for node in range(len(network)):
         lon, lat = network.position(node)
         cx, cy = round(lon * KX / 5), round(lat * KY / 5)
-        sector = round(network.axis_deg(node) / 11.25) % 16
         close = [i for gx in (-1, 0, 1) for gy in (-1, 0, 1) for i in grid.get((cx + gx, cy + gy), ())
-                 if metres((net.nodes[i].lon, net.nodes[i].lat), (lon, lat)) < 1.3 and net.nodes[i].axis == sector]
+                 if metres((net.nodes[i].lon, net.nodes[i].lat), (lon, lat)) < 1.3]
         assert close, "a node is missing, or misplaced"
         found[node] = set(close)
         levels = [popularity_level(network.passes(node, g), network.contributor_count(node, g), 5) for g in range(3)]

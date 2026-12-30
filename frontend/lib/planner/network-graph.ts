@@ -1,9 +1,10 @@
 import { SEEN_BACKWARD, SEEN_FORWARD, type NetworkTile } from '@/lib/planner/network-format';
 import type { LngLat, PlannerSport } from '@/lib/planner/types';
 
-// The rule of the planner: a proposed way only uses paths, and turns, that
-// someone already rode in this sport. Nothing fills the holes: where nobody
-// went, there is no answer (tuned and checked against rides kept aside).
+// The rule of the planner: a proposed way only uses paths that someone already
+// rode in this sport, and goes from one to another only where someone did.
+// Nothing fills the holes: where nobody went, there is no answer (tuned and
+// checked against rides kept aside).
 
 interface SportRules {
   /** Cost of a path nobody rode in the direction asked for. */
@@ -22,11 +23,7 @@ const RULES: Record<PlannerSport, SportRules> = {
 };
 
 const M_PER_DEG = 111_195;
-const CELL_M = 25;
-/** Two traces this close and this parallel are the same path drawn twice by GPS noise. */
-const SIDE_STEP_M = 22;
-const SIDE_STEP_AXIS = 3; // × 11.25°
-const SIDE_STEP_COST_M = 25;
+const CELL_M = 100;
 
 export interface Graph {
   size: number;
@@ -41,12 +38,14 @@ export interface Graph {
   first: Int32Array;
   target: Int32Array;
   cost: Float32Array;
-  cells: Map<number, number[]>;
+  cells: Cells;
   toXY: (p: LngLat) => [number, number];
   toLngLat: (x: number, y: number) => LngLat;
 }
 
-const cellKey = (cx: number, cy: number) => cx * 1_000_000 + cy;
+/** Usable nodes by square of `CELL_M`: those of a square go from `first[i]` to `first[i + 1]`. */
+interface Cells { minX: number; minY: number; columns: number; rows: number; first: Int32Array; nodes: Int32Array }
+
 const latOf = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
 
 /** Passes behind a level of the file (`level()` in the build). */
@@ -72,16 +71,14 @@ export function buildGraph(tiles: NetworkTile[], z: number, extent: number, spor
   const y = new Float32Array(size);
   const passes = new Float32Array(size);
   const effort = new Float32Array(size);
-  const axis = new Uint8Array(size);
   let node = 0;
   for (const tile of tiles) {
     for (let i = 0; i < tile.px.length; i++, node++) {
       x[node] = (((tile.x + (tile.px[i] + 0.5) / extent) / world) * 360 - 180 - lon0) * kx;
       y[node] = (latOf((tile.y + (tile.py[i] + 0.5) / extent) / world) - lat0) * M_PER_DEG;
-      axis[node] = tile.p2[i] >> 4;
       const road = PASSES_OF_LEVEL[tile.p1[i] & 15];
       const own = sport === 'route' ? road
-        : PASSES_OF_LEVEL[sport === 'offroad' ? tile.p1[i] >> 4 : tile.p2[i] & 15];
+        : PASSES_OF_LEVEL[sport === 'offroad' ? tile.p1[i] >> 4 : tile.p2[i]];
       const roadOnly = !own && road > 0 && rules.roadOnly > 0;
       const used = roadOnly ? road : own;
       if (!used) continue;
@@ -90,10 +87,13 @@ export function buildGraph(tiles: NetworkTile[], z: number, extent: number, spor
     }
   }
 
-  const from: number[] = [];
-  const to: number[] = [];
-  const costs: number[] = [];
-  const add = (a: number, b: number, cost: number) => { from.push(a); to.push(b); costs.push(cost); };
+  // Both ways for each link of the file: a whole region holds a million of them.
+  const most = 2 * tiles.reduce((sum, tile) => sum + tile.from.length + tile.cross.length, 0);
+  const from = new Int32Array(most);
+  const to = new Int32Array(most);
+  const costs = new Float32Array(most);
+  let links = 0;
+  const add = (a: number, b: number, cost: number) => { from[links] = a; to[links] = b; costs[links++] = cost; };
   const link = (a: number, b: number, flags: number) => {
     if (!effort[a] || !effort[b]) return;
     const metres = Math.max(1, Math.hypot(x[a] - x[b], y[a] - y[b])) * ((effort[a] + effort[b]) / 2);
@@ -116,54 +116,50 @@ export function buildGraph(tiles: NetworkTile[], z: number, extent: number, spor
     }
   }
 
-  const cells = new Map<number, number[]>();
-  for (let i = 0; i < size; i++) {
-    if (!effort[i]) continue;
-    const key = cellKey(Math.floor(x[i] / CELL_M), Math.floor(y[i] / CELL_M));
-    const cell = cells.get(key);
-    if (cell) cell.push(i); else cells.set(key, [i]);
-  }
-  // Side steps between parallel traces. Never between two paths that cross:
-  // that could be a bridge, and nobody was seen turning there.
-  for (let i = 0; i < size; i++) {
-    if (!effort[i]) continue;
-    const cx = Math.floor(x[i] / CELL_M);
-    const cy = Math.floor(y[i] / CELL_M);
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      for (const j of cells.get(cellKey(cx + dx, cy + dy)) ?? []) {
-        if (j <= i) continue;
-        const metres = Math.hypot(x[i] - x[j], y[i] - y[j]);
-        const turn = Math.abs(axis[i] - axis[j]);
-        if (metres >= SIDE_STEP_M || Math.min(turn, 16 - turn) > SIDE_STEP_AXIS) continue;
-        const cost = (metres + SIDE_STEP_COST_M) * ((effort[i] + effort[j]) / 2);
-        add(i, j, cost);
-        add(j, i, cost);
-      }
-    }
-  }
-
   const first = new Int32Array(size + 1);
-  for (const a of from) first[a + 1]++;
+  for (let i = 0; i < links; i++) first[from[i] + 1]++;
   for (let i = 0; i < size; i++) first[i + 1] += first[i];
   const next = first.slice();
-  const target = new Int32Array(from.length);
-  const cost = new Float32Array(from.length);
-  for (let i = 0; i < from.length; i++) {
+  const target = new Int32Array(links);
+  const cost = new Float32Array(links);
+  for (let i = 0; i < links; i++) {
     const slot = next[from[i]]++;
     target[slot] = to[i];
     cost[slot] = costs[i];
   }
-  return { size, x, y, passes, effort, first, target, cost, cells, toXY, toLngLat };
+  return { size, x, y, passes, effort, first, target, cost, cells: sortInCells(x, y, effort), toXY, toLngLat };
+}
+
+function sortInCells(x: Float32Array, y: Float32Array, effort: Float32Array): Cells {
+  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < x.length; i++) {
+    if (!effort[i]) continue;
+    minX = Math.min(minX, x[i]); maxX = Math.max(maxX, x[i]);
+    minY = Math.min(minY, y[i]); maxY = Math.max(maxY, y[i]);
+  }
+  if (minX === Infinity) return { minX: 0, minY: 0, columns: 0, rows: 0, first: new Int32Array(1), nodes: new Int32Array(0) };
+  const columns = Math.floor((maxX - minX) / CELL_M) + 1;
+  const rows = Math.floor((maxY - minY) / CELL_M) + 1;
+  const cellOf = (i: number) => Math.floor((y[i] - minY) / CELL_M) * columns + Math.floor((x[i] - minX) / CELL_M);
+  const first = new Int32Array(columns * rows + 1);
+  for (let i = 0; i < x.length; i++) if (effort[i]) first[cellOf(i) + 1]++;
+  for (let cell = 0; cell < columns * rows; cell++) first[cell + 1] += first[cell];
+  const nodes = new Int32Array(first[columns * rows]);
+  const next = first.slice();
+  for (let i = 0; i < x.length; i++) if (effort[i]) nodes[next[cellOf(i)]++] = i;
+  return { minX, minY, columns, rows, first, nodes };
 }
 
 /** Usable nodes within `reach` metres of a position, with their distance. */
 export function nodesAround(g: Graph, x: number, y: number, reach: number): [number, number][] {
+  const { minX, minY, columns, rows, first, nodes } = g.cells;
   const found: [number, number][] = [];
-  const span = Math.ceil(reach / CELL_M);
-  const cx = Math.floor(x / CELL_M);
-  const cy = Math.floor(y / CELL_M);
-  for (let dx = -span; dx <= span; dx++) for (let dy = -span; dy <= span; dy++) {
-    for (const node of g.cells.get(cellKey(cx + dx, cy + dy)) ?? []) {
+  const cell = (metres: number, count: number) => Math.max(0, Math.min(count, Math.floor(metres / CELL_M)));
+  const [fromX, toX] = [cell(x - reach - minX, columns), cell(x + reach - minX + CELL_M, columns)];
+  const [fromY, toY] = [cell(y - reach - minY, rows), cell(y + reach - minY + CELL_M, rows)];
+  for (let row = fromY; row < toY; row++) {
+    for (let i = first[row * columns + fromX]; i < first[row * columns + Math.max(fromX, toX)]; i++) {
+      const node = nodes[i];
       const metres = Math.hypot(g.x[node] - x, g.y[node] - y);
       if (metres <= reach) found.push([node, metres]);
     }

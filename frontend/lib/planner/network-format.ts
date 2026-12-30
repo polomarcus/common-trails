@@ -21,7 +21,7 @@ export interface NetworkTile {
   /** Position of each node in the tile, out of `extent`. */
   px: Uint16Array;
   py: Uint16Array;
-  /** Popularity levels: route | offroad << 4, then running | axis << 4. */
+  /** Popularity levels: route | offroad << 4, then running. */
   p1: Uint8Array;
   p2: Uint8Array;
   /** Links inside the tile, and their flags (see `SEEN_*`). */
