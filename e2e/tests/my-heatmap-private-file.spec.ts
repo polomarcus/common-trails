@@ -29,7 +29,7 @@ const API_URL = process.env.API_URL || 'http://localhost:8787';
 const BUILD_CMD = process.env.E2E_MY_HEATMAP_BUILD_CMD || '';
 
 test.describe('Ma heatmap — per-user private PMTiles file, in the browser', () => {
-  test.skip(!BUILD_CMD, 'E2E_MY_HEATMAP_BUILD_CMD unset — the private-file path is only built in CI');
+  test.skip(!BUILD_CMD && !process.env.CI, 'E2E_MY_HEATMAP_BUILD_CMD unset — the private-file path is only built in CI');
   test.setTimeout(120_000);
 
   test('import → build → /map reads the private file (no legacy JSON), tiles need the session', async ({ page, context }) => {

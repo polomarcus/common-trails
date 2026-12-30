@@ -2,68 +2,14 @@
  * Drawing a route on /map in a real browser: the worker that searches the paths,
  * the file it reads, the map gestures, then the real API. What the vitest page test
  * replaces (worker, canvas, server) is what runs here.
- *
- * The network is `e2e/fixtures/trace-network.bin`: invented rides at sea, one road
- * every 2 km (`backend/scripts/make_trace_network_fixture.py` describes it).
  */
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { test, expect, request, type Page } from '@playwright/test';
-
-const API_URL = process.env.API_URL || 'http://localhost:8787';
-const BASE_URL = process.env.BASE_URL || 'http://localhost:3787';
-const NETWORK = readFileSync(path.resolve(__dirname, '../fixtures/trace-network.bin'));
-
-/** (column, row) of the invented grid → [lon, lat]. */
-const place = (column: number, row: number): [number, number] => [
-  3.98 + (column * 2000) / (111_195 * Math.cos((42.94 * Math.PI) / 180)), 42.895 + (row * 2000) / 111_195];
-
-type MapWindow = { __mapInstance?: {
-  project: (p: [number, number]) => { x: number; y: number }; getCanvas: () => HTMLCanvasElement; getLayer: (id: string) => unknown } };
-
-/** The outside services: a hill whose top is halfway, and no answer about the ground. */
-async function invent(page: Page) {
-  const context = page.context();
-  await context.route('**/heatmap-display.json*', (route) => route.fulfill({ json: { network_url: '/trace-network.bin' } }));
-  await context.route('**/trace-network.bin', (route) => route.fulfill({ body: NETWORK, contentType: 'application/octet-stream' }));
-  await context.route('https://tiles.openfreemap.org/**', (route) => route.abort());
-  await context.route('https://data.geopf.fr/altimetrie/**', (route) => {
-    const count = route.request().postDataJSON().lon.split('|').length;
-    return route.fulfill({ json: { elevations: Array.from({ length: count }, (_, i) => 200 - Math.abs(i / count - 0.5) * 200) } });
-  });
-}
-
-/** A new account, signed in on this page. */
-async function signIn(page: Page) {
-  const uid = `${Date.now()}_${Math.floor(Math.random() * 100000)}`;
-  const registered = await (await request.newContext()).post(`${API_URL}/auth/register`, {
-    data: { email: `test_${uid}@example.com`, password: 'testpassword123', username: `testuser_${uid}` },
-  });
-  expect(registered.status()).toBe(201);
-  const { access_token: token, user_id: userId } = await registered.json();
-  await page.context().addCookies([{ name: 'auth_token', value: token, url: API_URL }]);
-  await page.addInitScript((id) => { localStorage.setItem('user_id', id); }, userId);
-  return { uid, token };
-}
-
-/** Shown in the panel, or in its header on a phone. */
-const distance = (page: Page) => page.locator('[data-testid="planner-distance"]:visible');
-
-async function openTracer(page: Page, routeId = '1') {
-  await invent(page);
-  await page.goto(`${BASE_URL}/map?tracer=${routeId}&lat=42.94&lon=4.02&zoom=11`);
-  await expect(page.getByTestId('planner')).toBeVisible({ timeout: 20_000 });
-  // The layers of the drawing are on the map: it now listens to clicks.
-  await expect.poll(() => page.evaluate(() => !!(window as unknown as MapWindow).__mapInstance?.getLayer('planner-line')), { timeout: 20_000 }).toBe(true);
-}
+import { distance, invent, onScreen, openTracer } from '../support/planner';
+import { API_URL, BASE_URL, signIn } from '../support/session';
 
 async function tap(page: Page, column: number, row: number) {
-  const at = await page.evaluate((p) => {
-    const map = (window as unknown as MapWindow).__mapInstance!;
-    const box = map.getCanvas().getBoundingClientRect();
-    const { x, y } = map.project(p);
-    return { x: box.x + x, y: box.y + y };
-  }, place(column, row));
+  const at = await onScreen(page, column, row);
   await page.mouse.click(at.x, at.y);
 }
 
@@ -71,7 +17,7 @@ test('drawing a route: proposals on the traces, an edit, the GPX', async ({ page
   await openTracer(page);
   await page.getByTestId('planner-sport-route').click();
   await tap(page, 0, 0);
-  await expect(page.getByTestId('planner-point')).toHaveCount(1);
+  await expect(page.getByTestId('planner-point')).toHaveCount(1, { timeout: 20_000 }); // the worker reads its file first
   await tap(page, 5, 5);
   await expect(distance(page)).toHaveText(/^(19|20)\.\d km$/, { timeout: 20_000 });
   await expect(page.getByTestId('planner-option-1')).toBeVisible();

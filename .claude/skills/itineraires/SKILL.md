@@ -105,6 +105,7 @@ works without either of them.
   `helpers/trace-network.ts`.
 - `e2e/tests/draw-route.spec.ts`: worker, canvas, real mouse, real API, two devices, a friend
   without an account. MapLibre also hears a press on a marker: test drags with a real mouse.
+  `draw-route-touch.spec.ts`: the same with a finger. `my-routes.spec.ts`: the list.
 - Backend: `test_trace_network*.py`, `test_route_editing.py`, `test_route_write_limits.py`.
 - `make pmtiles` also writes the local network file.
 

@@ -8,7 +8,8 @@ Trois workflows GitHub Actions dans `.github/workflows/`.
 |---|---|---|
 | **Lint** | `ruff check backend` (`astral-sh/ruff-action`) | oui |
 | **Backend tests** | `scripts/test-backend.sh`, la même commande qu'en local : PostGIS jetable, 4 processus, une base neuve par fichier de tests, sans les tests `slow` — timeout 15 min | oui |
-| **E2E tests (shard 1/2)**, **E2E tests (shard 2/2)** | Backend en compose + `npm run build` du frontend + fixture `e2e/fixtures/heatmap-display.pmtiles` copiée dans `out/`, puis Playwright (`e2e/`) en 2 shards — timeout 20 min | oui |
+| **E2E tests (shard 1/2)**, **E2E tests (shard 2/2)** | Backend en compose qui sert le site construit et l'API sur la même adresse (8787), comme en production (`.github/actions/e2e-stack`), avec la fixture `e2e/fixtures/heatmap-display.pmtiles`, puis Playwright (`e2e/`) en 2 shards — timeout 20 min | oui |
+| **E2E WebKit (non-blocking)** | Les parcours d'un iPhone (tracer, partager, se connecter, importer, se déconnecter) sous WebKit, `e2e/playwright.webkit.config.ts` | **non** |
 | **Frontend unit** | `npx tsc --noEmit` + Vitest (`npm run test`), sans Docker, ~1 min | **non** (pas encore dans la protection de branche) |
 
 Import d'archive complète : un export Strava/Garmin **synthétique** passe
