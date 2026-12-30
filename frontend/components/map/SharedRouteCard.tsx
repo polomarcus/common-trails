@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
+import Link from 'next/link';
 import ElevationProfile from '@/components/ElevationProfile';
+import { useCopyLink } from '@/hooks/useCopyLink';
 import type { SharedRouteStatus } from '@/hooks/useSharedRoute';
 import { SPORT_COLORS, SPORT_ICONS } from '@/lib/constants';
 import { formatDist, fmtElev } from '@/lib/format';
 import { useT } from '@/lib/i18n';
-import { gpxStudioUrl, routeGpxUrl, routeShareUrl, type SharedRoute } from '@/lib/shared-route';
+import { gpxStudioUrl, routeEditUrl, routeGpxUrl, routeShareUrl, type SharedRoute } from '@/lib/shared-route';
 import { sportLabel } from '@/lib/sport-label';
 
 interface SharedRouteCardProps {
@@ -26,8 +28,8 @@ const secondary: React.CSSProperties = { ...action, background: '#fff', color: '
 /** The route opened from a shared link, and the ways to take it elsewhere. */
 export default function SharedRouteCard({ status, route, onClose, onRetry }: SharedRouteCardProps) {
   const t = useT();
-  const [copied, setCopied] = useState<'no' | 'yes' | 'blocked'>('no');
-  useEffect(() => { setCopied('no'); }, [route?.id]);
+  const shareUrl = route ? routeShareUrl(route.id, window.location.origin) : '';
+  const { copied, copy } = useCopyLink(shareUrl);
 
   if (status === 'idle') return null;
 
@@ -66,17 +68,6 @@ export default function SharedRouteCard({ status, route, onClose, onRetry }: Sha
   const isPrivate = route.visibility === 'private';
   const hasTrace = route.coords.length >= 2;
   const elevation = fmtElev(route.elevation_gain_m ?? undefined);
-  const shareUrl = routeShareUrl(route.id, window.location.origin);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      setCopied('yes');
-      setTimeout(() => setCopied((c) => (c === 'yes' ? 'no' : c)), 2500);
-    } catch {
-      setCopied('blocked'); // no clipboard access: show the address instead
-    }
-  };
 
   return (
     <section data-testid="shared-route-card" aria-label={route.name || t('common.noName')} style={box}>
@@ -116,6 +107,10 @@ export default function SharedRouteCard({ status, route, onClose, onRetry }: Sha
                 </button>
               </div>
             )}
+            {/* A plain link: the editor starts with the page, and this is already /map. */}
+            <a href={routeEditUrl(route.id)} data-testid="shared-route-edit" style={secondary}>
+              {t(route.isMine ? 'sharedRoute.edit' : 'sharedRoute.adapt')}
+            </a>
           </div>
         </>
       ) : (
@@ -129,7 +124,8 @@ export default function SharedRouteCard({ status, route, onClose, onRetry }: Sha
       )}
       {isPrivate && (
         <p data-testid="shared-route-private" style={{ fontSize: 12, color: '#555', margin: '10px 0 0' }}>
-          {t('sharedRoute.private')}
+          {t('sharedRoute.private')}{' '}
+          <Link href="/me/routes" style={{ textDecoration: 'underline' }}>{t('nav.myRoutes')}</Link>
         </p>
       )}
     </section>
