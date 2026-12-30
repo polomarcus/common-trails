@@ -7,6 +7,7 @@ frontend map page.
 Endpoints:
   GET /share/{route_id}              HTML page with OG meta tags + redirect
   GET /share/{route_id}/og-image     Dynamic PNG card (rendered server-side)
+  GET /share/{route_id}/route.gpx    GPX any website may fetch (gpx.studio)
 
 The og-image used to be SVG. WhatsApp / Twitter / iMessage / Slack /
 LinkedIn silently drop SVG previews, so the share button effectively
@@ -29,6 +30,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import AuthenticatedUser, get_current_user
+from app.api.routes import route_gpx_response
 from app.config import FRONTEND_URL
 from app.db.models import Activity, Route
 from app.db.session import get_db
@@ -136,6 +138,20 @@ async def share_route_html(
 </body>
 </html>"""
     return HTMLResponse(content=html)
+
+
+@router.get("/share/{route_id}/route.gpx")
+@limiter.limit("60/minute")
+def share_route_gpx(route_id: str, request: Request, db: Annotated[Session, Depends(get_db)]) -> Response:
+    """GPX of a shared route, for tools that fetch it from their own page
+    (``https://gpx.studio/app?files=[…]``): CORS ``*``, and never any credentials
+    (``SharedHeatmapCORSMiddleware`` strips them) — so a private route is a 404
+    here even for its owner, who has ``/routes/{id}/gpx``. The address ends in
+    ``.gpx`` because those tools name the file after it."""
+    route = db.query(Route).filter(Route.id == route_id, Route.deleted_at.is_(None)).first()
+    if route is None or route.visibility == "private":
+        raise HTTPException(404, "Route not found")
+    return route_gpx_response(db, route)
 
 
 @router.get("/share/activity/{activity_id}")

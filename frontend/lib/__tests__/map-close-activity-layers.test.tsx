@@ -21,7 +21,7 @@ globalThis.fetch = vi.fn(() => new Promise(() => {})) as unknown as typeof fetch
 // Every map method exists and does nothing; getSource returns a stub source.
 const stub: any = new Proxy(() => stub, { get: () => stub, apply: () => stub }); // eslint-disable-line @typescript-eslint/no-explicit-any
 const map: any = new Proxy({}, { // eslint-disable-line @typescript-eslint/no-explicit-any
-  get: (_t, k) => (k === 'getLayer' || k === 'getStyle' ? () => undefined : () => stub),
+  get: (_t, k) => (k === 'getLayer' || k === 'getStyle' || k === 'getContainer' ? () => undefined : () => stub),
 });
 
 const INITIAL: LayerToggles = {

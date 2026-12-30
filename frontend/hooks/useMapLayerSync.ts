@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { SPORT_COLORS } from '@/lib/constants';
 import { WAYMARKED_LAYERS } from '@/lib/basemap-styles';
-import { getTrackBbox, activityDisplayGeometry } from '@/lib/map-utils';
+import { getTrackBbox, activityDisplayGeometry, routeFitPadding } from '@/lib/map-utils';
 import { applyUserTraceOpacity } from '@/lib/user-traces-layers';
 import { getHeatmapAppearance } from '@/lib/heatmap-appearance';
 import {
@@ -146,8 +146,11 @@ export function useMapLayerSync(params: {
         console.warn(`[waymarked-toggle] layer ${layerId} NOT FOUND`);
       }
     }
-    // Persist to localStorage
-    try { localStorage.setItem('cc_waymarked', JSON.stringify(waymarked)); } catch { /* ignore */ }
+    // Persist to localStorage — the rider's own choice, not the overlays an open
+    // route hides: leaving the page from a shared link must not lose it.
+    try {
+      localStorage.setItem('cc_waymarked', JSON.stringify(waymarkedBeforeRouteRef.current ?? waymarked));
+    } catch { /* ignore */ }
   }, [mapInstance, waymarked]);
 
   // ── Route visibility mode — update paint props when toggling Normal/HC ────
@@ -303,6 +306,7 @@ export function useMapLayerSync(params: {
 
   // ── Sync viewed route onto the map ────────────────────────────────────────
 
+  const fittedRouteRef = useRef<unknown>(null);
   useEffect(() => {
     if (!mapInstance || !layersReady.current) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -310,7 +314,11 @@ export function useMapLayerSync(params: {
     m.getSource('viewed-route')?.setData({
       type: 'FeatureCollection',
       features: viewedRoute?.coords && viewedRoute.coords.length >= 2
-        ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: viewedRoute.coords }, properties: {} }]
+        ? [{
+            type: 'Feature',
+            geometry: activityDisplayGeometry(viewedRoute), // broken at its gaps, like a ride
+            properties: { color: SPORT_COLORS[viewedRoute.sport] ?? '#2d6a4f' },
+          }]
         : [],
     });
     // Parent route (fork origin) — dashed orange line for comparison
@@ -328,8 +336,13 @@ export function useMapLayerSync(params: {
         ...viewedRoute.coords,
         ...(viewedRoute.parentCoords ?? []),
       ];
-      const bbox = getTrackBbox(allPts);
-      m.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 60, maxZoom: 16 });
+      // Once per opened route: switching the basemap remounts the map, and the
+      // rider keeps the spot they were looking at.
+      if (fittedRouteRef.current !== viewedRoute) {
+        fittedRouteRef.current = viewedRoute;
+        const bbox = getTrackBbox(allPts);
+        m.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: routeFitPadding(m.getContainer?.()), maxZoom: 16 });
+      }
       // Hide overlays so the route is clearly visible
       if (!layersBeforeRouteRef.current) {
         // Same as the ride: an open ride's snapshot is the real "before".

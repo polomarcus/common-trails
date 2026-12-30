@@ -76,7 +76,10 @@ export default memo(function ElevationProfile({ coords, width = 280, height = 72
       <svg
         width={width}
         height={height}
-        style={{ display: 'block', borderRadius: 6, overflow: 'hidden', background: '#f8faf8' }}
+        // Narrower card (small phone): squeezed to fit instead of overflowing.
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+        style={{ maxWidth: '100%', display: 'block', borderRadius: 6, overflow: 'hidden', background: '#f8faf8' }}
       >
         <polygon points={fillPolygon} fill="#d1fae5" opacity={0.6} />
         {segments.map((s, i) => (
