@@ -65,6 +65,12 @@ export default function PrivacyPage() {
             <P>{t('privacy.oauthExplain')}</P>
             <P>{t('privacy.revokeAccess')}</P>
             <P>{t('privacy.noPassword')}</P>
+            <P><strong>{t('privacy.mapServicesTitle')}</strong></P>
+            <P>{t('privacy.mapServicesText')}</P>
+            <Ul>
+              <Li>{t('privacy.mapServicesTiles')}</Li>
+              <Li>{t('privacy.mapServicesIgn')}</Li>
+            </Ul>
           </Section>
 
           <Section title={t('privacy.hosting')}>

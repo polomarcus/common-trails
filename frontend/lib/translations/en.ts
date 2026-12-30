@@ -894,7 +894,7 @@ const en: Translations = {
   'methode.footerLicense': "Source code AGPLv3 · Data ODbL 1.0 · Endpoints masked",
 
   // ── Privacy page ─────────────────────────────────────────────────────────────
-  'privacy.lastUpdate': "Last updated: 11 November 2026",
+  'privacy.lastUpdate': "Last updated: 30 December 2026",
   'privacy.dataCollected': '2. Data collected',
   'privacy.activityMeta': 'Activity metadata: name, sport, distance, elevation, moving time',
   'privacy.techData': 'Technical data: IP address, browser type (server logs, kept 30 days)',
@@ -908,6 +908,10 @@ const en: Translations = {
   'privacy.oauthExplain': "Chemins Communs does not connect to any third-party account: not Strava, not Garmin Connect, not any other service. We do not use their APIs and nothing is synced automatically. The only data we receive are the files you upload.",
   'privacy.revokeAccess': "So there is no access to revoke with those services. To remove your data, delete your activities from your account or write to us.",
   'privacy.noPassword': "You sign in with a link sent to your email: no password to remember, and we never ask for your Strava, Garmin or any other service credentials.",
+  'privacy.mapServicesTitle': "Map services",
+  'privacy.mapServicesText': "To show the map and describe a route you draw, your browser calls outside services directly. Like any website, they see your IP address. We give them neither your name nor your email.",
+  'privacy.mapServicesTiles': "OpenFreeMap and, depending on the background map you choose, IGN, OpenStreetMap France or Esri: they send the pieces of the map, so they know which area is displayed. OpenFreeMap is also used to find the surface along your route.",
+  'privacy.mapServicesIgn': "IGN (the French mapping agency), for altitudes: it receives the positions of the route you draw, start and finish included.",
   'privacy.hosting': '6. Hosting and security',
   'privacy.hostingGcp': 'Hosting: Google Cloud Platform (region europe-west1, Belgium)',
   'privacy.retention': 'Your data is retained as long as your account is active.',

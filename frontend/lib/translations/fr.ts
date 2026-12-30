@@ -895,7 +895,7 @@ const fr: Translations = {
   'methode.footerLicense': "Code source AGPLv3 · Données ODbL 1.0 · Extrémités masquées",
 
   // ── Privacy page ─────────────────────────────────────────────────────────────
-  'privacy.lastUpdate': "Dernière mise à jour : 11 novembre 2026",
+  'privacy.lastUpdate': "Dernière mise à jour : 30 décembre 2026",
   'privacy.dataCollected': '2. Données collectées',
   'privacy.activityMeta': "Métadonnées de l'activité : nom, sport, distance, dénivelé, temps de déplacement",
   'privacy.techData': 'Données techniques : adresse IP, type de navigateur (logs serveur, conservés 30 jours)',
@@ -909,6 +909,10 @@ const fr: Translations = {
   'privacy.oauthExplain': "Chemins Communs ne se connecte à aucun compte tiers : ni Strava, ni Garmin Connect, ni aucun autre service. Nous n'utilisons pas leurs API et rien n'est synchronisé automatiquement. Les seules données que nous recevons sont les fichiers que tu déposes.",
   'privacy.revokeAccess': "Il n'y a donc aucun accès à révoquer chez ces services. Pour retirer tes données, supprime tes activités depuis ton compte ou écris-nous.",
   'privacy.noPassword': "Tu te connectes par un lien reçu par email : pas de mot de passe à retenir, et nous ne te demandons jamais tes identifiants Strava, Garmin ou d'un autre service.",
+  'privacy.mapServicesTitle': "Les services de carte",
+  'privacy.mapServicesText': "Pour afficher la carte et décrire un itinéraire que tu traces, ton navigateur interroge directement des services extérieurs. Comme tout site web, ils voient ton adresse IP. Nous ne leur donnons ni ton nom ni ton email.",
+  'privacy.mapServicesTiles': "OpenFreeMap et, selon le fond de carte choisi, l'IGN, OpenStreetMap France ou Esri : ils envoient les morceaux de carte et savent donc quelle zone est affichée. OpenFreeMap sert aussi à trouver le type de sol le long de ton itinéraire.",
+  'privacy.mapServicesIgn': "L'IGN (Géoplateforme), pour les altitudes : il reçoit les positions de l'itinéraire que tu traces, départ et arrivée compris.",
   'privacy.hosting': '6. Hébergement et sécurité',
   'privacy.hostingGcp': 'Hébergement : Google Cloud Platform (région europe-west1, Belgique)',
   'privacy.retention': 'Tes données sont conservées tant que ton compte est actif.',
