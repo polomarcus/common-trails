@@ -25,8 +25,8 @@ log = logging.getLogger(__name__)
 # Name in ``--output-dir``, and on the local site (``make pmtiles``).
 NETWORK_FILE_NAME = "trace-network.bin"
 
-# Ceilings far above need: 159 000 km of synthetic rides (3.3 M nodes) took 1.2 GB and
-# 42 s on a laptop, twice as much 2 GB and 82 s. Past them the child fails alone, not the whole job with it; the
+# Ceilings far above need: 159 000 km of synthetic rides (3.3 M nodes) took 1.5 GB and
+# 84 s with the job's 8 GB and 2 CPUs. Past them the child fails alone, not the whole job with it; the
 # map waits for it, hence not longer.
 MAX_MEMORY_BYTES = 4 * 1024**3
 MAX_SECONDS = 8 * 60
