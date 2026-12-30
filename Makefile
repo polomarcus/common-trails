@@ -194,9 +194,9 @@ logs:
 test:
 	scripts/test-backend.sh
 
-## The same plus the timing tests (`slow`), which need a quiet machine.
+## The timing tests (`slow`): alone, in one process, on a quiet machine.
 test-slow:
-	scripts/test-backend.sh tests
+	WORKERS=0 scripts/test-backend.sh -m slow
 
 ## Full import of a REAL export (Strava / Garmin .zip) through the real drain,
 ## in THROWAWAY containers (internal network, no host port, DB deleted on exit).

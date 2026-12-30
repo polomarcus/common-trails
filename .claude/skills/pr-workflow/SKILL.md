@@ -47,7 +47,7 @@ Repo `polomarcus/common-trails` is **PUBLIC** (AGPL-3.0 code, ODbL data) and
 - **One coherent PR per operational concern** (not a chain of tiny follow-ups,
   not a dump of unrelated changes).
 - **Don't touch the shared local stack** (`docker compose`, ports 8787/3787/5487,
-  `make up/down/test`): other sessions use it. Never kill a process listening on
+  `make up/down`): other sessions use it. `make test` is safe: throwaway containers. Never kill a process listening on
   those ports (it is `com.docker.backend`).
 - Prod is read-only for you unless Paul says go (see the `heatmap` skill's ops
   section; always `--account=paleclercq@gmail.com --project=common-trails`).
@@ -85,7 +85,7 @@ per test file, no host port, nothing shared, all removed on exit):
 
 ```bash
 scripts/test-backend.sh                                    # the whole suite
-scripts/test-backend.sh tests/test_reminders.py -k archive # any pytest args
+scripts/test-backend.sh tests/test_routes.py -k list       # any pytest args
 WORKERS=2 scripts/test-backend.sh                          # on a busy machine
 ```
 - The image is rebuilt by itself when a dependency changes.

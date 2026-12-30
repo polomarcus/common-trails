@@ -2,8 +2,9 @@
 # Backend tests in THROWAWAY containers — the one recipe, for a laptop and for CI.
 #
 #   scripts/test-backend.sh                               what CI runs
-#   scripts/test-backend.sh tests/test_reminders.py -k archive     any pytest args
+#   scripts/test-backend.sh tests/test_routes.py -k list  any pytest args
 #   WORKERS=0 scripts/test-backend.sh tests/test_x.py     one process (debugging)
+#   WORKERS=0 scripts/test-backend.sh -m slow             the timing tests, alone
 #
 # Isolation: a docker network created --internal (no internet, no host port), its
 # own PostGIS kept in memory, the working tree mounted read-only. The shared dev
@@ -36,12 +37,17 @@ docker run -d --name "$P-db" --network "$P-net" --network-alias db \
   -e POSTGRES_DB=common_trails -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
   postgis/postgis:17-3.6-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
 # Over TCP: during its setup the image runs a first server on the socket only.
+ready=0
 for _ in $(seq 1 120); do
-  docker exec "$P-db" pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null && break
+  if docker exec "$P-db" pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null; then ready=1; break; fi
   sleep 0.5
 done
+if [[ $ready == 0 ]]; then
+  echo "✗ the test database did not start:" >&2
+  docker logs --tail 40 "$P-db" >&2
+  exit 1
+fi
 
-[[ $# -gt 0 ]] || set -- -m "not slow"
 # /scripts, /.github, /frontend/lib: read by the deploy and heatmap contract tests.
 docker run --rm --name "$P-run" --network "$P-net" \
   -e DATABASE_URL=postgresql://postgres:postgres@db:5432/common_trails \
@@ -49,6 +55,10 @@ docker run --rm --name "$P-run" --network "$P-net" \
   -v "$REPO/backend:/app:ro" -v "$REPO/scripts:/scripts:ro" \
   -v "$REPO/.github:/.github:ro" -v "$REPO/frontend/lib:/frontend/lib:ro" \
   -w /app "$IMAGE" sh -c '
-    [ "$WORKERS" != 0 ] || alembic upgrade head >/dev/null 2>&1
-    exec python -m pytest -q --tb=short -rs --durations=10 -p no:cacheprovider -n "$WORKERS" --dist loadfile "$@"
+    if [ "$WORKERS" = 0 ]; then
+      log=$(alembic upgrade head 2>&1) || { echo "$log"; exit 1; }
+    fi
+    # A later -m in the arguments replaces this one.
+    exec python -m pytest -q --tb=short -rs --durations=10 -p no:cacheprovider \
+      -m "not slow" -n "$WORKERS" --dist loadfile "$@"
   ' sh "$@"

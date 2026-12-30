@@ -18,7 +18,7 @@ Open **http://localhost:3787** (demo account seeded automatically).
 | Tier | What it covers | Command | Needs |
 |---|---|---|---|
 | **Backend** | parsers, handlers, jobs, migrations: exactly what CI runs | `make test` | docker |
-| **Backend + timing** | the same plus the `slow` tests (response times, drain throughput) | `make test-slow` | docker, a quiet machine |
+| **Backend timing** | only the `slow` tests (response times, drain throughput) | `make test-slow` | docker, a quiet machine |
 | **Frontend unit** | Vitest: components + `lib/` modules (jsdom) | `cd frontend && npm run test` | node 22 |
 | **E2E** | real browser: home, /map layers, import, auth, i18n | `cd e2e && npx playwright test` | `make up` + a fresh `frontend` build |
 

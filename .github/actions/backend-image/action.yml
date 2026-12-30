@@ -20,7 +20,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: /tmp/backend-image.tar
-        key: backend-image-${{ runner.os }}-${{ steps.week.outputs.week }}-${{ hashFiles('backend/Dockerfile', 'backend/pyproject.toml', 'backend/uv.lock') }}
+        key: backend-image-${{ runner.os }}-${{ steps.week.outputs.week }}-${{ hashFiles('backend/Dockerfile', 'backend/pyproject.toml', 'backend/uv.lock', 'backend/.dockerignore') }}
 
     - if: steps.cache.outputs.cache-hit == 'true'
       shell: bash

@@ -35,9 +35,9 @@ Compte admin auto-créé : `admin@admin` / `admin`
 # Backend (pytest) — exactement ce que lance la CI, en conteneurs jetables
 make test
 # un fichier, ou toute autre option de pytest :
-scripts/test-backend.sh tests/test_reminders.py
+scripts/test-backend.sh tests/test_routes.py
 
-# Avec les tests de temps de réponse et de débit — sur une machine au calme
+# Les tests de temps de réponse et de débit, seuls — sur une machine au calme
 make test-slow
 
 # Frontend build (static export)
