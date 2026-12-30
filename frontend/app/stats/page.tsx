@@ -177,7 +177,10 @@ function SportRow({
 
 export default function StatsPage() {
   const { t, locale } = useI18n();
-  const [token] = useState<string | null>(getToken);
+  // Read after mount, never during render: the static HTML is the signed-out page,
+  // and a first render that differs from it is a hydration error (React #418).
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => { setToken(getToken()); }, []);
   const [totals, setTotals] = useState<StatsData | null>(null);
   const [bySport, setBySport] = useState<Record<string, StatsData>>({});
   const [personalBests, setPersonalBests] = useState<PersonalBests | null>(null);
@@ -189,12 +192,7 @@ export default function StatsPage() {
   const [personalBestsLoading, setPersonalBestsLoading] = useState(true);
 
   const fetchAll = useCallback(async () => {
-    if (!token) {
-      setLoading(false);
-      setStatsLoading(false);
-      setPersonalBestsLoading(false);
-      return;
-    }
+    if (!token) return;
     setLoading(true);
     setStatsLoading(true);
     setPersonalBestsLoading(true);

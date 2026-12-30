@@ -329,8 +329,8 @@ Always `--account=paleclercq@gmail.com --project=common-trails`; never
   `test_provenance_separation`, `test_sport_*`, `test_tcx_import`, `test_garmin_connect_summary`,
   `test_surface_inference`, `test_archive_*`, `test_drain_*`, `test_matched_pipeline_absent`
   (guards that the old pipeline stays gone). Frontend:
-  `frontend/lib/__tests__/community-heatmap-layers.test.ts`; e2e `e2e/tests/heatmap-*.spec.ts`
-  (fixture `e2e/fixtures/heatmap-display.pmtiles`).
+  `frontend/lib/__tests__/community-heatmap-layers.test.ts`; e2e `e2e/tests/heatmap-*.spec.ts`,
+  `home-hero-pmtiles.spec.ts` (fixture `e2e/fixtures/heatmap-display.pmtiles`).
 - Real export end-to-end, local only: `make e2e-import-real ARCHIVE=/path/export.zip`
   (throwaway containers, 8 GB like prod). Never commit `data/` exports or `activite_bug.gpx`.
 

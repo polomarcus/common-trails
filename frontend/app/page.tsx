@@ -151,7 +151,10 @@ function CalqueCard() {
 export default function HomePage() {
   const { t, locale } = useI18n();
   const canDraw = useTraceNetwork();
-  const [loggedIn, setLoggedIn] = useState<boolean>(isAuthenticated);
+  // Read after mount, never during render: the static HTML is the signed-out page,
+  // and a first render that differs from it is a hydration error (React #418).
+  const [loggedIn, setLoggedIn] = useState(false);
+  useEffect(() => { setLoggedIn(isAuthenticated()); }, []);
   const [activeSport, setActiveSport] = useState('all');
   // Ref mirror of activeSport so the async PMTiles setup can apply the filter
   // the user selected while the source was still loading.

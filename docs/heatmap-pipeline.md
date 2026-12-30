@@ -218,8 +218,8 @@ Development builds only: `frontend/lib/perf-trace.ts` is compiled out in product
   `[heatmap] source-upgrade (pointer)`
 - `frontend/hooks/useHeatmapControl.ts` → `[heatmap] source-loaded / first-tile / first-paint`
 
-`e2e/tests/heatmap-ready-time.spec.ts` does not read them: it checks that the source and
-the line layer stand up on their own within a time budget.
+No test reads them. `e2e/tests/heatmap-drawn.spec.ts` checks that the lines are really
+drawn on the map, not only that the layer exists.
 
 ## Privacy gate
 
