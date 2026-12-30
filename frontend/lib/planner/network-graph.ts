@@ -14,12 +14,18 @@ interface SportRules {
   oneWayFrom: number;
   /** Extra cost of a path only ridden on a road bike (off-road only; 0 = refused). */
   roadOnly: number;
+  /**
+   * Extra cost of a path that the other bikes ride as much, then at least twice
+   * as much: for a road bike it is likely a track, off-road it is likely tarmac.
+   */
+  othersToo: number;
+  othersMore: number;
 }
 
 const RULES: Record<PlannerSport, SportRules> = {
-  route: { wrongWay: 1.25, oneWay: 3, oneWayFrom: 6, roadOnly: 0 },
-  offroad: { wrongWay: 1.1, oneWay: 2, oneWayFrom: 8, roadOnly: 1.5 },
-  running: { wrongWay: 1, oneWay: 1, oneWayFrom: Infinity, roadOnly: 0 },
+  route: { wrongWay: 1.25, oneWay: 3, oneWayFrom: 6, roadOnly: 0, othersToo: 1.3, othersMore: 2 },
+  offroad: { wrongWay: 1.1, oneWay: 2, oneWayFrom: 8, roadOnly: 1.5, othersToo: 1.15, othersMore: 1.3 },
+  running: { wrongWay: 1, oneWay: 1, oneWayFrom: Infinity, roadOnly: 0, othersToo: 1, othersMore: 1 },
 };
 
 const M_PER_DEG = 111_195;
@@ -32,7 +38,7 @@ export interface Graph {
   y: Float32Array;
   /** Passes on the node, capped per contributor. 0 = not usable in this sport. */
   passes: Float32Array;
-  /** Cost of one metre there: 1 (busy) to 2 (one pass), times the road-only factor. */
+  /** Cost of one metre there: 1 (busy) to 2 (one pass), times the factors of `SportRules`. */
   effort: Float32Array;
   /** Links of node i: `target`/`cost` from `first[i]` to `first[i + 1]`. */
   first: Int32Array;
@@ -77,13 +83,15 @@ export function buildGraph(tiles: NetworkTile[], z: number, extent: number, spor
       x[node] = (((tile.x + (tile.px[i] + 0.5) / extent) / world) * 360 - 180 - lon0) * kx;
       y[node] = (latOf((tile.y + (tile.py[i] + 0.5) / extent) / world) - lat0) * M_PER_DEG;
       const road = PASSES_OF_LEVEL[tile.p1[i] & 15];
-      const own = sport === 'route' ? road
-        : PASSES_OF_LEVEL[sport === 'offroad' ? tile.p1[i] >> 4 : tile.p2[i]];
+      const offroad = PASSES_OF_LEVEL[tile.p1[i] >> 4];
+      const own = sport === 'route' ? road : sport === 'offroad' ? offroad : PASSES_OF_LEVEL[tile.p2[i]];
       const roadOnly = !own && road > 0 && rules.roadOnly > 0;
       const used = roadOnly ? road : own;
       if (!used) continue;
       passes[node] = used;
-      effort[node] = (1 + 1 / Math.sqrt(used)) * (roadOnly ? rules.roadOnly : 1);
+      const others = sport === 'route' ? offroad : road;
+      effort[node] = (1 + 1 / Math.sqrt(used)) * (
+        roadOnly ? rules.roadOnly : others >= 2 * own ? rules.othersMore : others >= own ? rules.othersToo : 1);
     }
   }
 

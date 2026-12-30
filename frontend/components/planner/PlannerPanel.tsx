@@ -31,6 +31,8 @@ export interface PlannerPanelProps {
   onSport: (sport: PlannerSport) => void;
   onFollow: (follow: boolean) => void;
   onPick: (option: number) => void;
+  /** The last leg again, in another sport. */
+  onRedoIn: (sport: PlannerSport) => void;
   onUndo: () => void;
   onRedo: () => void;
   onBackToStart: () => void;
@@ -250,7 +252,15 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 
       <div aria-live="polite" className="planner-block">
         {notice ? (
-          <div className="planner-note warn" data-testid={`planner-notice-${notice}`}>{t(`planner.notice.${notice}`)}</div>
+          <div className="planner-note warn" data-testid={`planner-notice-${notice}`}>
+            {t(`planner.notice.${notice}`)}
+            {/* Off-road riders go nearly everywhere the others do, and further. */}
+            {state.onLast && sport !== 'offroad' && (notice === 'no-trace' || notice === 'long-way') && (
+              <button type="button" className="planner-link" data-testid="planner-redo-offroad" disabled={busy} onClick={() => props.onRedoIn('offroad')}>
+                {t('planner.redoIn', { sport: t('planner.sport.offroad') })}
+              </button>
+            )}
+          </div>
         ) : busy ? (
           <span data-testid="planner-busy" style={{ color: '#4b5563' }}>{t('planner.searching')}</span>
         ) : !plan.choice && hint && !(restored && drawn && !state.canUndo) && <span style={{ color: '#4b5563' }}>{hint}</span>}

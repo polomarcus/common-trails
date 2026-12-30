@@ -56,6 +56,30 @@ describe('edits', () => {
     expect(session.getState().busy).toBe(false);
   });
 
+  it('the last leg drawn again in another sport: one undo brings back the leg and the sport', async () => {
+    const { ask, settle } = slowEngine();
+    const session = new PlannerSession(ask);
+    session.setSport('route');
+    void session.append(at(0, 0), 60);
+    void session.append(at(0, 500), 60);
+    await settle();
+    const { plan } = session.getState();
+    void session.redoLastIn('offroad');
+    expect(session.getState().sport).toBe('route'); // not before there is something to show
+    await settle();
+    expect(session.getState().sport).toBe('offroad');
+    expect(session.getState().plan).not.toBe(plan);
+    expect(norths(session)).toEqual([0, 500]);
+    session.undo();
+    expect(session.getState()).toMatchObject({ sport: 'route', plan });
+    session.redo();
+    expect(session.getState().sport).toBe('offroad');
+    session.undo();
+    session.undo(); // the steps before it are not touched
+    expect(norths(session)).toEqual([0]);
+    expect(session.getState().sport).toBe('route');
+  });
+
   it('undo and redo go through every step, and clearing can be undone', async () => {
     const { ask, settle } = slowEngine();
     const session = new PlannerSession(ask);

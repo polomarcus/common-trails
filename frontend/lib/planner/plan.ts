@@ -28,8 +28,11 @@ export interface Plan {
 
 export const EMPTY_PLAN: Plan = { points: [], legs: [], choice: null, nextId: 1 };
 
-/** `no-trace`: nobody went that way in this sport, (part of) the leg is a straight line. */
-export type PlanNotice = 'no-trace' | 'other-sport' | PlannerFailure | null;
+/**
+ * `no-trace`: nobody went that way in this sport, (part of) the leg is a straight line.
+ * `long-way`: the traces of this sport only get there by a long detour.
+ */
+export type PlanNotice = 'no-trace' | 'long-way' | 'other-sport' | PlannerFailure | null;
 
 export interface Edited { plan: Plan; notice: PlanNotice }
 
@@ -47,6 +50,8 @@ const CHOICE_FROM_M = 1500;
 const PROPOSALS = 3;
 /** A straight join to the traces longer than this is worth a word. */
 const LONG_JOIN_M = 300;
+/** So many times the crow's way is worth a word: roads and paths seldom need more than 1.5. */
+const LONG_WAY = 1.7;
 
 /**
  * An edit redraws at most this much of the way on each side of the point, plus
@@ -88,7 +93,17 @@ export async function appendPoint(plan: Plan, at: LngLat, ctx: EditContext, avoi
     ...next,
     legs: [...plan.legs, options[0]],
     choice: options.length > 1 ? { leg: plan.legs.length, options, picked: 0 } : null,
-  }, noticeOf(options));
+  }, noticeOf(options) ?? (count > 1 && isLongWay(options) ? 'long-way' : null));
+}
+
+const isLongWay = (options: Leg[]) => options.every(({ line }) => (
+  lineMetres(line) > LONG_WAY * metresBetween(line[0], line[line.length - 1])));
+
+/** Draws the last leg again: `ctx` has another sport. Nothing changes when that is impossible. */
+export async function redoLast(plan: Plan, ctx: EditContext): Promise<Edited> {
+  const before = { ...plan, points: plan.points.slice(0, -1), legs: plan.legs.slice(0, -1), choice: null };
+  const drawn = await (isLoop(plan) ? backToStart(before, ctx) : appendPoint(before, lastPoint(plan)!.at, ctx));
+  return drawn.notice === 'too-far' || drawn.notice === 'unavailable' ? done(plan, drawn.notice) : drawn;
 }
 
 /** Closes the loop, by another way when there is one. */

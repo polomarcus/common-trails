@@ -11,7 +11,7 @@ import { answerRequest } from '@/lib/planner/service';
 import type { NetworkStore } from '@/lib/planner/network-store';
 import {
   appendPoint, backToStart, EMPTY_PLAN, insertPoint, isLoop, lineMetres, movePoint, offTraceMetres,
-  pickOption, planFromLine, planLine, planPieces, removePoint, reversePlan, type EditContext, type Plan,
+  pickOption, planFromLine, planLine, planPieces, redoLast, removePoint, reversePlan, type EditContext, type Plan,
 } from '@/lib/planner/plan';
 import type { AskPlanner } from '@/lib/planner/client';
 import type { LngLat, PlannerSport } from '@/lib/planner/types';
@@ -84,6 +84,22 @@ describe('proposals', () => {
     expect(proposeLegs(graph(linked, 'offroad'), at(-3000, 0), at(2000, 600), 1)).toHaveLength(1);
   });
 
+  it('keep a road bike off a path that is mostly ridden off-road, unless it is the only one', () => {
+    // As many road rides on both; the direct one is a track that gravel bikes love.
+    const track: Way = { ...DIRECT, route: 5, offroad: 9 };
+    const road: Way = { ...NORTH, route: 5, offroad: 0 };
+    const [way] = proposeLegs(graph([track, road], 'route'), at(-2000, 0), at(2000, 0), 1);
+    expect(northOf(way.line)[1]).toBeGreaterThan(580);
+    expect(proposeLegs(graph([track], 'route'), at(-2000, 0), at(2000, 0), 1)).toHaveLength(1);
+  });
+
+  it('take off-road riders along the path rather than the road beside it', () => {
+    const road: Way = { ...DIRECT, offroad: 5, route: 9 };
+    const path: Way = { through: [[-2000, 0], [-2000, 250], [2000, 250], [2000, 0]], offroad: 5 };
+    const [way] = proposeLegs(graph([road, path]), at(-2000, 0), at(2000, 0), 1);
+    expect(northOf(way.line)[1]).toBeGreaterThan(230);
+  });
+
   it('mark the join when the click is away from the traces', () => {
     const [leg] = proposeLegs(graph([DIRECT]), at(-2000, 250), at(2000, 0), 1);
     expect(leg.off).toEqual([0]);
@@ -150,6 +166,39 @@ describe('edits', () => {
     expect(near).toMatchObject({ notice: 'no-trace', plan: { legs: [{ straight: true }] } });
     // A short join (a car park beside the path) needs no warning.
     expect((await appendPoint(start.plan, at(2500, 200), ctx)).notice).toBeNull();
+  });
+
+  // Off-road goes straight there; the road goes all the way round.
+  const ROUND: Way[] = [
+    { ...DIRECT }, { through: [[-2000, 0], [-2000, 2500], [2000, 2500], [2000, 0]], route: 9 }];
+
+  it('a long way round is said, and drawing the last leg in another sport shortens it', async () => {
+    const start = [[-2000, 0], [2000, 0]] as const;
+    const road = editing(ROUND, 'route');
+    const from = (await appendPoint(EMPTY_PLAN, at(...start[0]), road)).plan;
+    const long = await appendPoint(from, at(...start[1]), road);
+    expect(long.notice).toBe('long-way');
+    expect(lineMetres(planLine(long.plan))).toBeGreaterThan(8500);
+    const again = await redoLast(long.plan, editing(ROUND));
+    expect(again.notice).toBeNull();
+    expect(lineMetres(planLine(again.plan))).toBeLessThan(4100);
+    expect(again.plan.points.map((p) => p.at)).toEqual(long.plan.points.map((p) => p.at));
+  });
+
+  it('a loop drawn again stays a loop', async () => {
+    const road = editing(ROUND, 'route');
+    const out = await draw(road, [-2000, 0], [0, 2500], [2000, 0]);
+    const loop = (await backToStart(out, road)).plan;
+    const again = (await redoLast(loop, editing(ROUND))).plan;
+    expect(isLoop(again)).toBe(true);
+    expect(again.legs.slice(0, 2)).toEqual(loop.legs.slice(0, 2));
+    expect(lineMetres(again.legs[2].line)).toBeLessThan(4100);
+  });
+
+  it('when the traces do not answer, the last leg stays as it was', async () => {
+    const plan = await draw(editing(ROUND, 'route'), [-2000, 0], [2000, 0]);
+    const down = { ...editing(ROUND), ask: (async () => ({ ok: false, failure: 'unavailable' })) as unknown as AskPlanner };
+    expect(await redoLast(plan, down)).toEqual({ plan, notice: 'unavailable' });
   });
 
   it('moving a point where nobody went says so, and keeps the drawing joined', async () => {

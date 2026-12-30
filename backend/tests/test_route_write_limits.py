@@ -26,7 +26,9 @@ def other_headers(client) -> dict[str, str]:
 
 
 def _create(client, headers, **over):
-    return client.post("/routes", json={"name": "R", "geometry_geojson": LINE, **over}, headers=headers)
+    # Public: other accounts read it, and the list shows it.
+    body = {"name": "R", "visibility": "public", "geometry_geojson": LINE, **over}
+    return client.post("/routes", json=body, headers=headers)
 
 
 def _route_id(client, headers, **over) -> str:

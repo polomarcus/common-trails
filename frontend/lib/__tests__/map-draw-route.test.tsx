@@ -274,6 +274,31 @@ describe('drawing a route on /map', () => {
     expect($('planner-distance')!.textContent).toBe('1.5 km'); // drawing goes on
   });
 
+  it('a long way round on the road: says so, and offers to try off-road', async () => {
+    net.files['https://tiles.test/network.bin'] = networkFile([
+      WAYS[0], { through: [[-2000, 0], [-2000, 2500], [2000, 2500], [2000, 0]], route: 9 }]);
+    await openMap('?tracer=1');
+    await click('planner-sport-route');
+    await tap(-2000, 0);
+    await tap(2000, 0);
+    expect($('planner-notice-long-way')).not.toBeNull();
+    expect($('planner-distance')!.textContent).toBe('8.9 km');
+    await click('planner-redo-offroad');
+    expect($('planner-distance')!.textContent).toBe('4.0 km');
+    expect($('planner-notice-long-way')).toBeNull();
+    expect($('planner-sport-offroad')!.getAttribute('aria-pressed')).toBe('true');
+    await click('planner-undo');
+    expect($('planner-distance')!.textContent).toBe('8.9 km');
+    expect($('planner-sport-route')!.getAttribute('aria-pressed')).toBe('true');
+    // Off-road, there is no wider sport to try.
+    await click('planner-clear');
+    await click('planner-sport-offroad');
+    await tap(0, 0);
+    await tap(0, 1800);
+    expect($('planner-notice-no-trace')).not.toBeNull();
+    expect($('planner-redo-offroad')).toBeNull();
+  });
+
   it('is not offered while the heatmap has no network to follow, but never disappears from a drawing', async () => {
     await openMap();
     expect($('map-draw-btn')).not.toBeNull();

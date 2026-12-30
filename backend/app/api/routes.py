@@ -81,7 +81,7 @@ class RouteCreate(BaseModel):
     name: NameText
     description: DescriptionText | None = None
     sport: Sport = "road"
-    visibility: Visibility = "public"
+    visibility: Visibility = "private"  # shown to others only when asked for
     status: str = "published"  # "draft" | "published"
     geometry_geojson: GeometryText | None = None
     waypoints_json: WaypointsText | None = None  # JSON array [[lon,lat],…] — editor waypoints
@@ -816,7 +816,7 @@ async def update_route(
 
 
 def _apply_editor_save(db: Session, route: Route, body: RouteCreate) -> None:
-    # The schema's defaults are those of a creation (public, road).
+    # The schema's defaults are those of a creation (private, road).
     for field in body.model_fields_set & {"name", "description", "sport", "visibility"}:
         setattr(route, field, getattr(body, field))
     if "status" in body.model_fields_set and body.status in ("draft", "published"):
