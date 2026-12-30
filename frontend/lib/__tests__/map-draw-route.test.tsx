@@ -765,6 +765,39 @@ describe('opening a saved route', () => {
     expect(routes['r-1'].revision).toBe('elsewhere');
   });
 
+  it('mine, become a copy: kept apart from what another tab keeps for the route', async () => {
+    routes['r-1'] = { ...saved('u-1'), revision: 'seen' };
+    await openMap('?tracer=r-1');
+    await click('planner-reverse');
+    routes['r-1'] = { ...saved('u-1'), revision: 'elsewhere' };
+    await leave();
+    // The other tab, still at work on the route itself.
+    const other = JSON.parse(localStorage.getItem('cc_planner:r-1')!);
+    other.content.name = 'Dans l’autre onglet';
+    await openMap('?tracer=r-1');
+    const line = drawn();
+    localStorage.setItem('cc_planner:r-1', JSON.stringify(other));
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect($('planner-save-error')!.textContent).toContain('modifié ailleurs');
+    const address = window.location.search;
+    await leave();
+    expect(JSON.parse(localStorage.getItem('cc_planner:r-1')!)).toEqual(other);
+
+    const nameIn = async (search: string) => {
+      await openMap(search);
+      expect(drawn()).toEqual(line);
+      await click('planner-save');
+      const { value } = $('planner-name') as HTMLInputElement;
+      await leave();
+      return value;
+    };
+    expect(await nameIn(address)).toBe('Boucle des vignes (copie)');
+    expect(await nameIn('?tracer=r-1')).toBe('Dans l’autre onglet');
+    localStorage.removeItem('cc_planner:r-1');
+    expect(await nameIn('?tracer=r-1')).toBe('Boucle des vignes (copie)');
+  });
+
   it('mine, saved several times from this tab: always in place, shared in between or not', async () => {
     routes['r-1'] = { ...saved('u-1'), visibility: 'private', revision: 'seen' };
     await openMap('?tracer=r-1');

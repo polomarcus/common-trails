@@ -5,7 +5,7 @@ import { resolveTraceNetworkUrl } from '@/lib/cdn-cache';
 import { startPlanner, type AskPlanner, type PlannerClient } from '@/lib/planner/client';
 import { clearDraft, loadDraft, saveDraft } from '@/lib/planner/draft';
 import { loadRouteToEdit } from '@/lib/planner/saved-routes';
-import { contentOf, drawingKey, PlannerSession, type SavedRoute, type SessionContent, type SessionState } from '@/lib/planner/session';
+import { contentOf, drawingKey, PlannerSession, readKey, type SavedRoute, type SessionContent, type SessionState } from '@/lib/planner/session';
 
 export type OpeningStatus = 'loading' | 'ready' | 'missing' | 'error';
 
@@ -16,8 +16,8 @@ interface Engine {
 }
 const UNAVAILABLE = { ok: false, failure: 'unavailable' } as const;
 
-/** One drawing: a new one (`routeId` null), or a saved route. Kept in the browser as it changes. */
-export function usePlannerSession(routeId: string | null, copyName: (name: string) => string) {
+/** One drawing: a new one (`drawing` null), a saved route, or a copy of one. Kept in the browser as it changes. */
+export function usePlannerSession(drawing: string | null, copyName: (name: string) => string) {
   const engine = useRef<Promise<Engine> | null>(null);
   const [session] = useState(() => new PlannerSession((async (request) => {
     const starting = engine.current;
@@ -49,8 +49,14 @@ export function usePlannerSession(routeId: string | null, copyName: (name: strin
   }, []);
 
   const open = useCallback(async (isCurrent: () => boolean) => {
-    const ready = () => { kept.current = { key: routeId, content: contentOf(session.getState()) }; setOpening('ready'); };
-    const draft = loadDraft(routeId);
+    const ready = () => {
+      const content = contentOf(session.getState());
+      kept.current = { key: drawingKey(content), content };
+      setOpening('ready');
+    };
+    const { routeId, keys } = drawing ? readKey(drawing) : { routeId: null, keys: [null] };
+    let draft: SessionContent | null = null;
+    for (const key of keys) draft ??= loadDraft(key);
     setRestored(!!draft);
     if (draft || !routeId) {
       if (draft) session.load(draft);
@@ -66,7 +72,7 @@ export function usePlannerSession(routeId: string | null, copyName: (name: strin
     if (loaded.status !== 'ready') { setOpening(loaded.status); return; }
     session.load(loaded.content);
     ready();
-  }, [routeId, session]);
+  }, [drawing, session]);
 
   useEffect(() => {
     let current = true;

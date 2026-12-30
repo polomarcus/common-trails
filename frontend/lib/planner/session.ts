@@ -50,8 +50,18 @@ interface WaitingEdit { dropped: boolean; drop: () => void }
 
 const HISTORY_LENGTH = 100;
 
-/** Under which name a drawing is kept and found again: its route, or the one it copies. Null = a new one. */
-export const drawingKey = ({ route, copiedFrom }: Identity): string | null => route?.id ?? copiedFrom;
+const COPY = 'copy-';
+
+/** Under which name a drawing is kept and found again: its route, or a copy of one. Null = a new one.
+ *  A copy has its own: the route may be open, and changing, in another tab. */
+export const drawingKey = ({ route, copiedFrom }: Identity): string | null => (
+  route?.id ?? (copiedFrom && `${COPY}${copiedFrom}`));
+
+/** The route of a key, and where its drawings may be kept, that key first. */
+export function readKey(key: string): { routeId: string; keys: string[] } {
+  const routeId = key.startsWith(COPY) ? key.slice(COPY.length) : key;
+  return { routeId, keys: routeId === key ? [key, `${COPY}${key}`] : [key, routeId] };
+}
 
 /**
  * One drawing session. Edits run one after the other, each on the result of the
