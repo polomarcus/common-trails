@@ -61,6 +61,14 @@ def test_a_geometry_without_a_line_is_still_a_readable_file(geometry):
     assert not any(s.points for s in gpxpy.parse(build_route_gpx("x", geometry)).tracks[0].segments)
 
 
+def test_control_characters_do_not_break_the_file():
+    xml = build_route_gpx("Bou\x0bcle\x00", LINE_3D, [RouteWaypoint(4.84, 45.76, "water", "Font\x1faine")])
+    gpx = gpxpy.parse(xml)
+    assert gpx.tracks[0].name == "Boucle"
+    assert gpx.waypoints[0].name.endswith("Fontaine")
+    assert gpxpy.parse(build_route_gpx("\x0b", LINE_3D)).tracks[0].name == "itineraire"
+
+
 def test_download_name_is_a_valid_header_for_any_name():
     value = gpx_content_disposition('Tour 🚴 du "lac"\r\nX-Evil: 1')
     value.encode("latin-1")

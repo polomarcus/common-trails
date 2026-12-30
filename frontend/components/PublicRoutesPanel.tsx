@@ -128,6 +128,11 @@ export default memo(function PublicRoutesPanel({ mapInstance, routeMode, viewedR
     m.getSource('public-routes')?.setData({ type: 'FeatureCollection', features });
   }, [mapInstance, routes]);
 
+  // An open route folds the list away without a mouseleave.
+  useEffect(() => {
+    if (viewedRouteId) setHoveredId(null);
+  }, [viewedRouteId]);
+
   // Highlight hovered route on map
   useEffect(() => {
     if (!mapInstance) return;

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from urllib.parse import quote
@@ -14,6 +15,9 @@ _ICON_EMOJI = {
 
 DEFAULT_NAME = "itineraire"
 
+# Characters XML 1.0 forbids, even escaped: one of them and no app opens the file.
+_NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
 
 @dataclass(frozen=True)
 class RouteWaypoint:
@@ -21,6 +25,10 @@ class RouteWaypoint:
     lat: float
     icon: str
     text: str | None = None
+
+
+def _xml_text(value: str) -> str:
+    return escape(_NOT_XML.sub("", value))
 
 
 def _is_point(pt: object) -> bool:
@@ -53,17 +61,17 @@ def build_route_gpx(name: str | None, geometry_geojson: str, waypoints: Sequence
         ele = f"<ele>{pt[2]}</ele>" if with_ele and len(pt) > 2 and pt[2] is not None else ""
         return f'      <trkpt lat="{pt[1]}" lon="{pt[0]}">{ele}</trkpt>'
 
-    title = escape(name or DEFAULT_NAME)
+    title = _xml_text(name or "") or DEFAULT_NAME
     out = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<gpx version="1.1" creator="Chemins Communs" xmlns="http://www.topografix.com/GPX/1/1">',
         f"  <metadata><name>{title}</name></metadata>",
     ]
     for wpt in waypoints:
-        label = escape(f"{_ICON_EMOJI.get(wpt.icon, '')} {wpt.text or wpt.icon}".strip())
+        label = _xml_text(f"{_ICON_EMOJI.get(wpt.icon, '')} {wpt.text or wpt.icon}".strip())
         out.append(
             f"  <wpt lat={quoteattr(str(wpt.lat))} lon={quoteattr(str(wpt.lon))}>"
-            f"<name>{label}</name><type>{escape(wpt.icon)}</type></wpt>"
+            f"<name>{label}</name><type>{_xml_text(wpt.icon)}</type></wpt>"
         )
     out += ["  <trk>", f"    <name>{title}</name>"]
     for line in lines:

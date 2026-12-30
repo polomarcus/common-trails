@@ -16,6 +16,19 @@ import type { LayerToggles, WaymarkedToggles } from '@/hooks/useLayerToggles';
 
 export const VARIANT_COLORS = ['#9c27b0', '#00897b', '#e65100', '#1565c0'];
 
+/** What an open ride or route hides so its line stands out. */
+const HIDDEN_LAYERS = ['heatmap', 'dfci', 'myTraces'] as const;
+const HIDDEN_WAYMARKED = ['hiking', 'cycling', 'mtb'] as const;
+
+/** The toggles once it closes: what it hid comes back, and whatever the rider
+ * switched meanwhile stays as they left it. */
+function withShownBack<T extends object>(now: T, before: T | null, hidden: readonly (keyof T)[]): T {
+  if (!before) return now;
+  const back = { ...now };
+  for (const key of hidden) back[key] = now[key] || before[key];
+  return back;
+}
+
 export function useMapLayerSync(params: {
   mapInstance: unknown;
   layersReady: React.MutableRefObject<boolean>;
@@ -149,7 +162,7 @@ export function useMapLayerSync(params: {
     // Persist to localStorage — the rider's own choice, not the overlays an open
     // route hides: leaving the page from a shared link must not lose it.
     try {
-      localStorage.setItem('cc_waymarked', JSON.stringify(waymarkedBeforeRouteRef.current ?? waymarked));
+      localStorage.setItem('cc_waymarked', JSON.stringify(withShownBack(waymarked, waymarkedBeforeRouteRef.current, HIDDEN_WAYMARKED)));
     } catch { /* ignore */ }
   }, [mapInstance, waymarked]);
 
@@ -295,7 +308,7 @@ export function useMapLayerSync(params: {
         const saved = layersBeforeActivityRef.current;
         layersBeforeActivityRef.current = null;
         // A route still open keeps the overlays hidden; it restores on close.
-        if (!(viewedRoute?.coords && viewedRoute.coords.length >= 2)) setLayers(saved);
+        if (!(viewedRoute?.coords && viewedRoute.coords.length >= 2)) setLayers((now) => withShownBack(now, saved, HIDDEN_LAYERS));
       }
       // Clear markers only if no viewed route is showing either
       if (!viewedRoute) {
@@ -361,11 +374,12 @@ export function useMapLayerSync(params: {
         const saved = layersBeforeRouteRef.current; // same lazy-updater trap as above
         layersBeforeRouteRef.current = null;
         // A ride still selected keeps the overlays hidden; it restores on close.
-        if (!selectedActivity) setLayers(saved);
+        if (!selectedActivity) setLayers((now) => withShownBack(now, saved, HIDDEN_LAYERS));
       }
       if (waymarkedBeforeRouteRef.current) {
-        setWaymarked(waymarkedBeforeRouteRef.current);
+        const saved = waymarkedBeforeRouteRef.current;
         waymarkedBeforeRouteRef.current = null;
+        setWaymarked((now) => withShownBack(now, saved, HIDDEN_WAYMARKED));
       }
       if (!selectedActivity) {
         clearTraceMarkers();

@@ -72,11 +72,12 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 let container: HTMLDivElement;
 let root: Root | null = null;
 let route: () => Response | Promise<Response>;
+let rides: () => Response | Promise<Response>;
 const $ = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 
-async function openMap(search: string) {
-  window.history.replaceState(null, '', `/map${search}`);
+async function openMap(search: string, historyState: unknown = null) {
+  window.history.replaceState(historyState, '', `/map${search}`);
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -90,9 +91,11 @@ beforeEach(() => {
   fake.jumps.length = 0;
   localStorage.clear();
   route = () => json(detail());
+  rides = () => json({ type: 'FeatureCollection', features: [] });
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.endsWith(`/routes/${ID}`)) return route();
+    if (url.includes('/me/activities?')) return rides();
     if (url.includes('/routes?visibility=public')) return json([{ ...detail(), center: [3.05, 43.05] }]);
     return json({}, 404);
   }) as unknown as typeof fetch;
@@ -171,6 +174,64 @@ describe('/map?route=<id>', () => {
     await settle();
     expect($('shared-route-card')).not.toBeNull();
     expect(window.location.search).toBe(`?route=${ID}`);
+  });
+
+  it('does not leave another route of the list highlighted under the card', async () => {
+    let answer = (_: Response) => {};
+    route = () => new Promise<Response>((r) => { answer = r; });
+    await openMap('');
+    await act(async () => { await new Promise((r) => setTimeout(r, 250)); });
+    act(() => [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('🗺️ 1'))!.click());
+    const link = container.querySelector<HTMLAnchorElement>(`a[href="/map?route=${ID}"]`)!;
+    await act(async () => link.click());
+    // The pointer is over a row when the answer folds the list away: no mouseleave.
+    act(() => { link.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    expect(fake.sources['public-routes-highlight'].data.features).toHaveLength(1);
+    await act(async () => answer(json(detail())));
+    await settle();
+    expect($('shared-route-card')).not.toBeNull();
+    expect(fake.sources['public-routes-highlight'].data.features).toHaveLength(0);
+  });
+
+  it('stays on the route when the rider’s own rides arrive after it', async () => {
+    localStorage.setItem('user_id', 'u');
+    let answer = (_: Response) => {};
+    rides = () => new Promise<Response>((r) => { answer = r; });
+    await openMap(`?route=${ID}`);
+    expect(fake.fits).toHaveLength(1);
+    const ride = (id: string) => ({
+      type: 'Feature', properties: { id, name: 'Sortie', sport: 'road' },
+      geometry: { type: 'LineString', coordinates: [[1, 48], [1.1, 48.1]] },
+    });
+    await act(async () => answer(json({ type: 'FeatureCollection', features: ['a', 'b', 'c'].map(ride) })));
+    await settle();
+    expect(fake.sources['user-activities'].data.features).toHaveLength(3); // they did load
+    expect(fake.jumps).toEqual([]);
+    expect(fake.fits).toHaveLength(1);
+  });
+
+  it('keeps the history entry Next wrote: without it the Back button does nothing', async () => {
+    const entry = { __NA: true, tree: 'map' };
+    await openMap(`?route=${ID}`, entry);
+    expect($('shared-route-card')).not.toBeNull();
+    expect(window.history.state).toEqual(entry);
+  });
+
+  it('keeps the overlays switched on while the route is open', async () => {
+    localStorage.setItem('cc_waymarked', JSON.stringify({ hiking: true, cycling: false, mtb: false }));
+    await openMap(`?route=${ID}`);
+    act(() => container.querySelector<HTMLElement>('[data-testid="map-layers-btn"]')!.click());
+    const box = (id: string) => {
+      const el = $(id)!;
+      return (el instanceof HTMLInputElement ? el : el.querySelector('input')) as HTMLInputElement;
+    };
+    expect(box('toggle-heatmap').checked).toBe(false); // hidden by the route
+    act(() => box('toggle-waymarked-cycling').click());
+    expect(JSON.parse(localStorage.getItem('cc_waymarked')!)).toEqual({ hiking: true, cycling: true, mtb: false });
+    act(() => $('shared-route-close')!.click());
+    expect(box('toggle-heatmap').checked).toBe(true);
+    expect(box('toggle-waymarked-cycling').checked).toBe(true);
+    expect(box('toggle-waymarked-hiking').checked).toBe(true);
   });
 
   it('leaving from a shared link does not lose the rider’s overlays', async () => {
