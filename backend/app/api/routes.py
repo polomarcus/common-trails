@@ -10,12 +10,12 @@ Endpoints:
   DELETE /routes/{id}                 soft delete route
   POST   /routes/{id}/restore         restore soft-deleted route
   POST   /routes/{id}/fork            fork route
-  GET    /routes/{id}/versions        list versions
+  GET    /routes/{id}/versions        list versions (owner only)
   GET    /routes/{id}/forks           list forks
   GET    /me/routes                   list user's routes
   GET    /me/drafts                   list user's drafts
   POST   /routes/{id}/suggestions     create suggestion (local PR)
-  GET    /routes/{id}/suggestions     list suggestions
+  GET    /routes/{id}/suggestions     list suggestions (owner: all, others: their own)
   POST   /routes/{id}/tags            create tag (DEPRECATED)
   GET    /routes/{id}/tags            list tags
   GET    /routes/{id}/gpx             export GPX
@@ -28,7 +28,7 @@ import uuid
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
@@ -68,14 +68,19 @@ MessageText = Annotated[str, Field(max_length=500)]
 DescriptionText = Annotated[str, Field(max_length=2_000)]
 SurfaceText = Annotated[str, Field(max_length=500)]
 
+# The values of the database enums: any other one is a 422 naming these, instead
+# of a DataError (500) once it reaches PostgreSQL.
+Sport = Literal["road", "gravel", "mtb", "offroad", "running"]
+Visibility = Literal["public", "unlisted", "private"]
+
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
 
 class RouteCreate(BaseModel):
     name: NameText
     description: DescriptionText | None = None
-    sport: str = "road"
-    visibility: str = "public"
+    sport: Sport = "road"
+    visibility: Visibility = "public"
     status: str = "published"  # "draft" | "published"
     geometry_geojson: GeometryText | None = None
     waypoints_json: WaypointsText | None = None  # JSON array [[lon,lat],…] — editor waypoints
@@ -113,8 +118,8 @@ class MyRouteOut(RouteOut):
 class RouteUpdate(BaseModel):
     name: NameText | None = None
     description: DescriptionText | None = None
-    visibility: str | None = None
-    sport: str | None = None
+    visibility: Visibility | None = None
+    sport: Sport | None = None
 
 
 class VersionCreate(BaseModel):
@@ -237,6 +242,9 @@ def _route_to_out(r: Route, db: Session | None = None) -> RouteOut:
 
 def _route_to_my_out(r: Route, db: Session) -> MyRouteOut:
     base = _route_to_out(r, db)
+    # As in GET /routes: the page shows no trace, and full ones are megabytes on a phone.
+    base.geometry_geojson = _light_geometry(base.geometry_geojson)
+    base.waypoints_json = None
     return MyRouteOut(
         **base.model_dump(),
         last_accessed_at=r.last_accessed_at.isoformat() if r.last_accessed_at else None,
@@ -406,6 +414,53 @@ def _require_owner(route: Route, user_id: str) -> None:
         raise HTTPException(status_code=403, detail="Not the owner")
 
 
+def _readable_origin(db: Session, route_id: str | None, user_id: str) -> str | None:
+    """The route a new one is a copy of, or None if the user cannot read it (any
+    more): a mention of the original is never worth losing the trace over."""
+    try:
+        origin = db.query(Route).filter(Route.id == str(uuid.UUID(route_id or "")), Route.deleted_at.is_(None)).first()
+    except ValueError:
+        return None
+    if origin is None or (origin.visibility == "private" and origin.owner_id != user_id):
+        return None
+    return origin.id
+
+
+def current_geometry(db: Session, route: Route) -> str | None:
+    """The route's geometry, from its current version when it carries none itself."""
+    if route.geometry_geojson or not route.current_version_id:
+        return route.geometry_geojson
+    version = db.query(RouteVersion).filter(RouteVersion.id == route.current_version_id).first()
+    return version.geometry_geojson if version else None
+
+
+def _forget_trace(route: Route) -> None:
+    """Before a new trace: what described the old one goes with it. The editor
+    would rebuild the old trace from its waypoints, and the figures would be
+    those of another ride."""
+    route.waypoints_json = route.distance_m = route.elevation_gain_m = route.surface_pct = None
+
+
+def _sync_current_version(db: Session, route: Route) -> None:
+    """The current version is a copy of the route's trace: call it after changing one.
+
+    Rewritten in place, not stacked. Riders see no history, and one version per
+    save would fill the account's share of it (MAX_HISTORY_*), after which no
+    route can be created. A tagged version keeps its file: the route then simply
+    has no current version, its trace being its own.
+    """
+    if not route.current_version_id:
+        return
+    if db.query(RouteTag.id).filter(RouteTag.version_id == route.current_version_id).first():
+        route.current_version_id = None
+        return
+    db.query(RouteVersion).filter(RouteVersion.id == route.current_version_id).update({
+        RouteVersion.geometry_geojson: route.geometry_geojson,
+        RouteVersion.distance_m: route.distance_m,
+        RouteVersion.elevation_gain_m: route.elevation_gain_m,
+    })
+
+
 # ── CRUD ──────────────────────────────────────────────────────────────────────
 
 @router.post("/routes", response_model=RouteOut, status_code=201)
@@ -442,7 +497,7 @@ async def create_route(
         sport=body.sport,
         visibility=body.visibility,
         status=route_status,
-        forked_from_id=body.forked_from_id,
+        forked_from_id=_readable_origin(db, body.forked_from_id, current_user.user_id),
         current_version_id=version_id,
         distance_m=body.distance_m,
         elevation_gain_m=body.elevation_gain_m,
@@ -504,6 +559,7 @@ def _routes_to_list_out(routes: Query, db: Session) -> list[RouteOut]:
         out = _route_to_out(r)
         out.fork_count = fork_counts.get(r.id, 0)
         out.waypoints_json = None  # editor data: GET /routes/{id} has it
+        out.forked_from_id = None  # the id of an unlisted route is its link
         geometry = r.geometry_geojson or version_geometries.get(r.current_version_id)
         out.center = out.center or _compute_center(geometry)
         out.geometry_geojson = _light_geometry(geometry)
@@ -599,16 +655,14 @@ def list_routes(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
-    sport: str | None = None,
-    visibility: str = "public",
+    sport: Sport | None = None,
+    visibility: Visibility = "public",
     search: str | None = None,
 ) -> Any:
     """List routes, with SIMPLIFIED 2D geometries (complete one: GET /routes/{id})."""
     # H6: only public routes are listed for everyone. "private" and "unlisted"
     # require auth and list the caller's OWN routes only (an unlisted route is
     # reachable by its link, never enumerable).
-    if visibility not in ("public", "unlisted", "private"):
-        raise HTTPException(status_code=422, detail=f"Invalid visibility: {visibility}")
     if visibility in ("private", "unlisted"):
         if not current_user:
             raise HTTPException(status_code=401, detail=f"Authentication required to list {visibility} routes")
@@ -666,12 +720,8 @@ async def batch_routes(
     results = []
     for r in routes:
         out = _route_to_out(r, db)
-        if not out.geometry_geojson and r.current_version_id:
-            version = db.query(RouteVersion).filter(
-                RouteVersion.id == r.current_version_id
-            ).first()
-            if version:
-                out.geometry_geojson = version.geometry_geojson
+        out.geometry_geojson = current_geometry(db, r)
+        out.forked_from_id = None  # the id of an unlisted route is its link
         results.append(out)
     return results
 
@@ -687,11 +737,14 @@ async def get_route(
     if route.visibility == "private" and (not current_user or route.owner_id != current_user.user_id):
         raise HTTPException(status_code=404, detail="Route not found")
     # Track last_accessed_at for owner
-    if current_user and current_user.user_id == route.owner_id:
+    is_owner = current_user is not None and current_user.user_id == route.owner_id
+    if is_owner:
         route.last_accessed_at = datetime.now(UTC)
         db.commit()
     out = _route_to_out(route, db)
-    out.geometry_geojson = _current_geometry(db, route)
+    out.geometry_geojson = current_geometry(db, route)
+    if not is_owner:
+        out.forked_from_id = None  # the id of an unlisted route is its link
     return out
 
 
@@ -702,6 +755,7 @@ async def update_route(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> RouteOut:
+    """Save a route from the editor. A field that is not sent is left alone."""
     route = _get_route_or_404(db, route_id)
     _require_owner(route, current_user.user_id)
     body.geometry_geojson = _clean_geometry(body.geometry_geojson)
@@ -710,13 +764,14 @@ async def update_route(
         route.geometry_geojson if body.geometry_geojson is None else body.geometry_geojson,
         route.waypoints_json if body.waypoints_json is None else body.waypoints_json,
     ), replaced=route)
-    route.name = body.name
-    route.description = body.description
-    route.sport = body.sport
-    route.visibility = body.visibility
+    # The schema's defaults are those of a creation (public, road).
+    for field in body.model_fields_set & {"name", "description", "sport", "visibility"}:
+        setattr(route, field, getattr(body, field))
     if body.status in ("draft", "published"):
         route.status = body.status
     if body.geometry_geojson is not None:
+        if body.geometry_geojson != current_geometry(db, route):
+            _forget_trace(route)
         route.geometry_geojson = body.geometry_geojson
     if body.waypoints_json is not None:
         route.waypoints_json = body.waypoints_json
@@ -726,6 +781,8 @@ async def update_route(
         route.elevation_gain_m = body.elevation_gain_m
     if body.surface_pct is not None:
         route.surface_pct = body.surface_pct
+    if body.geometry_geojson is not None:
+        _sync_current_version(db, route)
     db.commit()
     db.refresh(route)
     return _route_to_out(route, db)
@@ -796,29 +853,26 @@ async def fork_route(
 ) -> RouteOut:
     parent = _get_route_or_404(db, route_id)
     if parent.visibility == "private" and parent.owner_id != current_user.user_id:
-        raise HTTPException(status_code=403, detail="Impossible de créer une variante d'un itinéraire privé")
+        raise HTTPException(status_code=404, detail="Route not found")
 
-    _check_route_quota(db, current_user.user_id, _stored_bytes(parent.geometry_geojson))
+    geometry = current_geometry(db, parent)
+    _check_route_quota(db, current_user.user_id, _stored_bytes(geometry, parent.waypoints_json))
     fork_id = str(uuid.uuid4())
     fork_ver_id: str | None = None
 
-    # Copy parent geometry into a new version owned by the fork
-    if parent.current_version_id:
-        src_ver = db.query(RouteVersion).filter(
-            RouteVersion.id == parent.current_version_id
-        ).first()
-        if src_ver:
-            _check_history_quota(db, current_user.user_id, src_ver.geometry_geojson)
-            fork_ver_id = str(uuid.uuid4())
-            db.add(RouteVersion(
-                id=fork_ver_id,
-                route_id=fork_id,
-                author_id=current_user.user_id,
-                message="Forked from parent",
-                geometry_geojson=src_ver.geometry_geojson,
-                distance_m=src_ver.distance_m,
-                elevation_gain_m=src_ver.elevation_gain_m,
-            ))
+    # The trace as it is now: never the parent's older versions.
+    if geometry:
+        _check_history_quota(db, current_user.user_id, geometry)
+        fork_ver_id = str(uuid.uuid4())
+        db.add(RouteVersion(
+            id=fork_ver_id,
+            route_id=fork_id,
+            author_id=current_user.user_id,
+            message="Forked from parent",
+            geometry_geojson=geometry,
+            distance_m=parent.distance_m,
+            elevation_gain_m=parent.elevation_gain_m,
+        ))
 
     fork = Route(
         id=fork_id,
@@ -832,7 +886,9 @@ async def fork_route(
         current_version_id=fork_ver_id,
         distance_m=parent.distance_m,
         elevation_gain_m=parent.elevation_gain_m,
-        geometry_geojson=parent.geometry_geojson,
+        geometry_geojson=geometry,
+        waypoints_json=parent.waypoints_json,
+        surface_pct=parent.surface_pct,
     )
     db.add(fork)
 
@@ -857,7 +913,8 @@ async def list_versions(
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
 ) -> Any:
     route = _get_route_or_404(db, route_id)
-    if route.visibility == "private" and (not current_user or route.owner_id != current_user.user_id):
+    # Whatever the visibility: sharing a route shows it as it is now.
+    if not current_user or route.owner_id != current_user.user_id:
         raise HTTPException(status_code=404, detail="Route not found")
     versions = db.query(RouteVersion).filter(RouteVersion.route_id == route_id).yield_per(20)
     items = [_version_to_out(v).model_dump_json().encode() for v in versions]
@@ -876,6 +933,13 @@ async def create_version(
     _require_owner(route, current_user.user_id)
     body.geometry_geojson = _clean_geometry(body.geometry_geojson)
     _check_history_quota(db, current_user.user_id, body.geometry_geojson)
+    if body.geometry_geojson:
+        _check_route_quota(db, current_user.user_id, _stored_bytes(body.geometry_geojson), replaced=route)
+        if body.geometry_geojson != current_geometry(db, route):
+            _forget_trace(route)
+        route.geometry_geojson = body.geometry_geojson
+        route.distance_m = body.distance_m if body.distance_m is not None else route.distance_m
+        route.elevation_gain_m = body.elevation_gain_m if body.elevation_gain_m is not None else route.elevation_gain_m
 
     version = RouteVersion(
         id=str(uuid.uuid4()),
@@ -929,8 +993,11 @@ async def list_suggestions(
     route = _get_route_or_404(db, route_id)
     if route.visibility == "private" and (not current_user or route.owner_id != current_user.user_id):
         raise HTTPException(status_code=404, detail="Route not found")
-    results = db.query(Suggestion).filter(Suggestion.route_id == route_id).all()
-    return [_suggestion_to_out(s) for s in results]
+    user_id = current_user.user_id if current_user else None
+    q = db.query(Suggestion).filter(Suggestion.route_id == route_id)
+    if route.owner_id != user_id:
+        q = q.filter(Suggestion.author_id == user_id)  # nobody: none
+    return [_suggestion_to_out(s) for s in q.all()]
 
 
 # ── Tags ──────────────────────────────────────────────────────────────────────
@@ -952,7 +1019,9 @@ async def create_tag(
     if existing:
         raise HTTPException(status_code=409, detail="Tag already exists")
 
-    version = db.query(RouteVersion).filter(RouteVersion.id == body.version_id).first()
+    version = db.query(RouteVersion).filter(
+        RouteVersion.id == body.version_id, RouteVersion.route_id == route_id,
+    ).first()
     if not version:
         raise HTTPException(status_code=404, detail="Version not found")
 
@@ -989,7 +1058,7 @@ async def list_forks(
 async def list_my_routes(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
-    sport: str | None = None,
+    sport: Sport | None = None,
     search: str | None = None,
     min_distance_m: float | None = None,
     max_distance_m: float | None = None,
@@ -1024,7 +1093,7 @@ async def list_my_routes(
 
 class DraftUpsert(BaseModel):
     name: NameText = "Brouillon"
-    sport: str = "road"
+    sport: Sport = "road"
     geometry_geojson: GeometryText | None = None
     waypoints_json: WaypointsText | None = None
     distance_m: float | None = None
@@ -1079,6 +1148,7 @@ async def upsert_draft(
         existing.distance_m = body.distance_m
         existing.elevation_gain_m = body.elevation_gain_m
         existing.surface_pct = body.surface_pct
+        _sync_current_version(db, existing)
         db.commit()
         db.refresh(existing)
         return _route_to_out(existing, db)
@@ -1092,7 +1162,7 @@ async def upsert_draft(
             sport=body.sport,
             visibility="private",
             status="draft",
-            forked_from_id=body.forked_from_id,
+            forked_from_id=_readable_origin(db, body.forked_from_id, current_user.user_id),
             current_version_id=None,
             distance_m=body.distance_m,
             elevation_gain_m=body.elevation_gain_m,
@@ -1106,17 +1176,9 @@ async def upsert_draft(
         return _route_to_out(route, db)
 
 
-def _current_geometry(db: Session, route: Route) -> str | None:
-    """The route's geometry, from its current version when it carries none itself."""
-    if route.geometry_geojson or not route.current_version_id:
-        return route.geometry_geojson
-    version = db.query(RouteVersion).filter(RouteVersion.id == route.current_version_id).first()
-    return version.geometry_geojson if version else None
-
-
 def route_gpx_response(db: Session, route: Route) -> Response:
     """The route as a GPX download. The caller has checked who may read it."""
-    geometry = _current_geometry(db, route)
+    geometry = current_geometry(db, route)
     if not geometry:
         raise HTTPException(status_code=404, detail="No geometry for this route")
     waypoints = [
