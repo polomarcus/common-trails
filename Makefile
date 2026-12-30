@@ -162,6 +162,17 @@ pmtiles:
 	## the PMTiles so the dev static export serves it at /stats.json.
 	docker compose exec -T backend cat /tmp/stats.json > frontend/public/stats.json
 	@echo "Community stats written: $$(cat frontend/public/stats.json)"
+	## Trace network (itineraries), from the same build. The frontend container
+	## does not mount it (Docker makes a directory of a missing file): copied into
+	## the running container; its next image build takes it from frontend/public.
+	@if docker compose exec -T backend test -f /tmp/trace-network.bin; then \
+	   docker compose exec -T backend cat /tmp/trace-network.bin > frontend/public/trace-network.bin && \
+	   docker compose exec -T frontend sh -c 'cat > /app/out/trace-network.bin' < frontend/public/trace-network.bin && \
+	   echo "Trace network written: $$(ls -la frontend/public/trace-network.bin)"; \
+	else \
+	   echo "WARNING: no trace network in this build (switched off, or see its error log)."; \
+	   echo "A frontend/public/trace-network.bin left there is from an EARLIER build: delete it."; \
+	fi
 
 ## Show whether each heatmap artefact is up-to-date relative to the DB.
 ## Doesn't mutate anything. Reports row counts in DB (source of truth)

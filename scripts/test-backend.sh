@@ -48,12 +48,13 @@ if [[ $ready == 0 ]]; then
   exit 1
 fi
 
-# /scripts, /.github, /frontend/lib: read by the deploy and heatmap contract tests.
+# /scripts, /.github, /frontend/lib, /e2e/fixtures: read by the deploy and heatmap contract tests.
 docker run --rm --name "$P-run" --network "$P-net" \
   -e DATABASE_URL=postgresql://postgres:postgres@db:5432/common_trails \
   -e TEST_MODE=true -e PYTHONDONTWRITEBYTECODE=1 -e CI="${CI:-}" -e WORKERS="$WORKERS" \
   -v "$REPO/backend:/app:ro" -v "$REPO/scripts:/scripts:ro" \
   -v "$REPO/.github:/.github:ro" -v "$REPO/frontend/lib:/frontend/lib:ro" \
+  -v "$REPO/e2e/fixtures:/e2e/fixtures:ro" \
   -w /app "$IMAGE" sh -c '
     if [ "$WORKERS" = 0 ]; then
       log=$(alembic upgrade head 2>&1) || { echo "$log"; exit 1; }

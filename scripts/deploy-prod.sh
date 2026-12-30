@@ -643,8 +643,10 @@ job_env_for() {
     # out-of-band) but nothing asserted it. Without it the build SUCCEEDS yet
     # skips the GCS upload + raster pyramid ("HEATMAP_GCS_BUCKET unset →
     # skipping") — a silent no-op heatmap on any job recreate.
+    # + HEATMAP_TRACE_NETWORK: false stops building the trace network
+    # (itineraries); the heatmap is unaffected.
     "common-trails-build-pmtiles-${ENV}")
-      echo "HEATMAP_MIN_USERS=1,TRACE_MASK_METERS=200,HEATMAP_RAW_BBOX=-12;34;32;62,HEATMAP_RASTER_PYRAMID=true,HEATMAP_PUBLIC_BASE_URL=${HEATMAP_PUBLIC_BASE_URL},HEATMAP_GCS_BUCKET=${HEATMAP_GCS_BUCKET}" ;;
+      echo "HEATMAP_MIN_USERS=1,TRACE_MASK_METERS=200,HEATMAP_RAW_BBOX=-12;34;32;62,HEATMAP_RASTER_PYRAMID=true,HEATMAP_TRACE_NETWORK=true,HEATMAP_PUBLIC_BASE_URL=${HEATMAP_PUBLIC_BASE_URL},HEATMAP_GCS_BUCKET=${HEATMAP_GCS_BUCKET}" ;;
     *)
       echo "" ;;
   esac
