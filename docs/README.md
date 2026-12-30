@@ -10,16 +10,19 @@ Index de la doc. Règle : en cas de désaccord entre un document et le code,
 - [`architecture.md`](architecture.md) — services, jobs, flux upload → drain → build-pmtiles → pointeur → `/map`, « Ma heatmap ».
 - [`vision.md`](vision.md) — mission et principes.
 - [`privacy-model.md`](privacy-model.md) — ce qui est publié, protections, expositions résiduelles, droits RGPD.
-- [`heatmap-pipeline.md`](heatmap-pipeline.md) — build de la heatmap (raw actuel, matched hérité en référence), publication et versioning.
+- [`heatmap-pipeline.md`](heatmap-pipeline.md) — build de la heatmap, publication et versioning.
 - [`prod-ingestion-flow.md`](prod-ingestion-flow.md) — d'un upload à la mise à jour de la carte, en prod.
 - [`heatmap-third-party-integration.md`](heatmap-third-party-integration.md) — réutiliser la heatmap (calque raster, PMTiles, GeoJSONL, ODbL).
-- [`UI.md`](UI.md) — pages et couches de la carte.
+- [`UI.md`](UI.md) — pages, couches de la carte, « Tracer », « Mes itinéraires ».
+- [`ma-heatmap-fichier-prive.md`](ma-heatmap-fichier-prive.md) — « Ma heatmap » : fichier privé par utilisateur, lien de partage.
+- Itinéraires (éditeur, réseau de chemins, API) : skill [`itineraires`](../.claude/skills/itineraires/SKILL.md).
 
 **Développer**
 
 - [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — flux PR, commits, tests avant push.
 - [`development.md`](development.md) — stack, ports, démarrage.
 - [`local-testing.md`](local-testing.md) — niveaux de tests, rebuild local de la heatmap, pièges.
+- [`archive-import-testing.md`](archive-import-testing.md) — tester l'import d'une archive complète.
 - [`configuration.md`](configuration.md) — variables d'environnement (défaut code / dev / prod).
 - [`ci.md`](ci.md) — jobs CI, checks requis, CD sur merge.
 - [`code-practice.md`](code-practice.md) — conventions de test, de doc et de monitoring.
@@ -28,9 +31,10 @@ Index de la doc. Règle : en cas de désaccord entre un document et le code,
 
 - [`prod-deploy.md`](prod-deploy.md) — doctrine de déploiement (`deploy-prod.sh`), split web/worker, admin.
 - [`runbooks/heatmap-rebuild.md`](runbooks/heatmap-rebuild.md) — relancer le build, vérifier le pointeur.
+- [`runbooks/display-geometry-cache.md`](runbooks/display-geometry-cache.md) — cache de géométrie de « Ma heatmap ».
 - [`gdpr-deletion-runbook.md`](gdpr-deletion-runbook.md) — effacement complet d'un compte.
 - [`email-auth-dns.md`](email-auth-dns.md) — domaine d'envoi Resend (fait).
-- [`archive-import-cost-optimization.md`](archive-import-cost-optimization.md) — analyse coût du drain d'archives (plan, non déployé).
+- [`archive-import-cost-optimization.md`](archive-import-cost-optimization.md) — coût du drain d'archives : ce qui est en place, ce qui reste possible.
 
 **Strava**
 

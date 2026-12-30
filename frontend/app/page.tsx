@@ -8,7 +8,8 @@ import PlaceSearch from '@/components/PlaceSearch';
 import EmailLoginForm from '@/components/EmailLoginForm';
 import { HERO_MAP_CENTER, HERO_MAP_ZOOM, DFCI_COLOR, DFCI_COLOR_WHITE, DFCI_LINE_WIDTH, DFCI_DASH_ARRAY, DFCI_MIN_ZOOM } from '@/lib/routing-style';
 import { API_URL } from '@/lib/api-client';
-import { isAuthenticated, clearAuthState } from '@/lib/auth';
+import { isAuthenticated, leaveAccount } from '@/lib/auth';
+import { useTraceNetwork } from '@/hooks/useTraceNetwork';
 import { useI18n } from '@/lib/i18n';
 import { calqueStyleUrl } from '@/lib/calque';
 import { fetchCommunityStats, getPmtilesUrl } from '@/lib/cdn-cache';
@@ -82,6 +83,18 @@ function renderStep2Desc(desc: string, stravaLabel: string, garminLabel: string,
   });
 }
 
+/** Step 3 leads to the drawing tool: `{draw}` becomes the link. */
+function renderStep3Desc(desc: string, drawLabel: string): React.ReactNode {
+  const [before, after] = desc.split('{draw}');
+  return (
+    <>
+      {before}
+      <Link href="/map?tracer=1" data-testid="step3-draw" style={{ color: '#2d6a4f', fontWeight: 700, textDecoration: 'underline' }}>{drawLabel}</Link>
+      {after}
+    </>
+  );
+}
+
 // ── Calque overlay card — public discovery of the gpx.studio/VisuGPX layer ────
 function CalqueCard() {
   const { t } = useI18n();
@@ -137,6 +150,7 @@ function CalqueCard() {
 
 export default function HomePage() {
   const { t, locale } = useI18n();
+  const canDraw = useTraceNetwork();
   const [loggedIn, setLoggedIn] = useState<boolean>(isAuthenticated);
   const [activeSport, setActiveSport] = useState('all');
   // Ref mirror of activeSport so the async PMTiles setup can apply the filter
@@ -178,7 +192,7 @@ export default function HomePage() {
     try {
       await fetch(`${API_URL}/auth/logout`, { method: 'DELETE', credentials: 'include' });
     } catch { /* best-effort */ }
-    clearAuthState();
+    leaveAccount();
     setLoggedIn(false);
   };
 
@@ -613,7 +627,7 @@ export default function HomePage() {
             {[
               { n: '1', title: t('home.step1.title'), desc: t('home.step1.desc') as React.ReactNode },
               { n: '2', title: t('home.step2.title'), desc: renderStep2Desc(t('home.step2.desc'), t('home.step2.strava'), t('home.step2.garmin'), locale) },
-              { n: '3', title: t('home.step3.title'), desc: t('home.step3.desc') as React.ReactNode },
+              { n: '3', title: t('home.step3.title'), desc: canDraw ? renderStep3Desc(t('home.step3.desc'), t('home.step3.draw')) : t('home.step3.descLayer') },
             ].map((step) => (
               <div key={step.n} style={{ textAlign: 'center' }}>
                 <div style={{

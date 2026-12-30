@@ -1,6 +1,6 @@
 """Nested-root re-zipped Strava archive (fix/nested-archive-csv).
 
-The real user trap (found with Paul's actual 817 MB archive): unzip the
+The real user trap (found with a real archive): unzip the
 Strava export, then macOS right-click → Compress the FOLDER. Everything
 lands under a root prefix (``myexport/activities.csv`` +
 ``myexport/activities/1.gpx``) plus ``__MACOSX/`` junk and AppleDouble

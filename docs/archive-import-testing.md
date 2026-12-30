@@ -23,7 +23,7 @@ Connect doit sortir en gravel, avec le nom donné dans Connect (jointure par
 heure de départ, cf. `app/services/garmin_connect.py`).
 
 ```bash
-python3 backend/tests/synthetic_exports.py strava /tmp/strava.zip   # imprime le résultat attendu (JSON)
+python3 backend/tests/synthetic_exports.py strava /tmp/strava.zip   # ou `garmin` ; imprime le résultat attendu (JSON)
 ```
 
 - **Backend tests** — `backend/tests/test_archive_import_e2e.py` : init → PUT →
@@ -31,7 +31,8 @@ python3 backend/tests/synthetic_exports.py strava /tmp/strava.zip   # imprime le
   puis comptes exacts, raison de chaque saut, sport de chaque activité,
   aucune activité issue de `routes/`, `display_geojson` rempli, emails de début
   et de fin, ping de rebuild, et re-dépôt idempotent (0 importée, email honnête).
-- **E2E** — `e2e/tests/archive-import-synthetic.spec.ts` : dépôt du zip dans la
+- **E2E** — `e2e/tests/archive-import-synthetic.spec.ts` : dépôt du zip, puis du même
+  export déjà dézippé (un dossier, rezippé par le navigateur), dans la
   vraie dropzone (`/strava`), récap avant envoi, carte « Archive reçue », puis
   en CI le drain réel (`E2E_ARCHIVE_DRAIN_CMD`) et les sorties dans « Ma
   heatmap » (`/me/activities`). Sans cette variable (run local), le spec
@@ -48,15 +49,15 @@ make e2e-import-real ARCHIVE=/chemin/vers/export.zip            # REDROP=1 : re-
 `scripts/e2e-import-real.sh` démarre un PostGIS et un backend jetables sur un
 réseau docker `--internal` au nom unique (aucun port hôte, le stack partagé
 8787/3787/5487 n'est jamais touché, tout est supprimé à la sortie), monte le
-code de l'arbre de travail en lecture seule et lance le vrai drain (calcul de
-heat activé, limite mémoire 8 Gi comme le job prod, `E2E_IMPORT_MEM` pour la
-changer). Il affiche : comptes, sauts par raison, erreurs agrégées, activités
+code de l'arbre de travail en lecture seule et lance le vrai drain (demande de
+rebuild activée mais capturée, limite mémoire 8 Gi comme le job prod, `E2E_IMPORT_MEM`
+pour la changer ; archive de 2 Gio au plus comme en prod, `MAX_ARCHIVE_BYTES`). Il affiche : comptes, sauts par raison, erreurs agrégées, activités
 par sport (et sans `display_geojson`), pings de rebuild, emails, durée totale et
 par fichier, pic mémoire (RSS). Rien ne sort du conteneur (emails et ping
 capturés, pas de bucket). Ne jamais commiter l'archive ni la sortie.
 
 L'image backend est taguée par un hash de `backend/pyproject.toml` +
-`backend/Dockerfile` : un changement de dépendances la reconstruit
+`backend/uv.lock` + `backend/Dockerfile` : un changement de dépendances la reconstruit
 automatiquement. `E2E_IMPORT_REBUILD=1` force la reconstruction,
 `E2E_IMPORT_IMAGE=…` impose une image. Sans swap (`--memory-swap` =
 `--memory`, comme Cloud Run) : un dépassement est signalé « OOM-KILLED »

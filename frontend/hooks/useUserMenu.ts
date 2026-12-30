@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { API_URL } from '@/lib/api-client';
-import { clearAuthState, getToken } from '@/lib/auth';
+import { clearAuthState, getToken, leaveAccount } from '@/lib/auth';
 
 export interface UserMenuState {
   showUserMenu: boolean;
@@ -57,10 +57,7 @@ export function useUserMenu(): UserMenuState {
     try {
       await fetch(`${API_URL}/auth/logout`, { method: 'DELETE', credentials: 'include' });
     } catch { /* best-effort */ }
-    localStorage.removeItem('user_id');
-    // Legacy key from the removed Strava connection — still cleared so an old
-    // browser does not keep a stale display name around.
-    localStorage.removeItem('strava_name');
+    leaveAccount();
     router.push('/?disconnected=1');
   }, [router]);
 

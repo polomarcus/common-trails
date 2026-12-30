@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Calques menu — "Ma heatmap" + "Heatmap commune" are two INDEPENDENT toggles
- * shown side by side (beta request, Thierry Crouzet), driven through the REAL
+ * shown side by side (beta request), driven through the REAL
  * MapToolbar + I18nProvider.
  *
  * Hydration rule (#418): /map is a static export built LOGGED OUT. The
@@ -64,7 +64,7 @@ function Harness({ menuOpen = false, isAdmin, activitiesLoading, moreLayers = fa
     heatmapSport: 'road', setHeatmapSport: noop,
     heatmapDays: null, setHeatmapDays: noop,
     dfciCount: null,
-    exploreMode: false, setExploreMode: noop,
+    exploreMode: false, setExploreMode: noop, drawing: false, onDraw: noop,
     showUserMenu: menuOpen, setShowUserMenu: noop, isAdmin,
     userEmail,
     handleLogout: noop, setShowImportModal: noop, setShowExportModal: noop,

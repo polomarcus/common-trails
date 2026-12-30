@@ -1,6 +1,6 @@
 """Archive drain: the PMTiles rebuild is requested BEFORE the "done" email.
 
-Bug (Thierry Crouzet, 2026-11): after uploading a Garmin/Strava archive, the
+Bug (2026-11): after uploading a Garmin/Strava archive, the
 "Vos traces sont sur la carte 🚴" email arrived long before the traces were
 visible on /map. ``drain_pending_archives`` emailed each archive as soon as it
 finished, but fired the single ``build-pmtiles`` ping only after the WHOLE

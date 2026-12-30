@@ -205,7 +205,7 @@ async def me_activities(
     **SQL-side filter/order/limit** (memory fix, follow-up to the 32 MiB one):
     the old code called ``get_user_activities`` — EVERY column of the user's
     WHOLE corpus (geometry_geojson included) materialized in web RAM, then
-    filtered and sliced ``[-limit:]`` in Python. A real beta user has 14,460
+    filtered and sliced ``[-limit:]`` in Python. A large account has over 10,000
     activities (≈0.4–1.4 GB) on a 512Mi instance → OOM. Now the sport +
     geometry filters, the "most recent ``limit``" selection and the column
     projection all happen in Postgres, and rows stream through a server-side

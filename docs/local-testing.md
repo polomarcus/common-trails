@@ -5,6 +5,7 @@ How to bring the stack up, run **every** test tier for real, rebuild the heatmap
 ## 1. One-time setup
 
 ```bash
+touch frontend/public/heatmap-display.pmtiles   # fresh clone only — Trap #4
 make up                        # build + start db + backend + frontend
 # .env is optional — dev defaults (TEST_MODE=true, HEATMAP_K_ANONYMITY=1, …) come
 # from docker-compose.yml. See docs/configuration.md.
@@ -19,7 +20,7 @@ Open **http://localhost:3787** (demo account seeded automatically).
 |---|---|---|---|
 | **Backend** | parsers, handlers, jobs, migrations: exactly what CI runs | `make test` | docker |
 | **Backend timing** | only the `slow` tests (response times, drain throughput) | `make test-slow` | docker, a quiet machine |
-| **Frontend unit** | Vitest: components + `lib/` modules (jsdom) | `cd frontend && npm run test` | node 22 |
+| **Frontend unit** | Vitest: components + `lib/` modules (jsdom) | `cd frontend && npm run test` | node 22; a new test file must be listed in `frontend/vitest.config.ts`, or it never runs |
 | **E2E** | real browser: home, /map layers, import, auth, i18n | `cd e2e && npx playwright test` | `make up` + a fresh `frontend` build |
 
 - **`make test`** runs `scripts/test-backend.sh`: throwaway containers, 4 workers, a freshly migrated database for every test file. It never touches the dev stack, which may stay up.
@@ -59,5 +60,7 @@ cd frontend && npx tsc --noEmit                     # TypeScript
 | 1 | **Frontend serves a snapshot of `out/`** (not bind-mounted) | code/pmtiles change doesn't show | `docker compose up --build frontend -d` — `restart` keeps the OLD build |
 | 2 | **PMTiles is a static binary** (bind-mounted by inode) | heatmap changes invisible after a data/code change, or after `docker compose cp` | rebuild it (§3) and write the host file in place (`cat … >`); the binary is NOT auto-refreshed |
 | 3 | **PostGIS volume upgrade** | weird PG init errors | `docker compose down -v` to drop the old PG data volume |
+| 4 | **`heatmap-display.pmtiles` is gitignored but bind-mounted** | on a fresh clone Docker creates a *directory* of that name; no heatmap, `make pmtiles` can't write | `docker compose down`, `rmdir` it, `touch frontend/public/heatmap-display.pmtiles`, then start again |
+| 5 | **`docker-compose.override.yml`** (loaded automatically) empties every `ports:` list | containers are up but `localhost:8787` / `3787` / `5487` don't answer | `docker compose -f docker-compose.yml up --build -d` |
 
 See also: [`development.md`](development.md), [`configuration.md`](configuration.md), [`ci.md`](ci.md) and [`CONTRIBUTING.md`](../CONTRIBUTING.md).

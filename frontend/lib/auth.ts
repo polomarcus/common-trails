@@ -1,3 +1,5 @@
+import { clearAllDrafts } from '@/lib/planner/draft';
+
 /**
  * Auth state management — httpOnly cookie based.
  *
@@ -23,6 +25,12 @@ export function setAuthState(userId: string): void {
 export function clearAuthState(): void {
   localStorage.removeItem('user_id');
   localStorage.removeItem('strava_name');
+}
+
+/** On signing out: the next person on this browser finds neither the account nor the drawing in progress. */
+export function leaveAccount(): void {
+  clearAuthState();
+  clearAllDrafts();
 }
 
 /**

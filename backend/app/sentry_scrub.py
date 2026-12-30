@@ -1,21 +1,16 @@
-"""Sentry PII scrubbing — strip raw lat/lon from events and span names.
+"""Sentry setup and scrubbing — no email, no place, no link token leaves the process.
 
-Sentry's FastAPI integration captures request URLs by default, and span
-names set manually can contain coordinates. Raw coordinates are PII for a
-personal home location (a 4dp coord identifies a 11m square — same as a
-street address, often the user's home). This module scrubs anything that
-looks like a lat/lon pair before it leaves the process.
+Dropped at the source (:func:`init_sentry`): local variables of every stack
+frame (they held the email, the trace, the SQL parameters) and request bodies.
 
-Scrub strategy:
-- Query params: replace numeric values of start_lat/start_lon/end_lat/end_lon
-  (and lat/lon variants) with a per-event hashed bbox identifier.
-- Span name: same — anywhere a "{float},{float}" pair appears with one
-  in the lat range and the other in the lon range.
-- Free-form messages: same regex.
+Everything else goes through one rule, whatever the field (:func:`_redact`):
 
-The hashed bbox identifier is a deterministic 8-char hex from a 0.1°
-binned coordinate — still useful for grouping ("this region has flaky
-routes") but no longer identifies any individual.
+- an email address becomes ``[email]``;
+- two coordinates side by side become a hash of their region (0.1°, 11 km), still
+  good for grouping ("this region always fails"); one alone becomes ``[coord]``;
+- a share or login token becomes ``[token]``.
+
+A coordinate to 4 decimals is an 11 m square, often somebody's home.
 """
 from __future__ import annotations
 
@@ -23,185 +18,123 @@ import hashlib
 import re
 from typing import Any
 
-# Latitude/longitude pair: two floats with one in [-90,90] and the other
-# in [-180,180]. We match conservatively: any "<float>,<float>" with at
-# least one decimal point and both values within the geographic ranges.
+import sentry_sdk
+from sentry_sdk.transport import Transport
+
+# Every pattern below is bounded: this runs on the event loop, on text a visitor
+# can make as long as they like.
+
+# Two numbers with 2 decimals or more side by side. A single decimal is a
+# duration or a ratio, not a place.
 _COORD_PAIR_RE = re.compile(
-    r"(-?\d{1,3}\.\d+)[,\s]+(-?\d{1,3}\.\d+)"
+    r"(?<![\d.])(-?\d{1,3}\.\d{2,20})(?:[,;|/\s]|%2C|%20){1,4}(-?\d{1,3}\.\d{2,20})(?![\d.])", re.IGNORECASE
 )
+# A coordinate on its own: 4 decimals or more, whatever is around it. A clock
+# time matches first, to be kept.
+_CLOCK_OR_COORD_RE = re.compile(r"\d{2}:\d{2}:\d{2}\.\d+|(?<![\d.])-?\d{1,3}\.\d{4,}")
+# lat=43.6, "lon": 3.87, longitude 3.8…: named, so removed at any precision.
+_NAMED_COORD_RE = re.compile(
+    r"((?<![a-z])(?:lat|lon|lng|latitude|longitude)[\"']?\s{0,3}(?:[=:]|%3D|\s)\s{0,3}[\"']?)-?\d{1,3}\.\d{1,20}",
+    re.IGNORECASE,
+)
+_PLACE_KEY_RE = re.compile(r"lat|lon|lng", re.IGNORECASE)
 
-# URL query params commonly used for routing endpoints.
-_COORD_PARAM_NAMES = {
-    "start_lat", "start_lon", "end_lat", "end_lon",
-    "lat", "lon", "latitude", "longitude",
-    "from_lat", "from_lon", "to_lat", "to_lon",
-}
+# The end of an address; its beginning is read backwards from there (a pattern
+# for the whole would try again from every letter of a long text). ``%40`` = @,
+# ``%2540`` = the same encoded twice.
+_AT_DOMAIN_RE = re.compile(r"(?:@|%(?:25)?40)(?:[\w-]{1,63}\.){1,8}[a-z]{2,24}", re.IGNORECASE)
+_LOCAL_PART_MAX = 64
+_LOCAL_PART_PUNCTUATION = frozenset("._%+-")
 
-
-def _hashed_region(lat: float, lon: float) -> str:
-    """Return 6-char hash of the 0.1° bin holding (lat, lon).
-
-    0.1° ≈ 11 km — coarse enough to anonymize a home, fine enough to
-    distinguish regions for debugging ("this hash always 500s").
-    """
-    bin_key = f"{round(lat, 1):.1f},{round(lon, 1):.1f}"
-    return hashlib.sha256(bin_key.encode()).hexdigest()[:6]
+# Shared "Ma heatmap" links: /s/{token}/… — the token IS the credential.
+_SHARE_TOKEN_RE = re.compile(r"/s/[A-Za-z0-9_-]{16,}")
+# The login link, in the address of the page that calls the API (Referer).
+_TOKEN_PARAM_RE = re.compile(r"(token(?:=|%3D))[\w.%-]+", re.IGNORECASE)
+# A bare share token: token_urlsafe(24) = exactly 32 URL-safe base64 characters.
+# Not 32 hexadecimal ones: those are Sentry's own event and trace ids, without
+# which it cannot file the error.
+_BARE_TOKEN_RE = re.compile(r"^'?(?![0-9a-f]{32}'?$)[A-Za-z0-9_-]{32}'?$")
+_TOKEN_KEYS = {"token", "share_token"}
+# Sentry's own draw for the sampling, "0.678241": it reads it back as a number.
+_SENTRY_KEYS = {"sample_rand"}
 
 
 def hashed_bbox(*coords: float) -> str:
-    """Return a stable 8-char identifier for a bbox of one or more points.
-
-    Used in span names — e.g. ``f"proposals {sport} bbox={hashed_bbox(slat,slon,elat,elon)}"``.
-    """
-    # Normalize to 0.1° bins so nearby points hash to the same identifier
+    """Stable 8-char identifier for one or more points, binned to 0.1°."""
     binned = ",".join(f"{round(c, 1):.1f}" for c in coords)
     return hashlib.sha256(binned.encode()).hexdigest()[:8]
 
 
-def _is_coord_value(s: str) -> bool:
-    """True if ``s`` parses as a float in either lat or lon range."""
-    try:
-        v = float(s)
-    except ValueError:
-        return False
-    return -180.0 <= v <= 180.0
+def _hash_pair(m: re.Match[str]) -> str:
+    a, b = float(m.group(1)), float(m.group(2))
+    return f"bbox={hashed_bbox(a, b)}" if abs(a) <= 180 and abs(b) <= 180 else m.group(0)
 
 
-def _scrub_coord_pair(s: str) -> str:
-    """Replace every ``<float>,<float>`` looking like (lat,lon) with a hash."""
-    def _repl(m: re.Match[str]) -> str:
-        a, b = m.group(1), m.group(2)
-        try:
-            va, vb = float(a), float(b)
-        except ValueError:
-            return m.group(0)
-        # Both in geographic range — looks like a coord pair
-        if -180.0 <= va <= 180.0 and -180.0 <= vb <= 180.0:
-            return f"bbox={hashed_bbox(va, vb)}"
-        return m.group(0)
-    return _COORD_PAIR_RE.sub(_repl, s)
+def _drop_emails(s: str) -> str:
+    kept, done = [], 0
+    for m in _AT_DOMAIN_RE.finditer(s):
+        start, limit = m.start(), max(done, m.start() - _LOCAL_PART_MAX)
+        while start > limit and (s[start - 1].isalnum() or s[start - 1] in _LOCAL_PART_PUNCTUATION):
+            start -= 1
+        if start < m.start():
+            kept += [s[done:start], "[email]"]
+            done = m.end()
+    return "".join([*kept, s[done:]])
 
 
-def _scrub_query_string(qs: str) -> str:
-    """Replace coordinate-named query params with hashed values.
-
-    ``?start_lat=43.6&start_lon=3.87&end_lat=44.05`` →
-    ``?start_lat=h:abcd12&start_lon=h:abcd12&end_lat=h:f1e2d3``
-    """
-    parts = qs.split("&")
-    out = []
-    for p in parts:
-        if "=" not in p:
-            out.append(p)
-            continue
-        k, _, v = p.partition("=")
-        if k in _COORD_PARAM_NAMES and _is_coord_value(v):
-            out.append(f"{k}=h:{_hashed_region(float(v), 0.0)}")
-        else:
-            out.append(p)
-    return "&".join(out)
+def _redact_text(s: str) -> str:
+    if "@" in s or "40" in s:
+        s = _drop_emails(s)
+    if "." in s:
+        s = _NAMED_COORD_RE.sub(r"\1[coord]", s)
+        s = _COORD_PAIR_RE.sub(_hash_pair, s)
+        s = _CLOCK_OR_COORD_RE.sub(lambda m: m.group(0) if ":" in m.group(0) else "[coord]", s)
+    if "/s/" in s:
+        s = _SHARE_TOKEN_RE.sub("/s/[token]", s)
+    return _TOKEN_PARAM_RE.sub(r"\1[token]", s) if "token" in s.lower() else s
 
 
-def _scrub_url(url: str) -> str:
-    """Scrub coords from a full URL (path + query)."""
-    if "?" in url:
-        path, _, qs = url.partition("?")
-        return f"{path}?{_scrub_query_string(qs)}"
-    return url
-
-
-def _walk(value: Any) -> Any:
-    """Recursively scrub strings inside dict/list/tuple structures."""
+def _redact(value: Any, place: bool = False) -> Any:
+    """``value`` without anything personal, keys included. ``place``: the number
+    is in a list (a trace) or under a name like ``lat``, so round it to 11 km
+    even when it has few decimals. Numbers stay numbers."""
     if isinstance(value, str):
-        if "?" in value and "=" in value:  # likely URL
-            value = _scrub_url(value)
-        return _scrub_coord_pair(value)
-    if isinstance(value, dict):
-        return {k: _walk(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_walk(v) for v in value]
-    if isinstance(value, tuple):
-        return tuple(_walk(v) for v in value)
-    return value
-
-
-# Shared "Ma heatmap" links: /s/{token}/… — the token IS the credential.
-_SHARE_TOKEN_RE = re.compile(r"/s/[A-Za-z0-9_-]{16,}")
-# A bare share token (stack-frame local ``token``, path params …):
-# token_urlsafe(24) = exactly 32 URL-safe base64 chars.
-_BARE_TOKEN_RE = re.compile(r"^'?[A-Za-z0-9_-]{32}'?$")
-_TOKEN_KEYS = {"token", "share_token"}
-
-
-def _redact_share_tokens(value: Any) -> Any:
-    """Recursively replace ``/s/<token>`` with ``/s/[token]`` in every string,
-    and drop bare share tokens (frame variables named ``token``, any value
-    shaped exactly like one — Sentry sends local variables by default)."""
-    if isinstance(value, str):
-        if _BARE_TOKEN_RE.match(value):
-            return "[token]"
-        return _SHARE_TOKEN_RE.sub("/s/[token]", value) if "/s/" in value else value
+        return "[token]" if _BARE_TOKEN_RE.match(value) else _redact_text(value)
+    if isinstance(value, float):
+        return round(value, 1) if abs(value) <= 180 and (place or round(value, 3) != value) else value
     if isinstance(value, dict):
         return {
-            k: ("[token]" if isinstance(k, str) and k in _TOKEN_KEYS and v else _redact_share_tokens(v))
+            (_redact_text(k) if isinstance(k, str) else k):
+                v if k in _SENTRY_KEYS
+                else "[token]" if k in _TOKEN_KEYS and v
+                else _redact(v, isinstance(k, str) and bool(_PLACE_KEY_RE.search(k)))
             for k, v in value.items()
         }
-    if isinstance(value, list):
-        return [_redact_share_tokens(v) for v in value]
-    if isinstance(value, tuple):
-        return tuple(_redact_share_tokens(v) for v in value)
+    if isinstance(value, (list, tuple)):
+        return type(value)(_redact(v, True) for v in value)
     return value
 
 
 def before_send(event: dict, hint: dict) -> dict | None:  # noqa: ARG001
-    """Sentry ``before_send`` hook — scrub raw coords from event payload.
-
-    Touches:
-    - ``event["request"]["url"]`` (full URL incl. query string)
-    - ``event["request"]["query_string"]`` (some integrations split it)
-    - ``event["transaction"]`` (transaction name)
-    - ``event["message"]`` (free-form message)
-    - ``event["spans"][*]["description"]`` (span names/descriptions)
-    - ``event["breadcrumbs"]["values"][*]["data"]`` (breadcrumb data)
-    """
-    if not event:
-        return event
-    event = _redact_share_tokens(event)
-
-    req = event.get("request")
-    if isinstance(req, dict):
-        if isinstance(req.get("url"), str):
-            req["url"] = _scrub_url(req["url"])
-        if isinstance(req.get("query_string"), str):
-            req["query_string"] = _scrub_query_string(req["query_string"])
-
-    if isinstance(event.get("transaction"), str):
-        tn = event["transaction"]
-        if "?" in tn and "=" in tn:  # URL-shaped transaction
-            tn = _scrub_url(tn)
-        event["transaction"] = _scrub_coord_pair(tn)
-    if isinstance(event.get("message"), str):
-        msg = event["message"]
-        if "?" in msg and "=" in msg:  # URL-shaped message
-            msg = _scrub_url(msg)
-        event["message"] = _scrub_coord_pair(msg)
-
-    for span in event.get("spans") or []:
-        if isinstance(span, dict) and isinstance(span.get("description"), str):
-            span["description"] = _scrub_coord_pair(span["description"])
-
-    breadcrumbs = event.get("breadcrumbs")
-    if isinstance(breadcrumbs, dict):
-        for b in breadcrumbs.get("values") or []:
-            if isinstance(b, dict):
-                if isinstance(b.get("message"), str):
-                    b["message"] = _scrub_coord_pair(b["message"])
-                if isinstance(b.get("data"), dict):
-                    b["data"] = _walk(b["data"])
-
-    return event
+    """Sentry ``before_send`` hook, for errors and for performance transactions."""
+    return _redact(event)
 
 
-def before_send_transaction(event: dict, hint: dict) -> dict | None:  # noqa: ARG001
-    """Sentry ``before_send_transaction`` hook — same scrub on perf transactions."""
-    return before_send(event, hint)
+def init_sentry(
+    dsn: str, *, release: str, environment: str, traces_sample_rate: float,
+    transport: type[Transport] | None = None,
+) -> None:
+    """Start Sentry with the settings the privacy page promises: an error says
+    what broke and where, not whose email or which place."""
+    sentry_sdk.init(
+        dsn=dsn,
+        release=release,
+        environment=environment,
+        traces_sample_rate=traces_sample_rate,
+        send_default_pii=False,
+        include_local_variables=False,
+        max_request_body_size="never",
+        before_send=before_send,
+        before_send_transaction=before_send,
+        transport=transport,
+    )

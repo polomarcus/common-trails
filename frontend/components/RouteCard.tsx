@@ -1,245 +1,174 @@
 'use client';
 
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import Link from 'next/link';
+import RouteSharePanel from '@/components/route/RouteSharePanel';
+import { field, tapDanger, tapPrimary, tapQuiet, tapSecondary } from '@/components/route/tap-styles';
 import { SPORT_COLORS, SPORT_ICONS } from '@/lib/constants';
-import { formatDist, fmtElev } from '@/lib/format';
-import { surfaceSummary } from '@/lib/explain';
-import { routeGpxUrl } from '@/lib/shared-route';
-import { useT } from '@/lib/i18n';
-
-export interface RouteCardRoute {
-  id: string;
-  name: string;
-  sport: string;
-  visibility: string;
-  status?: string;
-  description?: string;
-  distance_m?: number;
-  elevation_gain_m?: number;
-  forked_from_id?: string;
-  fork_count?: number;
-  surface_pct?: string;
-  last_accessed_at?: string;
-  deleted_at?: string;
-  center?: number[];
-}
+import { SURFACE_FR, surfaceSummary } from '@/lib/explain';
+import { formatDist, fmtDate, fmtElev } from '@/lib/format';
+import { useI18n } from '@/lib/i18n';
+import {
+  deleteRoute, duplicateRoute, failureText, patchRoute, restoreRoute, trashDeadline,
+  type MyRoute, type Visibility,
+} from '@/lib/my-routes';
+import { routeEditUrl, routeGpxUrl } from '@/lib/shared-route';
+import { sportLabel } from '@/lib/sport-label';
 
 interface Props {
-  route: RouteCardRoute;
-  showActions: 'owner' | 'public' | 'compare';
-  onClone?: (id: string) => void;
-  cloningId?: string | null;
-  onDelete?: (id: string) => void;
-  onRestore?: (id: string) => void;
-  onRename?: (id: string, name: string) => void;
-  onToggleVisibility?: (id: string, visibility: string) => void;
-  compareMode?: boolean;
-  selectedForCompare?: boolean;
-  onToggleCompare?: (id: string) => void;
+  route: MyRoute;
+  /** Deleted a moment ago, from this page: the card stays in place with its undo. */
+  justDeleted?: boolean;
+  /** The route as it is once an action succeeded. */
+  onChange: (route: MyRoute) => void;
+  onCopied: (copy: MyRoute) => void;
 }
 
-export default memo(function RouteCard({
-  route,
-  showActions,
-  onClone,
-  cloningId,
-  onDelete,
-  onRestore,
-  onRename,
-  onToggleVisibility,
-  compareMode,
-  selectedForCompare,
-  onToggleCompare,
-}: Props) {
-  const t = useT();
-  const color = SPORT_COLORS[route.sport] ?? '#2d6a4f';
-  const icon = SPORT_ICONS[route.sport] ?? '\u{1F5FA}\u{FE0F}';
-  const elev = fmtElev(route.elevation_gain_m) as string;
-  const isDeleted = !!route.deleted_at;
+const VISIBILITY_ICONS: Record<Visibility, string> = { private: '🔒', unlisted: '🔗', public: '🌍' };
+
+const badge: React.CSSProperties = { fontSize: 12, fontWeight: 700, padding: '3px 8px', borderRadius: 8, background: '#f0f0ec', color: '#444' };
+
+/** One of the rider's own routes, and everything they can do with it. */
+export default memo(function RouteCard({ route, justDeleted, onChange, onCopied }: Props) {
+  const { t, locale } = useI18n();
+  const [open, setOpen] = useState<'share' | 'more' | 'rename' | null>(null);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copy, setCopy] = useState<MyRoute | null>(null);
+
+  /** Runs one action, then `done`; a refusal shows here, next to the button that was tapped. */
+  const run = async <T,>(action: Promise<T>, done: (result: T) => void): Promise<boolean> => {
+    setBusy(true);
+    setError(null);
+    setCopy(null);
+    try {
+      const result = await action;
+      setBusy(false);
+      done(result);
+      return true;
+    } catch (err) {
+      setBusy(false);
+      setError(failureText(err, t));
+      return false;
+    }
+  };
+
+  const errorLine = error && (
+    <p role="alert" data-testid="route-card-error" style={{ fontSize: 14, color: '#b42318', fontWeight: 600 }}>{error}</p>
+  );
+  const box: React.CSSProperties = {
+    background: '#fff', borderRadius: 14, border: '1px solid #e6e8e2', borderTop: `4px solid ${SPORT_COLORS[route.sport] ?? '#2d6a4f'}`,
+    padding: 14, display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0,
+  };
+
+  if (route.deleted_at) {
+    const date = fmtDate(trashDeadline(route.deleted_at).toISOString(), locale === 'en' ? 'en-GB' : 'fr-FR');
+    return (
+      <section data-testid="route-card" aria-label={route.name} style={{ ...box, borderTopColor: '#ccc' }}>
+        <p style={{ fontSize: 14, color: '#333', overflowWrap: 'anywhere' }}>{t('routeCard.deleted', { date, name: route.name })}</p>
+        {errorLine}
+        <button
+          type="button" disabled={busy} data-testid="route-card-restore" style={tapSecondary}
+          // The button that had the focus is gone: keyboards continue from here.
+          autoFocus={justDeleted}
+          onClick={() => run(restoreRoute(route.id), () => onChange({ ...route, deleted_at: null }))}
+        >
+          {t(justDeleted ? 'routeCard.undo' : 'common.restore')}
+        </button>
+      </section>
+    );
+  }
+
+  const elevation = fmtElev(route.elevation_gain_m ?? undefined);
+  const surface = (() => {
+    try {
+      return surfaceSummary(JSON.parse(route.surface_pct ?? 'null') ?? undefined, (key) => (SURFACE_FR[key] ? t(`surface.${key}`) : key));
+    } catch { return ''; }
+  })();
+  const toggle = (panel: 'share' | 'more') => { setError(null); setOpen((o) => (o === panel ? null : panel)); };
+
+  const setVisibility = (visibility: Visibility) => (
+    run(patchRoute(route.id, { visibility }), () => onChange({ ...route, visibility }))
+  );
+  const rename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const wanted = name.trim();
+    if (!wanted) return;
+    if (wanted === route.name || await run(patchRoute(route.id, { name: wanted }), () => onChange({ ...route, name: wanted }))) {
+      setOpen(null);
+    }
+  };
+  const duplicate = () => run(
+    duplicateRoute(route.id, t('routeCard.copyName', { name: route.name.slice(0, 240) })),
+    (created) => { setCopy(created); onCopied(created); },
+  );
+  const remove = () => run(deleteRoute(route.id), () => onChange({ ...route, deleted_at: new Date().toISOString() }));
 
   return (
-    <div style={{
-      background: isDeleted ? '#fafafa' : '#fff',
-      borderRadius: 14,
-      overflow: 'hidden',
-      boxShadow: '0 2px 10px rgba(0,0,0,0.07)',
-      border: '1px solid #eef0ec',
-      display: 'flex',
-      flexDirection: 'column',
-      opacity: isDeleted ? 0.6 : 1,
-    }}>
-      {/* Sport colour bar */}
-      <div style={{ height: 4, background: color }} />
+    <section data-testid="route-card" aria-label={route.name} style={box}>
+      {open === 'rename' ? (
+        <form onSubmit={rename} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <input
+            autoFocus value={name} maxLength={255} onChange={(e) => setName(e.target.value)}
+            aria-label={t('routeCard.nameLabel')} data-testid="route-card-name-input" style={{ ...field, gridColumn: '1 / -1' }}
+          />
+          <button type="submit" disabled={busy || !name.trim()} data-testid="route-card-name-save" style={tapPrimary}>{t('common.save')}</button>
+          <button type="button" onClick={() => { setError(null); setOpen(null); }} style={tapQuiet}>{t('common.cancel')}</button>
+        </form>
+      ) : (
+        <h2 style={{ fontSize: 17, fontWeight: 800, color: '#1a1a1a', lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+          <span aria-hidden="true">{SPORT_ICONS[route.sport] ?? '🗺️'}</span> {route.name || t('common.noName')}
+        </h2>
+      )}
 
-      <div style={{ padding: '16px 18px', flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-          {compareMode && (
-            <input
-              type="checkbox"
-              checked={selectedForCompare}
-              onChange={() => onToggleCompare?.(route.id)}
-              style={{ accentColor: '#1a4731', width: 18, height: 18, marginTop: 4, flexShrink: 0, cursor: 'pointer' }}
-            />
-          )}
-          <span style={{ fontSize: 22, flexShrink: 0 }}>{icon}</span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 800, fontSize: 15, color: '#1a1a1a', lineHeight: 1.3 }}>
-              {route.name}
-            </div>
-            <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
-              <span style={{
-                padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700,
-                background: color, color: '#fff', textTransform: 'uppercase',
-              }}>
-                {icon} {route.sport}
-              </span>
-              {route.status === 'draft' && (
-                <span style={{ fontSize: 11, color: '#e67e22', padding: '2px 6px', background: '#fff3e0', borderRadius: 8, fontWeight: 700 }}>
-                  {t('routeCard.draft')}
-                </span>
-              )}
-              {route.forked_from_id && (
-                <span style={{ fontSize: 11, color: '#aaa', padding: '2px 6px', background: '#f5f5f5', borderRadius: 8 }}>
-                  {t('routeCard.forkedFrom')}
-                </span>
-              )}
-              {(route.fork_count ?? 0) > 0 && (
-                <span style={{ fontSize: 11, color: '#666', padding: '2px 6px', background: '#f0f0f0', borderRadius: 8 }}>
-                  {'\u{1F374}'} {t('routeCard.forkCount', { count: String(route.fork_count ?? 0), s: (route.fork_count ?? 0) > 1 ? 's' : '' })}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Description */}
-        {route.description && (
-          <p style={{ fontSize: 13, color: '#666', margin: 0, lineHeight: 1.5 }}>
-            {route.description}
-          </p>
-        )}
-
-        {/* Stats */}
-        <div style={{ display: 'flex', gap: 16, fontSize: 13, color: '#555', marginTop: 'auto', paddingTop: 4, flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 600 }}>{'\u{1F4CF}'} {formatDist(route.distance_m)}</span>
-          {elev && <span style={{ fontWeight: 600 }}>{elev}</span>}
-          {(() => {
-            try {
-              if (!route.surface_pct) return null;
-              const pct = JSON.parse(route.surface_pct);
-              const txt = surfaceSummary(pct);
-              return txt ? <span style={{ fontWeight: 600, color: '#795548' }}>{txt}</span> : null;
-            } catch { return null; }
-          })()}
-        </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontSize: 14, fontWeight: 600, color: '#444' }}>
+        <span>{sportLabel(route.sport, t)}</span>
+        {route.distance_m ? <span>{formatDist(route.distance_m)}</span> : null}
+        {elevation && <span>{elevation}</span>}
+        {surface && <span data-testid="route-card-surface">{surface}</span>}
+      </div>
+      {route.description && <p style={{ fontSize: 14, color: '#555', overflowWrap: 'anywhere' }}>{route.description}</p>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        <span data-testid="route-card-visibility" style={badge}>
+          {VISIBILITY_ICONS[route.visibility]} {t(`routeCard.visibility.${route.visibility}`)}
+        </span>
+        {route.status === 'draft' && <span style={badge}>{t('routeCard.draft')}</span>}
+        {route.forked_from_id && <span style={badge}>{t('routeCard.forkedFrom')}</span>}
       </div>
 
-      {/* Actions */}
-      <div style={{
-        padding: '10px 18px',
-        borderTop: '1px solid #f0f0ec',
-        background: '#fafaf8',
-        display: 'flex',
-        gap: 8,
-        flexWrap: 'wrap',
-      }}>
-        {isDeleted && onRestore ? (
-          <button
-            onClick={() => onRestore(route.id)}
-            style={{
-              padding: '7px 14px', background: '#e8f5e9', color: '#2e7d32',
-              border: '1.5px solid #4caf50', borderRadius: 8, cursor: 'pointer',
-              fontSize: 12, fontWeight: 700,
-            }}
-          >
-            {t('common.restore')}
-          </button>
-        ) : (
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        <Link href={`/map?route=${route.id}`} style={{ ...tapPrimary, gridColumn: '1 / -1' }}>{t('routeCard.openMap')}</Link>
+        <Link href={routeEditUrl(route.id)} data-testid="route-card-edit" style={tapSecondary}>{t('routeCard.edit')}</Link>
+        <button type="button" aria-expanded={open === 'share'} onClick={() => toggle('share')} data-testid="route-card-share" style={tapSecondary}>
+          {t('routeCard.share')}
+        </button>
+        <a href={routeGpxUrl(route.id)} download data-testid="route-card-gpx" style={tapSecondary}>{t('sharedRoute.downloadGpx')}</a>
+        <button type="button" aria-expanded={open === 'more'} onClick={() => toggle('more')} data-testid="route-card-more" style={tapSecondary}>
+          {t('routeCard.more')} {open === 'more' ? '▴' : '▾'}
+        </button>
+        {open === 'more' && (
           <>
-            <Link
-              href={`/map?route=${route.id}`}
-              style={{
-                padding: '7px 14px', background: '#1a4731', color: '#fff',
-                borderRadius: 8, fontSize: 12, fontWeight: 700, textDecoration: 'none',
-                display: 'inline-block',
-              }}
+            <button
+              type="button" disabled={busy} data-testid="route-card-rename" style={tapQuiet}
+              onClick={() => { setError(null); setName(route.name); setOpen('rename'); }}
             >
-              {t('routeCard.openMap')}
-            </Link>
-            <a
-              href={routeGpxUrl(route.id)}
-              download
-              data-testid="route-card-gpx"
-              style={{
-                padding: '7px 14px', background: '#fff', color: '#1a4731',
-                border: '1.5px solid #1a4731', borderRadius: 8, fontSize: 12, fontWeight: 700,
-                textDecoration: 'none', display: 'inline-block',
-              }}
-            >
-              {t('routeCard.downloadGpx')}
-            </a>
-
-            {showActions === 'public' && (
-              <>
-                <Link
-                  href={`/map?route=${route.id}`}
-                  style={{
-                    padding: '7px 14px', background: '#fff', color: '#555',
-                    border: '1.5px solid #ddd', borderRadius: 8, fontSize: 12, fontWeight: 600,
-                    textDecoration: 'none', display: 'inline-block',
-                  }}
-                >
-                  {t('common.details')}
-                </Link>
-                {onClone && (
-                  <button
-                    onClick={() => onClone(route.id)}
-                    disabled={cloningId === route.id}
-                    style={{
-                      padding: '7px 14px', background: '#fff3e0', color: '#e67e22',
-                      border: '1.5px solid #e67e22', borderRadius: 8, cursor: 'pointer',
-                      fontSize: 12, fontWeight: 700, opacity: cloningId === route.id ? 0.6 : 1,
-                    }}
-                  >
-                    {cloningId === route.id ? '\u2026' : t('routeCard.clone')}
-                  </button>
-                )}
-              </>
-            )}
-
-            {showActions === 'owner' && (
-              <>
-                {onToggleVisibility && (
-                  <button
-                    onClick={() => onToggleVisibility(route.id, route.visibility === 'public' ? 'private' : 'public')}
-                    style={{
-                      padding: '7px 14px', background: '#fff', color: '#555',
-                      border: '1.5px solid #ddd', borderRadius: 8, cursor: 'pointer',
-                      fontSize: 12, fontWeight: 600,
-                    }}
-                  >
-                    {route.visibility === 'public' ? t('routeCard.makePrivate') : t('routeCard.makePublic')}
-                  </button>
-                )}
-                {onDelete && (
-                  <button
-                    onClick={() => onDelete(route.id)}
-                    style={{
-                      padding: '7px 14px', background: '#fff', color: '#c62828',
-                      border: '1.5px solid #ef5350', borderRadius: 8, cursor: 'pointer',
-                      fontSize: 12, fontWeight: 600,
-                    }}
-                  >
-                    {t('common.delete')}
-                  </button>
-                )}
-              </>
-            )}
+              {t('routeCard.rename')}
+            </button>
+            <button type="button" disabled={busy} onClick={duplicate} data-testid="route-card-duplicate" style={tapQuiet}>{t('routeCard.duplicate')}</button>
+            <button type="button" disabled={busy} onClick={remove} data-testid="route-card-delete" style={{ ...tapDanger, gridColumn: '1 / -1' }}>{t('common.delete')}</button>
           </>
         )}
       </div>
-    </div>
+
+      {errorLine}
+      {copy && (
+        <p role="status" data-testid="route-card-copied" style={{ fontSize: 14, color: '#333', overflowWrap: 'anywhere' }}>
+          {t('routeCard.duplicated', { name: copy.name })}{' '}
+          <Link href={routeEditUrl(copy.id)} style={{ fontWeight: 700, textDecoration: 'underline' }}>{t('routeCard.editCopy')}</Link>
+        </p>
+      )}
+      {open === 'share' && <RouteSharePanel route={route} busy={busy} onVisibility={setVisibility} />}
+    </section>
   );
 });

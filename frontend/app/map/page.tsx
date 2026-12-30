@@ -42,16 +42,25 @@ import { type ActivityItem, getTrackCenter, getTrackBbox, computeTraceMarkerPosi
 import { loadMaplibre } from '@/lib/maplibre';
 
 const Map = dynamic(() => import('@/components/Map'), { ssr: false });
+// Loaded on demand: most visitors only look at the map.
+const RoutePlanner = dynamic(() => import('@/components/planner/RoutePlanner'), { ssr: false });
 
 const IS_OFFLINE = process.env.NEXT_PUBLIC_MAP_OFFLINE === 'true';
 
-// The in-app WASM router + drag-edit route editor were decommissioned
-// (chore/decommission-wasm-routing). /map is now a VIEW-ONLY map: community
-// heatmap + sport filters + place search + basemap switch + legend + user
-// activity display. Empty inert values feed the shared useMapLayerSync hook
-// (kept untouched — it optional-chains every removed source).
+// Routes are drawn by components/planner (its own layers and gestures). The
+// variants of the old router are gone: empty values feed the shared
+// useMapLayerSync hook, which optional-chains every removed source.
 const EMPTY_VARIANTS: never[] = [];
 const EMPTY_VARIANT_IDS = new Set<string>();
+
+/** `/map` query string with the drawing set or removed. The shown route or ride goes with it. */
+function withTracer(search: string, tracer: string | null): string {
+  const params = new URLSearchParams(search);
+  for (const name of ['tracer', 'route', 'activity']) params.delete(name);
+  if (tracer) params.set('tracer', tracer);
+  const qs = params.toString();
+  return qs ? `?${qs}` : '';
+}
 
 /** The server refused the dropped .gpx for good: worded by `strava.reason.*`, no "retry". */
 type GpxRefusal = 'out_of_scope' | 'too_dense' | 'unreadable';
@@ -209,6 +218,44 @@ export default function MapPage() {
   }, [openSharedRoute]);
   useEffect(() => { if (selectedActivity) closeRoute(); }, [selectedActivity, closeRoute]);
 
+  // ── Drawing a route: `?tracer=1` = a new one, `?tracer=<id>` = a saved one ──
+  // Read after mount only: /map is a static export (React #418).
+  const [tracer, setTracer] = useState<string | null>(null);
+  const drawingRef = useRef(false);
+  /** The map already shows what the visitor came for: don't jump to their home area. */
+  const viewTakenRef = useRef(false);
+  const takeView = useCallback(() => { viewTakenRef.current = true; }, []);
+  /** What the visitor had on the map: given back when the drawing closes. */
+  const beforeDrawing = useRef({ sport: 'all', heatmap: true, myTraces: true, explore: false });
+  const setTracerAddress = useCallback((value: string | null) => {
+    window.history.replaceState(null, '', `${window.location.pathname}${withTracer(window.location.search, value)}`);
+  }, []);
+  const startDrawing = useCallback((id: string) => {
+    drawingRef.current = true;
+    beforeDrawing.current = { sport: heatmapSport, heatmap: layers.heatmap, myTraces: layers.myTraces, explore: exploreMode };
+    setTracePopup(null);
+    setHeatmapPopup(null);
+    setHeatHover(null);
+    setSelectedActivity(null);
+    setExploreMode(false);
+    closeRoute();
+    setLayers((prev) => ({ ...prev, heatmap: true }));
+    setTracer(id);
+  }, [heatmapSport, layers.heatmap, layers.myTraces, exploreMode, setHeatmapPopup, setHeatHover, setExploreMode, closeRoute, setLayers]);
+  const stopDrawing = useCallback(() => {
+    drawingRef.current = false;
+    setTracer(null);
+    setTracerAddress(null);
+    const { sport, heatmap, myTraces, explore } = beforeDrawing.current;
+    setHeatmapSport(sport);
+    setExploreMode(explore);
+    setLayers((prev) => ({ ...prev, heatmap, myTraces }));
+  }, [setTracerAddress, setHeatmapSport, setExploreMode, setLayers]);
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get('tracer');
+    if (asked) startDrawing(asked);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Layers hidden while a route is open, restored on close (useMapLayerSync).
   const layersBeforeRouteRef = useRef<LayerToggles | null>(null);
   const waymarkedBeforeRouteRef = useRef<WaymarkedToggles | null>(null);
@@ -283,6 +330,7 @@ export default function MapPage() {
         popupHideTimerRef,
         exploreModeRef,
         activitiesRef,
+        drawingRef,
       }, {
         setTracePopup,
         setSelectedActivity,
@@ -398,7 +446,7 @@ export default function MapPage() {
             m.fitBounds([[minLon, minLat], [maxLon, maxLat]], { padding: 60, maxZoom: 15 });
           }
         }
-        const hasPositionParam = opensOnAPlace(window.location.search);
+        const hasPositionParam = viewTakenRef.current || opensOnAPlace(window.location.search);
         // Open on the rider's home area (where most rides start), not on
         // the latest ride — see lib/home-view.ts.
         const home = homeViewCenter(file.summary.activities.map((a) => a.start));
@@ -475,7 +523,7 @@ export default function MapPage() {
 
       // Open on the rider's home area (only if no specific activity/position
       // requested) — see lib/home-view.ts.
-      const hasPositionParam = opensOnAPlace(window.location.search);
+      const hasPositionParam = viewTakenRef.current || opensOnAPlace(window.location.search);
       if (!actParam && !hasPositionParam) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const home = homeViewCenter(geojson.features.map((f: any) =>
@@ -576,7 +624,7 @@ export default function MapPage() {
       )}
 
       {/* Beta banner — dismissible, persisted in localStorage */}
-      {!betaDismissed && (
+      {!betaDismissed && tracer === null && (
         <div style={{
           background: 'linear-gradient(90deg, #1a4731, #2d6a4f)',
           color: '#fff',
@@ -673,6 +721,12 @@ export default function MapPage() {
         heatmapDays={heatmapDays} setHeatmapDays={setHeatmapDays}
         dfciCount={dfciCount}
         exploreMode={exploreMode} setExploreMode={setExploreMode}
+        drawing={tracer !== null}
+        onDraw={() => {
+          if (tracer !== null) { stopDrawing(); return; }
+          startDrawing('1');
+          setTracerAddress('1');
+        }}
         showUserMenu={showUserMenu} setShowUserMenu={setShowUserMenu}
         userEmail={userEmail}
         handleLogout={handleLogout}
@@ -757,26 +811,42 @@ export default function MapPage() {
           data-testid="map"
         />
 
-        {/* Public routes panel — shows routes in current viewport */}
-        <PublicRoutesPanel
-          mapInstance={mapInstance}
-          routeMode={false}
-          viewedRouteId={viewedRoute?.id ?? null}
-          onOpenRoute={openRoute}
-        />
+        {tracer !== null && (
+          <RoutePlanner
+            map={mapInstance}
+            routeId={tracer === '1' ? null : tracer}
+            onClose={stopDrawing}
+            onViewTaken={takeView}
+            onAddress={setTracerAddress}
+            onSport={setHeatmapSport}
+          />
+        )}
 
-        {/* Map legend — contextual, shows only active layers */}
-        <MapLegend layers={layers} waymarked={waymarked} />
+        {/* The map belongs to the drawing while there is one. */}
+        {tracer === null && (
+          <>
+            {/* Public routes panel — shows routes in current viewport */}
+            <PublicRoutesPanel
+              mapInstance={mapInstance}
+              routeMode={false}
+              viewedRouteId={viewedRoute?.id ?? null}
+              onOpenRoute={openRoute}
+            />
 
-        {/* Signed-in rider with 0 activities → import CTA; 5000 → cap note */}
-        <MapActivitiesNotice count={activitiesReturned} uncapped={activitiesFromFile} />
+            {/* Map legend — contextual, shows only active layers */}
+            <MapLegend layers={layers} waymarked={waymarked} />
 
-        {/* Bike rides left on "Route" by default at import → re-classify in bulk */}
-        <DefaultSportNotice
-          dateLocale={dateLocale}
-          refreshKey={defaultSportRefresh}
-          onChanged={handleDefaultSportChanged}
-        />
+            {/* Signed-in rider with 0 activities → import CTA; 5000 → cap note */}
+            <MapActivitiesNotice count={activitiesReturned} uncapped={activitiesFromFile} />
+
+            {/* Bike rides left on "Route" by default at import → re-classify in bulk */}
+            <DefaultSportNotice
+              dateLocale={dateLocale}
+              refreshKey={defaultSportRefresh}
+              onChanged={handleDefaultSportChanged}
+            />
+          </>
+        )}
 
         {/* Tiles host down → say so instead of a silent bare basemap */}
         <HeatmapUnavailableNotice unavailable={heatmapUnavailable} />

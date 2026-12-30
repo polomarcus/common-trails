@@ -32,7 +32,7 @@ This migration adds two boolean columns. The import job (`import_osm_roads.py`)
 populates them from OSM tags. Existing rows get `false` defaults; new
 imports populate correctly.
 
-# Crouzet invariant
+# Trace integrity
 
 Untouched: GPX traces, heat_edges, and contributors are not modified.
 This adds derived columns to the OSM cache table.

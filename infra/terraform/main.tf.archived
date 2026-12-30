@@ -1894,7 +1894,7 @@ resource "google_cloud_run_v2_job" "rebuild_heatmap" {
 # After PR #259 introduced Strava-style smoothing (rolling median window=11
 # + 3 m noise threshold) in `gpx._smoothed_elevation_gain`, existing
 # activity rows still carry the OLD inflated D+ values computed via naive
-# monotonic summation. This job re-runs the smoothing in place — Crouzet
+# monotonic summation. This job re-runs the smoothing in place — trace
 # invariant preserved: only `elevation_gain_m` is rewritten, coords and
 # geometry are untouched.
 #

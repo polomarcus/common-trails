@@ -81,7 +81,7 @@ export function buildProfileData(
   const totalDist = distArr[n - 1];
 
   // D+ / D- using pure function (threshold-based)
-  const [ascentM, descentM] = computeDPlus(smoothEle, 1.5);
+  const [ascentM, descentM] = computeDPlus(smoothEle);
 
   // Build surface lookup if available (idx → surface)
   let surfaceLookup: Map<number, string> | undefined;

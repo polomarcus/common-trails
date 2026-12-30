@@ -75,9 +75,10 @@ export default memo(function PlaceSearch({ onSelect, biasCenter, variant = 'ligh
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActiveIdx(i => Math.max(i - 1, 0));
-    } else if (e.key === 'Enter' && activeIdx >= 0 && results[activeIdx]) {
+    } else if (e.key === 'Enter' && results.length > 0) {
+      // A phone has no arrow keys: its "Search" key takes the first place.
       e.preventDefault();
-      handleSelect(results[activeIdx]);
+      handleSelect(results[activeIdx] ?? results[0]);
     }
   };
 

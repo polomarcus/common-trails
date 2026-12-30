@@ -29,6 +29,7 @@ export default function PrivacyPage() {
             <P>{t('privacy.dataCollectedIntro')}</P>
             <Ul>
               <Li>{t('privacy.gpsTraces')}</Li>
+              <Li>{t('privacy.savedRoutes')}</Li>
               <Li>{t('privacy.activityMeta')}</Li>
             </Ul>
             <P>{t('privacy.alsoCollect')}</P>
@@ -65,6 +66,20 @@ export default function PrivacyPage() {
             <P>{t('privacy.oauthExplain')}</P>
             <P>{t('privacy.revokeAccess')}</P>
             <P>{t('privacy.noPassword')}</P>
+            <P><strong>{t('privacy.processorsTitle')}</strong></P>
+            <P>{t('privacy.processorsText')}</P>
+            <Ul>
+              <Li>{t('privacy.processorsResend')}</Li>
+              <Li>{t('privacy.processorsSentry')}</Li>
+            </Ul>
+            <P><strong>{t('privacy.mapServicesTitle')}</strong></P>
+            <P>{t('privacy.mapServicesText')}</P>
+            <Ul>
+              <Li>{t('privacy.mapServicesTiles')}</Li>
+              <Li>{t('privacy.mapServicesIgn')}</Li>
+              <Li>{t('privacy.mapServicesSearch')}</Li>
+              <Li>{t('privacy.mapServicesLayers')}</Li>
+            </Ul>
           </Section>
 
           <Section title={t('privacy.hosting')}>

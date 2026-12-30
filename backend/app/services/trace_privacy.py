@@ -10,7 +10,7 @@ data audit — the original along-track trim leaked home under stationary GPS
 jitter; see ``mask_endpoints``).
 
 This module is the pure, side-effect-free SSOT for that trim. It NEVER mutates
-the stored GPS geometry (Crouzet invariant #1) — callers pass a copy of the
+the stored GPS geometry (trace integrity) — callers pass a copy of the
 parsed coordinates and get back a trimmed copy for DISPLAY only.
 
 Coordinate convention (matches the rest of ingest): ``[lon, lat]`` or

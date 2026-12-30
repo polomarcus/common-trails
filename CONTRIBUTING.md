@@ -18,7 +18,8 @@ Contributions are welcome — a bug fix, better cartography, docs. Start with
    coherent change rather than many tiny ones.
 5. **PRs are squash-merged**, once the required checks are green (`Lint`,
    `Backend tests`, both `E2E tests` shards) and the change has been reviewed.
-   Merging to `main` deploys production automatically.
+   Merging to `main` deploys production automatically (unless the PR only touches
+   `docs/` or `.md` files).
 
 ## Before you push
 

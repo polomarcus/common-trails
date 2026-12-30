@@ -313,7 +313,7 @@ class Activity(Base):
     # Precomputed DISPLAY-ONLY cleaned coords for the raw heatmap build
     # (migration 0065): zlib'd float64 (lon, lat) pairs, post bbox-clip +
     # outlier-reject, PRE densify + mask. Derived cache — geometry_geojson stays
-    # the untouched source of truth (Crouzet). `display_coords_params` is the
+    # the untouched source of truth. `display_coords_params` is the
     # parameter fingerprint; the reader ignores the blob when it doesn't match
     # the current env (see raw_trace_display.display_coords_fingerprint).
     display_coords = Column(LargeBinary, nullable=True)
@@ -321,7 +321,7 @@ class Activity(Base):
     # Compact DISPLAY-ONLY geometry for the personal map (migration 0067):
     # gap-split → Douglas-Peucker 2 m → 5-decimal coords, the exact GeoJSON
     # GET /me/activities serves (app.services.display_geometry). Derived cache —
-    # geometry_geojson stays the untouched source of truth (Crouzet); NULL →
+    # geometry_geojson stays the untouched source of truth; NULL →
     # the endpoint recomputes on the fly.
     display_geojson = Column(Text, nullable=True)
     distance_m = Column(Float, nullable=True)

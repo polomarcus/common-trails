@@ -14,6 +14,7 @@ import PlaceSearch from '@/components/PlaceSearch';
 import MyHeatmapShare from '@/components/map/MyHeatmapShare';
 import LanguageToggle from '@/components/LanguageToggle';
 import type { LayerToggles, WaymarkedToggles } from '@/hooks/useLayerToggles';
+import { useTraceNetwork } from '@/hooks/useTraceNetwork';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -45,6 +46,9 @@ export interface MapToolbarProps {
 
   // Mode toggles
   exploreMode: boolean;
+  /** A route is being drawn. */
+  drawing: boolean;
+  onDraw: () => void;
   setExploreMode: React.Dispatch<React.SetStateAction<boolean>>;
 
   // User menu
@@ -72,6 +76,7 @@ export interface MapToolbarProps {
 
 export default function MapToolbar(props: MapToolbarProps) {
   const { t } = useI18n();
+  const canDraw = useTraceNetwork();
   const appearance = useHeatmapAppearance();
   const router = useRouter();
 
@@ -82,7 +87,7 @@ export default function MapToolbar(props: MapToolbarProps) {
     basemapKey, setBasemapKey,
     layersMenuRef,
     heatmapSport, setHeatmapSport, heatmapDays, setHeatmapDays, dfciCount,
-    exploreMode, setExploreMode,
+    exploreMode, setExploreMode, drawing, onDraw,
     showUserMenu, setShowUserMenu, userEmail,
     handleLogout, setShowImportModal,
     setShowExportModal,
@@ -129,9 +134,12 @@ export default function MapToolbar(props: MapToolbarProps) {
           .map-toolbar .mt-brand { font-size: 12px !important; }
           .map-toolbar .mt-search { display: block !important; flex: 1 1 160px; min-width: 0; }
           .map-toolbar .mt-account-label { display: none; }
+        }
+        /* One line up to here: the long button labels pushed the account button out. */
+        @media (max-width: 1360px) {
           .map-toolbar .mt-label-long { display: none; }
         }
-        @media (min-width: 641px) {
+        @media (min-width: 1361px) {
           .map-toolbar .mt-label-short { display: none; }
         }
         /* Tablet widths: the one-line toolbar has no room for one more link
@@ -139,6 +147,8 @@ export default function MapToolbar(props: MapToolbarProps) {
            same entry stays in the Calques menu. */
         @media (max-width: 960px) {
           .map-toolbar .mt-overlay-link { display: none !important; }
+          /* …and a second line rather than an account button out of reach. */
+          .map-toolbar { flex-wrap: wrap; }
         }
       `}</style>
       <Link href="/" className="mt-brand" style={{ fontWeight: 700, color: '#2d6a4f', fontSize: 14, textDecoration: 'none', flexShrink: 0, letterSpacing: '-0.01em' }}>
@@ -527,6 +537,22 @@ export default function MapToolbar(props: MapToolbarProps) {
 
       <span className="mt-hide-mobile" style={{ color: '#e0e0e0', fontSize: 14 }}>|</span>
 
+      {/* Draw a route by following the traces */}
+      {(canDraw || drawing) && <button
+        type="button"
+        onClick={onDraw}
+        aria-pressed={drawing}
+        data-testid="map-draw-btn"
+        style={{
+          padding: '3px 10px', borderRadius: 5, border: '1px solid #1a4731',
+          background: drawing ? '#fff' : '#1a4731', color: drawing ? '#1a4731' : '#fff',
+          cursor: 'pointer', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0,
+        }}
+      >
+        <span className="mt-label-long">{t('map.toolbar.draw')}</span>
+        <span className="mt-label-short">{t('map.toolbar.drawShort')}</span>
+      </button>}
+
       {/* Explore mode toggle — read-only heatmap inspection */}
       <button
         onClick={() => {
@@ -541,13 +567,15 @@ export default function MapToolbar(props: MapToolbarProps) {
           });
         }}
         data-testid="toggle-explore-mode"
+        disabled={drawing} // the map belongs to the drawing
         style={{
           padding: '3px 10px',
           borderRadius: 5,
           border: `1px solid ${exploreMode ? '#3b82f6' : '#ccc'}`,
           background: exploreMode ? '#3b82f6' : '#fafafa',
           color: exploreMode ? '#fff' : '#3b82f6',
-          cursor: 'pointer',
+          opacity: drawing ? 0.4 : 1,
+          cursor: drawing ? 'default' : 'pointer',
           fontSize: 12,
           fontWeight: 600,
           whiteSpace: 'nowrap',
@@ -582,7 +610,9 @@ export default function MapToolbar(props: MapToolbarProps) {
         <button
           onClick={() => {
             if (!getToken()) {
-              router.push('/?redirect=/map');
+              // Back to the drawing in progress, if there is one.
+              const tracer = new URLSearchParams(window.location.search).get('tracer');
+              router.push(`/?redirect=${encodeURIComponent(tracer ? `/map?tracer=${tracer}` : '/map')}`);
             } else {
               setShowUserMenu((v) => !v);
             }
@@ -640,6 +670,21 @@ export default function MapToolbar(props: MapToolbarProps) {
                   <div style={{ fontWeight: 700, color: '#1a4731' }}>{userEmail}</div>
                 </div>
               )}
+
+              <Link
+                href="/me/routes"
+                data-testid="map-my-routes"
+                onClick={() => setShowUserMenu(false)}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 10px', background: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 13, textDecoration: 'none', color: 'inherit', width: '100%' }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = '#f0f9f4')}
+                onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
+              >
+                <span style={{ fontSize: 18 }}>🗺️</span>
+                <div>
+                  <div style={{ fontWeight: 600, color: '#1a4731' }}>{t('nav.myRoutes')}</div>
+                  <div style={{ fontSize: 11, color: '#888' }}>{t('map.account.myRoutesSub')}</div>
+                </div>
+              </Link>
 
               {/* Voir mes stats — RESTORED (Paul, 2026-08-08): /stats was
                   rewritten into a clean post-pivot personal dashboard. The

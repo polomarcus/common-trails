@@ -39,8 +39,9 @@ riders' own GPS traces.
 **Chemins Communs rebuilds that heatmap as an open commons.** You import your own rides; they
 enrich a shared, openly-licensed popularity map (ODbL 1.0); and you export the result — the
 raw, precise traces — into whatever router you already trust (gpx.studio, BRouter,
-GraphHopper…). The project's job is to be the **open heatmap and trace source**, not to be yet
-another routing engine — the ecosystem already routes better than we could.
+GraphHopper…). The project's job is to be the **open heatmap and trace source**, not yet
+another general-purpose routing engine: the drawing tool of the map only follows paths, and
+turns, that somebody already took.
 
 > **What we believe** — mapping is a commons · your traces are yours · the shared data is
 > public, auditable and re-usable.
@@ -55,31 +56,38 @@ another routing engine — the ecosystem already routes better than we could.
 ### 🔥 Community heatmap (raw traces, law of large numbers)
 Every consented upload draws its precise GPS polyline onto a shared map. Where many riders
 overlap, the line grows hot — the Strava-heatmap look, openly licensed. Rendered as static
-[PMTiles](https://protomaps.com/) + a raster tile pyramid, served from a CDN.
+[PMTiles](https://protomaps.com/) + a raster tile pyramid, from a public storage bucket.
 
 ### 📥 One-drop import
-Drag a GPX, a FIT file, or a whole Strava/Garmin export `.zip` onto a single dropzone — the
+Drag GPX, FIT or TCX files, or a whole Strava/Garmin export (`.zip` or unzipped folder) onto a single dropzone — the
 app routes small files through the direct path and big archives through a streaming,
 GB-safe archive pipeline. Sport is classified automatically; out-of-scope activities
 (indoor, virtual, swim…) are skipped rather than mis-mapped.
 
 ### 🔒 Privacy by construction
-Only activities you **explicitly upload and consent to share** feed the community layer
-(traces pulled via a platform API stay personal-only). Trace **endpoints are masked**
-(`TRACE_MASK_METERS`, 200 m) to protect home/work, and a per-cell **distinct-user floor**
-(`HEATMAP_MIN_USERS`, K=1 during the beta) can hide sparsely-ridden pixels. The map itself is
-public; only the bulk ODbL export requires a login.
+Only the files you **upload yourself** feed the community layer: uploading is the consent, and
+the text is shown above the dropzone. No third-party account is connected. Trace **endpoints
+are masked** (`TRACE_MASK_METERS`, 200 m) to protect home/work, and a per-cell **distinct-user
+floor** (`HEATMAP_MIN_USERS`, K=1 during the beta: it hides nothing yet) can hide
+sparsely-ridden pixels. The map and its ODbL files are public. What stays exposed is written
+down in [`docs/privacy-model.md`](docs/privacy-model.md).
+
+### ✏️ Draw a route
+Tap a start and a finish on the map: up to three ways to go, made only of paths already
+ridden or run in that sport, computed **in the browser** from a file published with the
+heatmap. Move, add or remove a point without disturbing the rest; go in a straight line where
+nobody went. GPX without an account, saved and shared by link with one.
 
 ### 🧭 Export to your router
-Export the community heatmap or your own activities as **GPX / GeoJSON / KML**, or add the
-live heatmap as a **map overlay** in gpx.studio / VisuGPX / any MapLibre app via a standard
-raster XYZ tile URL.
+Download the community heatmap (**PMTiles / GeoJSONL**), your own traces (**GeoJSON**) or the
+routes you draw (**GPX**), or add the live heatmap as a **map overlay**: a MapLibre style for
+gpx.studio, a standard raster XYZ tile URL for VisuGPX and other apps.
 
 ### 📊 Personal stats
 Distance, elevation, activity count, per-sport breakdown and personal records for your own
 history — computed from your activities, never from the shared layer.
 
-> **Status.** The maintained product is the import → heatmap → export loop above. Earlier
+> **Status.** The maintained product is the import → heatmap → draw / export loop above. Earlier
 > experiments that shipped in git history — an in-browser WASM router and a GitHub-style
 > route fork/PR model — are **retired/frozen** and not part of the current app.
 
@@ -115,16 +123,16 @@ graph LR
     API --> DB[("🐘 Cloud SQL<br/>Postgres 17 + PostGIS")]
     subgraph Jobs["Cloud Run Jobs"]
         Drain["ingest archive<br/>(streaming, GB-safe)"]
-        Build["build_pmtiles<br/>mask endpoints · bin density<br/>· distinct-user floor → PMTiles + raster"]
+        Build["build_pmtiles<br/>mask endpoints · bin density<br/>· distinct-user floor → PMTiles + raster<br/>+ trace network"]
     end
     API -. triggers .-> Drain
     Drain --> DB
     Build --> DB
-    Build --> CDN[("☁️ Cloud CDN<br/>PMTiles + raster tiles")]
-    Browser["🌐 MapLibre map"] --> CDN
-    Browser -->|export GPX/GeoJSON/KML| API
+    Build --> Files[("☁️ Cloud Storage (public)<br/>PMTiles · raster tiles · trace network")]
+    Browser["🌐 MapLibre map"] -->|"/tiles, relayed by the API"| Files
+    Browser -->|routes · GPX · own traces| API
     style DB fill:#2d6a4f,color:#fff
-    style CDN fill:#2563eb,color:#fff
+    style Files fill:#2563eb,color:#fff
     style Build fill:#1a4731,color:#fff
     style Drain fill:#1a4731,color:#fff
 ```
@@ -137,7 +145,7 @@ on a small instance.
 ```
 ┌──────────────────────────────────────────────┐
 │  PRIVATE — never published                     │
-│  activities · OAuth tokens · your raw uploads  │
+│  activities · saved routes · your raw uploads  │
 └───────────────────────┬────────────────────────┘
    consent + endpoint masking + distinct-user floor
                         ▼
@@ -160,11 +168,11 @@ on a small instance.
 
 | Layer | Tech |
 |---|---|
-| Frontend | Next.js 16 (static export) · TypeScript · MapLibre GL 4 · PMTiles |
+| Frontend | Next.js 16 (static export) · TypeScript · MapLibre GL 6 · PMTiles |
 | Backend | FastAPI · Python 3.13 · SQLAlchemy · Alembic |
 | Database | PostgreSQL 17 · PostGIS 3.6 |
 | Tests | pytest (backend) · Vitest (frontend) · Playwright (E2E) |
-| Infra | GCP serverless — Cloud Run · Cloud SQL · Cloud Storage · Cloud CDN |
+| Infra | GCP serverless — Cloud Run · Cloud SQL · Cloud Storage |
 
 ### Key configuration
 
@@ -223,8 +231,8 @@ community heatmap — commercially included — as long as derived databases sta
 A closed platform that won't open up buys a licence instead of free-riding on the commons.
 The point: industry giants don't get to use the community's data without an agreement.
 
-Your personal activities and OAuth tokens stay **private** and are never published without
-explicit opt-in. By submitting a PR you agree your contribution is published under AGPL-3.0
+Your personal activities stay **private**: only the files you upload yourself are published,
+with their endpoints masked. By submitting a PR you agree your contribution is published under AGPL-3.0
 (code) and, where it includes commons data, under ODbL-1.0 — materialised by a
 `Signed-off-by` line (`git commit -s`, Developer Certificate of Origin). No CLA.
 

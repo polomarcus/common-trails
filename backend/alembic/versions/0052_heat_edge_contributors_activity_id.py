@@ -60,7 +60,7 @@ derived from `(edge_key, user_id_hash)` so:
   If the prod table is huge, an operator can split this into two
   migrations: DDL+backfill, then a separate CLI for the recompute.
 
-# Crouzet invariant
+# Trace integrity
 
 Untouched: GPX traces and `activities` rows are not modified. Only the
 aggregated `heat_edges.pass_count` and the `heat_edge_contributors`

@@ -16,9 +16,8 @@
  *
  * Why a blob: URL and not the asset URL itself: a worker started from an
  * http(s) URL runs under the Content-Security-Policy of THAT response, and the
- * backend serving the export in prod gives every non-HTML response the API
- * policy `default-src 'none'` (app/main.py). Under it the worker cannot fetch
- * anything: the basemap's vector tiles (fetched inside the worker) never load.
+ * backend serving the export in prod gives scripts a policy much narrower than
+ * the page's (`_SCRIPT_CSP`, app/main.py).
  * A blob: worker inherits the PAGE's policy instead — exactly how the 4.x
  * worker (an inlined blob) ran. The blob only `import`s the emitted asset,
  * which is what maplibre itself does for a cross-origin worker URL.

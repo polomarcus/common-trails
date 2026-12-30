@@ -8,7 +8,9 @@ Chemins Communs est une plateforme open source de cartographie multi-sport (rout
 
 La plupart des outils de routage (Strava, Komoot, etc.) sont propriétaires. Ils collectent d'énormes quantités de données d'usage des sentiers mais ne partagent pas les connaissances qui en résultent.
 
-Chemins Communs construit une **heatmap communautaire ouverte** : les traces consenties alimentent une carte de popularité publiée sous ODbL, que chacun peut exporter vers l'outil de routage de son choix (gpx.studio, BRouter, GraphHopper…). Le projet n'est pas (plus) un moteur de routage : le routeur in-app a été retiré.
+Chemins Communs construit une **heatmap communautaire ouverte** : les traces consenties alimentent une carte de popularité publiée sous ODbL, que chacun peut exporter vers l'outil de routage de son choix (gpx.studio, BRouter, GraphHopper…). On peut aussi tracer son itinéraire sur la carte : l'outil ne propose que des chemins déjà empruntés par quelqu'un dans le même sport, et tire une ligne droite, signalée comme telle, là où personne n'est passé. Ce n'est pas un moteur de routage généraliste : il ne connaît que ce que la communauté a parcouru.
+
+Le blog de Thierry Crouzet, [tcrouzet.com](https://tcrouzet.com/), guide les choix du développeur : lire la carte là où les gens passent vraiment, tracer soi-même, et ne jamais modifier une trace d'origine.
 
 ## Principes fondateurs
 
@@ -18,7 +20,7 @@ Les chemins que nous pédalons appartiennent à tous. Les données collectives q
 
 ### Vos traces vous appartiennent
 
-Vos activités personnelles sont privées par défaut. Vous choisissez ce que vous contribuez à la heatmap communautaire. Contribution = opt-in explicite.
+Vos activités et vos itinéraires sont privés. Rien n'est récupéré à votre place : seuls les fichiers que vous déposez vous-même alimentent la heatmap communautaire, départ et arrivée masqués. Déposer vaut accord.
 
 ### Plus on est nombreux, plus c'est fiable
 
