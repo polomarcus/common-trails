@@ -56,21 +56,39 @@ export function smoothElevation(
 }
 
 /**
- * Compute D+ and D- using threshold-based filtering.
- * Ignores micro noise below `thresholdM` (default 1.5m).
+ * Compute D+ and D-: the sum of the climbs and descents of at least `thresholdM`
+ * (3 m, as for the imported traces: `_ELE_NOISE_THRESHOLD_M` in the backend).
+ *
+ * The threshold applies to a whole climb, not to one step: compared point by
+ * point, a steady 4 % climb read every 25 m counted for nothing.
  *
  * @returns [ascent_m, descent_m]
  */
 export function computeDPlus(
   elevations: number[],
-  thresholdM: number = 1.5,
+  thresholdM: number = 3,
 ): [number, number] {
   let ascent = 0;
   let descent = 0;
-  for (let i = 1; i < elevations.length; i++) {
-    const delta = elevations[i] - elevations[i - 1];
-    if (delta > thresholdM) ascent += delta;
-    else if (delta < -thresholdM) descent += Math.abs(delta);
+  // Lowest and highest points since the last turn; `trend` once one is confirmed.
+  let low = elevations[0];
+  let high = elevations[0];
+  let trend = 0;
+  for (const ele of elevations) {
+    if (trend <= 0 && ele - low >= thresholdM) {
+      if (trend < 0) descent += high - low;
+      trend = 1;
+      high = ele;
+    } else if (trend >= 0 && high - ele >= thresholdM) {
+      if (trend > 0) ascent += high - low;
+      trend = -1;
+      low = ele;
+    } else {
+      low = Math.min(low, ele);
+      high = Math.max(high, ele);
+    }
   }
+  if (trend > 0) ascent += high - low;
+  if (trend < 0) descent += high - low;
   return [Math.round(ascent * 10) / 10, Math.round(descent * 10) / 10];
 }
