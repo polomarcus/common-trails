@@ -78,14 +78,22 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
     if (line.length < 2) return;
     onViewTaken();
     if (new URLSearchParams(window.location.search).has('lat')) return;
-    const [lons, lats] = [line.map((p) => p[0]), line.map((p) => p[1])];
-    // The panel covers the bottom of a phone, the left of a wide screen.
-    const phone = window.innerWidth <= 640;
-    map.fitBounds(
-      [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
-      { padding: phone ? { top: 40, right: 40, bottom: 270, left: 40 } : { top: 60, right: 60, bottom: 60, left: 400 }, maxZoom: 15, animate: false },
-    );
+    view.current?.reveal([line], { onlyIfHidden: false, animate: false });
   }, [map, opening, session, onViewTaken]);
+
+  /** The ways to choose from, whole: after a zoom on the finish, the start is far off the screen. */
+  const revealWays = useCallback(() => {
+    const { plan: now } = session.getState();
+    view.current?.reveal(now.choice ? now.choice.options.map((leg) => leg.line) : [planLine(now)]);
+  }, [session]);
+  // Once, when the first way appears. Later edits never move the map by themselves.
+  const pointsBefore = useRef<number | null>(null);
+  useEffect(() => {
+    if (opening !== 'ready') return;
+    const before = pointsBefore.current;
+    pointsBefore.current = plan.points.length;
+    if (before !== null && before < 2 && plan.points.length >= 2) revealWays();
+  }, [opening, plan, revealWays]);
 
   // ── Keyboard ─────────────────────────────────────────────────────────────
   const removeSelected = useCallback(() => {
@@ -167,10 +175,10 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
       onClose={() => { keep(); onClose(); }}
       onSport={(next) => session.setSport(next)}
       onFollow={(follow) => session.setFollow(follow)}
-      onPick={(option) => session.pick(option)}
+      onPick={(option) => { session.pick(option); revealWays(); }}
       onUndo={() => session.undo()}
       onRedo={() => session.redo()}
-      onBackToStart={() => { void session.backToStart(); }}
+      onBackToStart={() => { void session.backToStart().then(revealWays); }}
       onReverse={() => { void session.reverse(); }}
       onClear={() => { setSelected(null); setSave({ status: 'idle' }); session.clear(); }}
       onRemoveSelected={removeSelected}

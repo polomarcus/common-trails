@@ -19,6 +19,8 @@ const fake = vi.hoisted(() => {
   const markers = new Set<any>();
   /** What is drawn under the pointer, by layer. */
   const under: { hits: { layer: string; properties: any }[] } = { hits: [] };
+  /** Where any place shows on the screen. */
+  const screen = { at: { x: 100, y: 100 } };
   const own: Record<string, unknown> = {
     addSource: (id: string, spec: any) => { sources[id] = { ...spec, setData(d: unknown) { this.data = d; } }; },
     getSource: (id: string) => sources[id],
@@ -37,14 +39,15 @@ const fake = vi.hoisted(() => {
     getBounds: () => ({ getSouthWest: () => ({ lng: 0, lat: 40 }), getNorthEast: () => ({ lng: 10, lat: 50 }) }),
     getCenter: () => ({ lng: 3, lat: 43 }),
     getZoom: () => 14,
-    project: () => ({ x: 10, y: 10 }),
+    project: () => screen.at,
+    getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, right: 390, bottom: 700, width: 390, height: 700 }) }),
     getCanvas: () => ({ style: {} }),
     queryRenderedFeatures: (_: unknown, { layers: wanted }: { layers: string[] }) => under.hits.filter((h) => wanted.includes(h.layer)),
     hasImage: () => true,
     doubleClickZoom: { enable: () => {}, disable: () => {} },
   };
   const map = new Proxy(own, { get: (o, k: string) => (k in o ? o[k] : () => undefined) });
-  return { sources, layers, handlers, jumps, fits, markers, under, map };
+  return { sources, layers, handlers, jumps, fits, markers, under, screen, map };
 });
 const net = vi.hoisted(() => ({ files: {} as Record<string, Uint8Array> }));
 
@@ -146,7 +149,7 @@ beforeEach(() => {
   sent = [];
   saveStatus = 201;
   pushed.length = 0;
-  fake.handlers.length = 0; fake.jumps.length = 0; fake.fits.length = 0; fake.under.hits = [];
+  fake.handlers.length = 0; fake.jumps.length = 0; fake.fits.length = 0; fake.under.hits = []; fake.screen.at = { x: 100, y: 100 };
   for (const store of [fake.sources, fake.layers]) for (const key of Object.keys(store)) delete store[key];
   localStorage.clear();
   vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
@@ -239,6 +242,28 @@ describe('drawing a route on /map', () => {
     await tap(1500, 0);
     expect($('planner-notice-unavailable')).not.toBeNull();
     expect($('planner-distance')!.textContent).toBe('1.5 km'); // drawing goes on
+  });
+
+  it('shows the ways to choose from when they are off the screen, and never moves the map for an edit', async () => {
+    await openMap('?tracer=1');
+    await tap(-2500, 0);
+    expect(fake.fits).toHaveLength(0);
+    fake.screen.at = { x: 100, y: -900 }; // zoomed on the finish: the start is far away
+    await tap(2500, 0);
+    expect(fake.fits).toHaveLength(1);
+    const [[west, south], [east, north]] = fake.fits[0] as number[][];
+    const [start, end, detour] = [at(-2500, 0), at(2500, 0), at(0, 600)];
+    expect(west).toBeLessThanOrEqual(start[0] + 1e-5); expect(east).toBeGreaterThanOrEqual(end[0] - 1e-5);
+    expect(south).toBeLessThanOrEqual(start[1] + 1e-5); expect(north).toBeGreaterThanOrEqual(detour[1] - 1e-4); // the other way too
+
+    await tap(0, 0); // a point on the line
+    await tap(2900, 0); // one step further
+    expect(fake.fits).toHaveLength(1);
+    await click('planner-back'); // asked for from the panel: the way back is somewhere off the screen
+    expect(fake.fits).toHaveLength(2);
+    fake.screen.at = { x: 100, y: 100 };
+    if ($('planner-option-1')) await click('planner-option-1'); // in sight already
+    expect(fake.fits).toHaveLength(2);
   });
 
   it('goes on after the map was rebuilt while the page was open', async () => {

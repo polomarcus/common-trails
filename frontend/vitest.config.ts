@@ -67,6 +67,7 @@ export default defineConfig({
       'lib/__tests__/planner-network-file.test.ts',
       'lib/__tests__/planner-session.test.ts',
       'lib/__tests__/map-draw-route.test.tsx',
+      'lib/__tests__/place-search.test.tsx',
       'lib/__tests__/elevation-dplus.test.ts',
       'lib/__tests__/planner-shared-queue.test.ts',
       'lib/__tests__/planner-elevation.test.ts',

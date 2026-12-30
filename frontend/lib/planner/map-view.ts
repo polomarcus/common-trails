@@ -32,6 +32,18 @@ const collection = (features: unknown[]) => ({ type: 'FeatureCollection', featur
 const lineFeature = (coordinates: LngLat[], properties: Record<string, unknown>) => (
   { type: 'Feature', geometry: { type: 'LineString', coordinates }, properties });
 
+const EDGE_PX = 40;
+
+/** Room to keep free around a line: the panel covers the bottom of a phone, the left of a wide screen. */
+function roomFor(map: DOMRect, panel: DOMRect | undefined) {
+  const room = { top: EDGE_PX, right: EDGE_PX, bottom: EDGE_PX, left: EDGE_PX };
+  if (!panel?.height) return room;
+  if (panel.width > map.width * 0.7) {
+    room.bottom += Math.min(Math.max(0, map.bottom - panel.top), map.height - 4 * EDGE_PX);
+  } else room.left += Math.max(0, panel.right - map.left);
+  return room;
+}
+
 export class PlannerMapView {
   private markers = new Map<number, { marker: any; element: HTMLButtonElement }>();
   private plan: Plan | null = null;
@@ -159,6 +171,20 @@ export class PlannerMapView {
       if (metres <= least) { least = metres; best = { option }; }
     });
     return best;
+  }
+
+  /** Shows these lines whole, beside the panel. `onlyIfHidden`: leaves a map that shows them already. */
+  reveal(lines: LngLat[][], { onlyIfHidden = true, animate = true } = {}): void {
+    const points = lines.flat();
+    const frame = this.map.getContainer()?.getBoundingClientRect();
+    if (points.length < 2 || !frame) return;
+    const [lons, lats] = [points.map((p) => p[0]), points.map((p) => p[1])];
+    const box = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
+    const padding = roomFor(frame, document.querySelector('[data-testid="planner"]')?.getBoundingClientRect());
+    if (onlyIfHidden && box.map((corner) => this.map.project(corner)).every(({ x, y }) => (
+      x >= padding.left - EDGE_PX && x <= frame.width - padding.right + EDGE_PX
+      && y >= padding.top - EDGE_PX && y <= frame.height - padding.bottom + EDGE_PX))) return;
+    this.map.fitBounds(box, { padding, maxZoom: 15, animate });
   }
 
   private onClick = (e: any): void => {
