@@ -21,9 +21,8 @@
  *
  * HERMETIC + env-independent on purpose: it asserts the layers that do NOT
  * depend on `NEXT_PUBLIC_HEATMAP_URL` (hillshade / DFCI / user traces, plus the
- * arrow sprite itself). The community-* layers are deliberately omitted from a
- * CI-default build (see heatmap-layers.spec.ts), so asserting them here would
- * make the spec pass for the wrong reason. Every layer below was `false` during
+ * arrow sprite itself). The community-* layers have their own spec
+ * (heatmap-drawn.spec.ts). Every layer below was `false` during
  * the incident, so this spec fails on the bug and passes on the fix.
  */
 import { test, expect } from '@playwright/test';

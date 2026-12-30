@@ -114,6 +114,7 @@ test.describe('Archive import — synthetic Strava export through the dropzone',
     });
     await expect(page.getByTestId('archive-see-map')).toBeVisible();
 
+    expect(DRAIN_CMD || !process.env.CI, 'E2E_ARCHIVE_DRAIN_CMD must be set in CI').toBeTruthy();
     if (!DRAIN_CMD) {
       test.info().annotations.push({
         type: 'note',
