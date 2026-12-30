@@ -39,6 +39,25 @@ class TestSecurityHeaders:
         resp = client.get("/healthz")
         assert resp.headers["Content-Security-Policy"] == "default-src 'none'; frame-ancestors 'none'"
 
+    def test_scripts_can_run_as_workers(self):
+        """A worker obeys the policy of its own response. Under the API policy, the
+        one that draws routes was refused its code (`importScripts`) and the traces."""
+        from starlette.requests import Request
+        from starlette.responses import Response
+
+        import app.main as main
+
+        request = Request({
+            "type": "http", "scheme": "http", "path": "/_next/static/x.js", "query_string": b"",
+            "server": ("testserver", 80), "headers": [],
+        })
+        for content_type in ("text/javascript; charset=utf-8", "application/javascript"):
+            response = Response("", media_type=content_type)
+            main._apply_security_headers(request, response)
+            csp = response.headers["Content-Security-Policy"]
+            assert "script-src 'self'" in csp and "connect-src 'self' https:" in csp
+            assert "default-src 'none'" in csp and "unsafe" not in csp
+
     def test_html_responses_get_a_minimal_csp(self, client, auth_headers):
         """HTML (share pages, the static export) gets a CSP that cannot break
         the Next.js export: framing / plugins / <base> only."""

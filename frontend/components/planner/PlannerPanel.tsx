@@ -1,0 +1,300 @@
+'use client';
+
+import { useEffect, useState, type ReactNode } from 'react';
+import type { SaveState } from '@/components/planner/RoutePlanner';
+import type { OpeningStatus } from '@/hooks/usePlannerSession';
+import { formatDist } from '@/lib/format';
+import { useT } from '@/lib/i18n';
+import { isLoop, lineMetres, offTraceMetres, planLine } from '@/lib/planner/plan';
+import type { SessionState } from '@/lib/planner/session';
+import type { PlannerSport } from '@/lib/planner/types';
+
+export interface PlannerPanelProps {
+  state: SessionState;
+  opening: OpeningStatus;
+  /** The drawing was found again in this browser. */
+  restored: boolean;
+  /** Index of the selected point, -1 for none. */
+  selected: number;
+  suggestedName: string;
+  save: SaveState;
+  onRetry: () => void;
+  onClose: () => void;
+  onSport: (sport: PlannerSport) => void;
+  onFollow: (follow: boolean) => void;
+  onPick: (option: number) => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onBackToStart: () => void;
+  onReverse: () => void;
+  onClear: () => void;
+  onRemoveSelected: () => void;
+  onUnselect: () => void;
+  onDownload: () => void;
+  onSave: (name: string) => void;
+  onLogIn: () => void;
+}
+
+const SPORTS: PlannerSport[] = ['route', 'offroad', 'running'];
+
+const STYLE = `
+.planner {
+  position: absolute; z-index: 25; left: 12px; top: 12px; width: 340px; box-sizing: border-box;
+  max-height: calc(100% - var(--beta-banner-h, 0px) - 24px); overflow-y: auto; overscroll-behavior: contain;
+  background: #fff; border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,0.18);
+  padding: 12px 14px; font-size: 13px; color: #1f2937; line-height: 1.4;
+}
+.planner button { font: inherit; cursor: pointer; }
+.planner button:disabled { cursor: default; opacity: 0.4; }
+.planner button:focus-visible, .planner-point:focus-visible { outline: 3px solid #1447e6; outline-offset: 2px; }
+.planner-row { display: flex; gap: 6px; }
+.planner-block { margin-top: 10px; }
+.planner-chip, .planner-tool, .planner-action, .planner-option {
+  border: 1.5px solid #d1d5db; background: #fff; color: #1f2937; border-radius: 8px;
+  min-height: 40px; padding: 4px 8px; flex: 1 1 0; min-width: 0;
+}
+.planner-chip[aria-pressed="true"], .planner-option[aria-pressed="true"] { border-color: #1447e6; background: #eef2ff; color: #1447e6; font-weight: 700; }
+.planner-tool { font-size: 11px; line-height: 1.2; padding: 4px 2px; }
+.planner-tool span { display: block; font-size: 16px; line-height: 1.1; }
+.planner-action { font-weight: 700; border-color: #1a4731; color: #1a4731; min-height: 44px; }
+.planner-action.main { background: #1a4731; color: #fff; }
+.planner-note { border-radius: 8px; padding: 8px 10px; background: #f3f4f6; }
+.planner-note.warn { background: #fffbeb; color: #7c2d12; border: 1px solid #fcd34d; }
+.planner-expand, .planner-figures-top { display: none; }
+.planner-point {
+  width: 34px; height: 34px; padding: 0; border: none; border-radius: 50%; cursor: grab; touch-action: none;
+  background: radial-gradient(circle, #fff 0 6px, #1447e6 6.5px 9.5px, #fff 10px 11px, transparent 11.5px);
+}
+.planner-point-start { background: radial-gradient(circle, #15803d 0 9px, #fff 9.5px 12px, transparent 12.5px); }
+.planner-point-end { background: radial-gradient(circle, #111827 0 9px, #fff 9.5px 12px, transparent 12.5px); }
+.planner-point-selected { background: radial-gradient(circle, #f59e0b 0 9px, #fff 9.5px 13px, transparent 13.5px); }
+@media (max-width: 640px) {
+  .planner {
+    left: 0; right: 0; top: auto; bottom: var(--beta-banner-h, 0px); width: 100%; border-radius: 14px 14px 0 0;
+    max-height: 62%; padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .planner-block { margin-top: 6px; }
+  .planner-expand { display: block; }
+  /* The map comes first: one line for the figures, in place of the title. */
+  .planner.drawn .planner-title, .planner-figures { display: none; }
+  .planner-figures-top { display: block; flex: 1; }
+  .planner:not(.expanded) .planner-details { display: none; }
+}
+`;
+
+export default function PlannerPanel(props: PlannerPanelProps) {
+  const t = useT();
+  const { state, opening, restored, selected, save } = props;
+  const { plan, sport, follow, busy, notice } = state;
+  /** Phones only: a wide screen always shows everything. */
+  const [expanded, setExpanded] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
+  useEffect(() => { if (save.status === 'saved') setNaming(false); }, [save.status]);
+
+  const count = plan.points.length;
+  const drawn = plan.legs.length > 0;
+  const total = lineMetres(planLine(plan));
+  const offTrace = offTraceMetres(plan);
+  const loop = isLoop(plan);
+
+  const figures = (
+    <div data-testid="planner-stats" style={{ display: 'flex', gap: '2px 12px', flexWrap: 'wrap', alignItems: 'baseline' }}>
+      <strong style={{ fontSize: 18 }} data-testid="planner-distance">{formatDist(total)}</strong>
+      {offTrace > 20 && (
+        <span style={{ color: '#b45309' }} data-testid="planner-off-trace">
+          {t('planner.offTrace', { distance: formatDist(offTrace) })}
+        </span>
+      )}
+    </div>
+  );
+
+  const header = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <h2 className="planner-title" style={{ fontSize: 15, fontWeight: 800, margin: 0, flex: 1, overflowWrap: 'anywhere' }}>
+        {state.route ? t('planner.titleEdit', { name: state.name }) : t('planner.title')}
+      </h2>
+      {drawn && <div className="planner-figures-top">{figures}</div>}
+      {opening === 'ready' && (
+        <button
+          type="button" className="planner-expand" data-testid="planner-expand" aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+          style={{ background: 'none', border: 'none', color: '#1447e6', fontWeight: 700, padding: '8px 6px' }}
+        >
+          {t(expanded ? 'planner.less' : 'planner.more')}
+        </button>
+      )}
+      <button
+        type="button" data-testid="planner-close" aria-label={t('planner.close')} title={t('planner.close')} onClick={props.onClose}
+        style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: 18, padding: '6px 8px', lineHeight: 1 }}
+      >✕</button>
+    </div>
+  );
+
+  if (opening !== 'ready') {
+    return (
+      <section className="planner" data-testid="planner" aria-label={t('planner.title')}>
+        <style>{STYLE}</style>
+        {header}
+        <p role={opening === 'loading' ? 'status' : 'alert'} style={{ margin: '8px 0 0' }}>
+          {t(opening === 'loading' ? 'sharedRoute.loading' : opening === 'missing' ? 'sharedRoute.missing' : 'sharedRoute.error')}
+        </p>
+        {opening === 'error' && (
+          <div className="planner-row planner-block">
+            <button type="button" className="planner-action" onClick={props.onRetry}>{t('common.retry')}</button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  const sports = (
+    <div className="planner-row planner-block" role="group" aria-label={t('planner.sport')}>
+      {SPORTS.map((value) => (
+        <button
+          key={value} type="button" className="planner-chip" data-testid={`planner-sport-${value}`}
+          aria-pressed={sport === value} onClick={() => props.onSport(value)}
+        >
+          {t(`planner.sport.${value}`)}
+        </button>
+      ))}
+    </div>
+  );
+
+  const hint = selected >= 0 ? null
+    : count === 0 ? t(follow ? 'planner.hint.start' : 'planner.hint.startStraight')
+    : count === 1 ? t('planner.hint.next')
+    : t('planner.hint.edit');
+
+  const tool = (id: string, icon: string, onClick: () => void, enabled: boolean): ReactNode => (
+    <button type="button" className="planner-tool" data-testid={`planner-${id}`} disabled={!enabled} onClick={onClick}>
+      <span aria-hidden="true">{icon}</span>{t(`planner.tool.${id}`)}
+    </button>
+  );
+
+  const startSaving = () => {
+    setName(props.suggestedName);
+    setNaming(true);
+  };
+
+  return (
+    <section
+      className={`planner${expanded ? ' expanded' : ''}${drawn ? ' drawn' : ''}`} data-testid="planner"
+      aria-label={t('planner.title')} aria-busy={busy}
+    >
+      <style>{STYLE}</style>
+      {header}
+      {count === 0 ? sports : <div className="planner-details">{sports}</div>}
+
+      {restored && drawn && !busy && !state.canUndo && save.status === 'idle' && (
+        <div className="planner-note planner-block" role="status" data-testid="planner-restored">{t('planner.restored')}</div>
+      )}
+
+      <div aria-live="polite" className="planner-block">
+        {notice ? (
+          <div className="planner-note warn" data-testid={`planner-notice-${notice}`}>{t(`planner.notice.${notice}`)}</div>
+        ) : busy ? (
+          <span data-testid="planner-busy" style={{ color: '#4b5563' }}>{t('planner.searching')}</span>
+        ) : plan.choice ? (
+          <span style={{ fontWeight: 700 }}>{t('planner.choice', { n: plan.choice.options.length })}</span>
+        ) : hint && !(restored && drawn && !state.canUndo) && <span style={{ color: '#4b5563' }}>{hint}</span>}
+      </div>
+
+      {plan.choice && (
+        <div className="planner-row" style={{ marginTop: 6 }} role="group" aria-label={t('planner.choice', { n: plan.choice.options.length })}>
+          {plan.choice.options.map((leg, option) => (
+            <button
+              key={option} type="button" className="planner-option" data-testid={`planner-option-${option}`}
+              aria-pressed={plan.choice!.picked === option} onClick={() => props.onPick(option)}
+            >
+              {formatDist(lineMetres(leg.line))}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {selected >= 0 && (
+        <div className="planner-row planner-block" data-testid="planner-selected" style={{ alignItems: 'center' }}>
+          <span style={{ flex: 1 }}>
+            {selected === 0 ? t('planner.point.start') : selected === count - 1 ? t('planner.point.end') : t('planner.point.step', { n: selected })}
+            {' · '}{t('planner.point.drag')}
+          </span>
+          <button type="button" className="planner-action" data-testid="planner-remove-point" style={{ flex: '0 0 auto' }} onClick={props.onRemoveSelected}>
+            {t('planner.point.remove')}
+          </button>
+        </div>
+      )}
+
+      {drawn && <div className="planner-figures planner-block">{figures}</div>}
+
+      {(count > 0 || state.canUndo) && (
+        <div className="planner-row planner-block">
+          {tool('undo', '↶', props.onUndo, state.canUndo || busy)}
+          {tool('redo', '↷', props.onRedo, state.canRedo && !busy)}
+          {tool('back', '⟲', props.onBackToStart, drawn && !loop)}
+          {tool('reverse', '⇄', props.onReverse, drawn)}
+          {tool('clear', '✕', props.onClear, count > 0)}
+        </div>
+      )}
+
+      <div className="planner-details planner-block">
+        <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+          <input
+            type="checkbox" role="switch" data-testid="planner-follow" checked={follow}
+            onChange={(e) => props.onFollow(e.target.checked)}
+            style={{ width: 20, height: 20, margin: 0, flexShrink: 0, accentColor: '#1447e6' }}
+          />
+          <span>
+            <strong>{t('planner.follow')}</strong><br />
+            <span style={{ color: '#4b5563' }}>{t(follow ? 'planner.followOn' : 'planner.followOff')}</span>
+          </span>
+        </label>
+      </div>
+
+      {drawn && !naming && (
+        <div className="planner-row planner-block">
+          <button type="button" className="planner-action main" data-testid="planner-save" onClick={startSaving} disabled={busy || (!!state.route && !state.dirty)}>
+            {t(state.route ? (state.dirty ? 'planner.saveChanges' : 'planner.saved') : 'common.save')}
+          </button>
+          <button type="button" className="planner-action" data-testid="planner-gpx" onClick={props.onDownload} disabled={busy}>
+            {t('sharedRoute.downloadGpx')}
+          </button>
+        </div>
+      )}
+
+      {drawn && naming && (
+        <form
+          className="planner-block" data-testid="planner-save-form"
+          onSubmit={(e) => { e.preventDefault(); if (name.trim()) props.onSave(name.trim()); }}
+        >
+          <label>
+            <span style={{ fontWeight: 700 }}>{t('planner.name')}</span>
+            <input
+              data-testid="planner-name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} autoFocus
+              style={{ width: '100%', boxSizing: 'border-box', padding: '9px 10px', fontSize: 16, border: '1.5px solid #d1d5db', borderRadius: 8, marginTop: 4 }}
+            />
+          </label>
+          <p style={{ margin: '6px 0 0', color: '#4b5563' }}>{t('planner.savePrivate')}</p>
+          <div className="planner-row" style={{ marginTop: 8 }}>
+            <button type="submit" className="planner-action main" data-testid="planner-save-confirm" disabled={!name.trim() || save.status === 'saving'}>
+              {t(save.status === 'saving' ? 'planner.saving' : 'common.save')}
+            </button>
+            <button type="button" className="planner-action" onClick={() => setNaming(false)}>{t('common.cancel')}</button>
+          </div>
+        </form>
+      )}
+
+      {(save.status === 'error' || save.status === 'refused') && (
+        <div role="alert" className="planner-note warn planner-block" data-testid="planner-save-error">
+          {save.status === 'refused' && save.reason ? save.reason : t('planner.saveError')}
+        </div>
+      )}
+      {save.status === 'saved' && !state.dirty && (
+        <div role="status" className="planner-note planner-block" data-testid="planner-saved">
+          {t('planner.savedNote')}{' '}
+          <a href="/me/routes" style={{ color: '#1447e6', fontWeight: 700 }}>{t('planner.myRoutes')}</a>
+        </div>
+      )}
+    </section>
+  );
+}

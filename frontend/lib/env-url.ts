@@ -90,3 +90,9 @@ export function immutableUrlFromPointer(json: unknown): string | null {
   const u = (json as { latest_url?: unknown }).latest_url;
   return typeof u === 'string' && u.length > 0 ? u : null;
 }
+
+/** The trace network of the same build (`network_url`), null when the build has none. */
+export function networkUrlFromPointer(json: unknown): string | null {
+  const u = (json as { network_url?: unknown } | null)?.network_url;
+  return typeof u === 'string' && u.length > 0 ? u : null;
+}

@@ -1,0 +1,335 @@
+// @vitest-environment jsdom
+/**
+ * Drawing a route on /map, from the toolbar button to the GPX and the account.
+ * Drives the REAL page, panel, session and engine, on an invented network; only
+ * the MapLibre canvas and the worker around the engine are replaced.
+ */
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { at, networkFile, type Way } from './helpers/trace-network';
+
+const fake = vi.hoisted(() => {
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const sources: Record<string, { data: any; setData: (d: any) => void }> = {};
+  const layers: Record<string, any> = {};
+  const handlers: { type: string; layer: string | null; run: (e: any) => void }[] = [];
+  const jumps: unknown[] = [];
+  const fits: unknown[] = [];
+  const markers = new Set<any>();
+  /** What is drawn under the pointer, by layer. */
+  const under: { hits: { layer: string; properties: any }[] } = { hits: [] };
+  const own: Record<string, unknown> = {
+    addSource: (id: string, spec: any) => { sources[id] = { ...spec, setData(d: unknown) { this.data = d; } }; },
+    getSource: (id: string) => sources[id],
+    removeSource: (id: string) => { delete sources[id]; },
+    addLayer: (spec: { id: string }) => { layers[spec.id] = spec; },
+    getLayer: (id: string) => layers[id],
+    removeLayer: (id: string) => { delete layers[id]; },
+    getStyle: () => ({ layers: Object.values(layers) }),
+    on: (type: string, layer: any, run: any) => { handlers.push(run ? { type, layer, run } : { type, layer: null, run: layer }); },
+    off: (type: string, layer: any, run: any) => {
+      const i = handlers.findIndex((h) => h.type === type && h.run === (run ?? layer));
+      if (i >= 0) handlers.splice(i, 1);
+    },
+    fitBounds: (b: unknown) => { fits.push(b); },
+    jumpTo: (o: unknown) => { jumps.push(o); },
+    getBounds: () => ({ getSouthWest: () => ({ lng: 0, lat: 40 }), getNorthEast: () => ({ lng: 10, lat: 50 }) }),
+    getCenter: () => ({ lng: 3, lat: 43 }),
+    getZoom: () => 14,
+    project: () => ({ x: 10, y: 10 }),
+    getCanvas: () => ({ style: {} }),
+    queryRenderedFeatures: (_: unknown, { layers: wanted }: { layers: string[] }) => under.hits.filter((h) => wanted.includes(h.layer)),
+    hasImage: () => true,
+    doubleClickZoom: { enable: () => {}, disable: () => {} },
+  };
+  const map = new Proxy(own, { get: (o, k: string) => (k in o ? o[k] : () => undefined) });
+  return { sources, layers, handlers, jumps, fits, markers, under, map };
+});
+const net = vi.hoisted(() => ({ file: null as Uint8Array | null }));
+
+vi.mock('next/dynamic', () => ({
+  default: (load: () => Promise<{ default: React.ComponentType<any> }>) => {
+    if (!String(load).includes('RoutePlanner')) {
+      return function FakeMap({ onMapReady }: { onMapReady: (m: unknown) => void }) {
+        React.useEffect(() => { onMapReady(fake.map); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+        return null;
+      };
+    }
+    const Loaded = React.lazy(load);
+    return function Dynamic(props: any) { return <React.Suspense fallback={null}><Loaded {...props} /></React.Suspense>; };
+  },
+}));
+const pushed = vi.hoisted(() => [] as string[]);
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: (url: string) => { pushed.push(url); }, replace: () => {} }), usePathname: () => '/map' }));
+vi.mock('next/link', () => ({
+  default: ({ href, children, prefetch: _p, ...rest }: { href: string; children: React.ReactNode; prefetch?: boolean }) =>
+    React.createElement('a', { href, ...rest }, children),
+}));
+vi.mock('@/lib/maplibre', () => ({
+  loadMaplibre: async () => ({
+    Marker: class {
+      element: HTMLElement; at = { lng: 0, lat: 0 }; ends: (() => void)[] = [];
+      constructor({ element }: { element: HTMLElement }) { this.element = element; }
+      setLngLat(p: any) { this.at = Array.isArray(p) ? { lng: p[0], lat: p[1] } : p; return this; }
+      getLngLat() { return this.at; }
+      on(_: string, run: () => void) { this.ends.push(run); return this; }
+      addTo() { fake.markers.add(this); document.body.append(this.element); return this; }
+      remove() { fake.markers.delete(this); this.element.remove(); }
+    },
+    Popup: class {},
+  }),
+}));
+// The worker's job, on this side: same engine, same file format.
+vi.mock('@/lib/planner/client', async () => {
+  const { NetworkStore } = await import('@/lib/planner/network-store');
+  const { answerRequest } = await import('@/lib/planner/service');
+  return {
+    startPlanner: (url: string | null) => {
+      const store = new NetworkStore(async (start, length) => net.file!.slice(start, start + length).buffer as ArrayBuffer);
+      return { ask: (request: any) => (url ? answerRequest(store, request) : { ok: false, failure: 'unavailable' }), close: () => {} };
+    },
+  };
+});
+
+import MapPage from '@/app/map/page';
+import '@/components/planner/RoutePlanner'; // loaded on demand by the page: have it ready
+import { I18nProvider } from '@/lib/i18n';
+
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+const WAYS: Way[] = [
+  { through: [[-3000, 0], [3000, 0]], offroad: 9 },
+  { through: [[-2000, 0], [-2000, 600], [2000, 600], [2000, 0]], offroad: 7 },
+];
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+let container: HTMLDivElement;
+let root: Root | null = null;
+let pointer: Record<string, unknown>;
+let routes: Record<string, Record<string, unknown>>;
+let sent: { method: string; url: string; body: any }[];
+let saveStatus: number;
+const $ = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const click = async (id: string) => { await act(async () => { $(id)!.click(); }); await settle(); };
+const drawn = () => (fake.sources.planner?.data?.features ?? []) as { geometry: { coordinates: number[][] }; properties: { onTrace: boolean } }[];
+
+/** A click on the map, on whatever `hit` says is drawn there. */
+async function tap(east: number, north: number, ...hit: { layer: string; properties: any }[]) {
+  const [lng, lat] = at(east, north);
+  fake.under.hits = hit;
+  await act(async () => {
+    for (const h of [...fake.handlers]) {
+      if (h.type !== 'click' || (h.layer && !hit.some((x) => x.layer === h.layer))) continue;
+      h.run({ lngLat: { lng, lat }, point: { x: 10, y: 10 }, features: hit });
+    }
+  });
+  await settle(80);
+}
+
+async function openMap(search = '') {
+  window.history.replaceState(null, '', `/map${search}`);
+  await act(async () => { root = createRoot(container); root.render(<I18nProvider><MapPage /></I18nProvider>); });
+  await settle(120);
+}
+async function leave() { await act(async () => { root?.unmount(); }); root = null; }
+
+beforeEach(() => {
+  net.file = networkFile(WAYS);
+  pointer = { latest_url: 'https://tiles.test/a.pmtiles', network_url: 'https://tiles.test/network.bin' };
+  routes = {};
+  sent = [];
+  saveStatus = 201;
+  pushed.length = 0;
+  fake.handlers.length = 0; fake.jumps.length = 0; fake.fits.length = 0; fake.under.hits = [];
+  for (const store of [fake.sources, fake.layers]) for (const key of Object.keys(store)) delete store[key];
+  localStorage.clear();
+  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url.includes('heatmap-display.json')) return json(pointer);
+    if (/\/routes(\/[\w-]+)?$/.test(url)) {
+      if (method === 'GET') { const id = url.split('/').pop()!; return routes[id] ? json(routes[id]) : json({}, 404); }
+      const body = JSON.parse(String(init!.body));
+      sent.push({ method, url, body });
+      if (saveStatus >= 400) return json({ detail: 'Limite atteinte : 500 itinéraires par compte' }, saveStatus);
+      return json({ ...body, id: 'r-new', owner_id: 'u-1' }, saveStatus);
+    }
+    if (url.includes('/me/activities')) return json({ type: 'FeatureCollection', features: [] });
+    return json([]);
+  });
+  container = document.createElement('div');
+  document.body.append(container);
+});
+afterEach(async () => {
+  await leave();
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+describe('drawing a route on /map', () => {
+  it('two taps give ways that follow the traces, and one is chosen', async () => {
+    await openMap();
+    await click('map-draw-btn');
+    expect(window.location.search).toContain('tracer=1');
+    expect($('planner')).not.toBeNull();
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    expect($('planner-distance')!.textContent).toBe('6.0 km');
+    expect(document.querySelectorAll('[data-testid="planner-point"]')).toHaveLength(2);
+    expect(drawn().every((f) => f.properties.onTrace)).toBe(true);
+    // The other way is on the map too: a tap on it takes it.
+    await tap(0, 600, { layer: 'planner-options-line', properties: { option: 1 } });
+    expect($('planner-option-1')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('planner-distance')!.textContent).toBe('7.2 km');
+    await click('planner-undo');
+    expect(document.querySelectorAll('[data-testid="planner-point"]')).toHaveLength(1);
+  });
+
+  it('a tap while drawing opens nothing else', async () => {
+    await openMap();
+    const trail = { layer: 'community-trails-hit', properties: { sport: 'gravel', pass_count: 4, user_count: 2 } };
+    await click('map-draw-btn');
+    await tap(0, 0, trail);
+    expect(container.textContent).not.toContain('contributeur');
+    expect($('planner-point')).not.toBeNull();
+    await click('planner-close');
+    expect($('planner')).toBeNull();
+    expect($('planner-point')).toBeNull();
+    expect(window.location.search).not.toContain('tracer');
+    await tap(0, 0, trail);
+    expect(container.textContent).toContain('contributeur');
+  });
+
+  it('a tap on the line adds a point there; dragging it, then removing it, work', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await tap(500, 0, { layer: 'planner-line', properties: {} });
+    expect(document.querySelectorAll('[data-testid="planner-point"]')).toHaveLength(3);
+    const middle = [...fake.markers].find((m: any) => m.element.classList.contains('planner-point-middle')) as any;
+    const [lng, lat] = at(0, 600);
+    middle.setLngLat({ lng, lat });
+    await act(async () => { for (const end of middle.ends) end(); });
+    await settle(80);
+    expect($('planner-distance')!.textContent).toBe('7.2 km');
+    await act(async () => { middle.element.click(); });
+    await click('planner-remove-point');
+    expect(document.querySelectorAll('[data-testid="planner-point"]')).toHaveLength(2);
+  });
+
+  it('says so where nobody went, and when there is no network at all', async () => {
+    await openMap('?tracer=1');
+    await tap(0, 0);
+    await tap(0, 2500);
+    expect($('planner-notice-no-trace')).not.toBeNull();
+    expect($('planner-off-trace')!.textContent).toContain('2.5 km');
+    await leave();
+    localStorage.clear();
+    delete pointer.network_url;
+    await openMap('?tracer=1');
+    await tap(0, 0);
+    await tap(1500, 0);
+    expect($('planner-notice-unavailable')).not.toBeNull();
+    expect($('planner-distance')!.textContent).toBe('1.5 km'); // drawing goes on
+  });
+
+  it('the drawing is found again after a reload', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await leave();
+    await openMap('?tracer=1');
+    expect($('planner-restored')).not.toBeNull();
+    expect($('planner-distance')!.textContent).toBe('6.0 km');
+    expect(fake.fits).toHaveLength(1); // and shown
+  });
+
+  it('signed out: the GPX needs no account, saving sends to the sign-in and back', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    let file: Blob | null = null;
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => { file = b; return 'blob:x'; }, revokeObjectURL: () => {} }));
+    const name = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click(this: HTMLAnchorElement) { this.dataset.name = this.download; });
+    await click('planner-gpx');
+    await settle();
+    expect(name).toHaveBeenCalledOnce();
+    expect((name.mock.contexts[0] as HTMLAnchorElement).download).toBe('Itineraire-de-6-km.gpx');
+    name.mockRestore();
+    expect((await file!.text()).match(/<trkpt/g)!.length).toBeGreaterThan(200);
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(sent).toEqual([]);
+    expect(pushed).toEqual([`/?redirect=${encodeURIComponent('/map?tracer=1')}`]);
+    expect(localStorage.getItem('cc_planner:new')).toContain('"points"');
+  });
+
+  it('signed in: saved as private, then changed in place', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ method: 'POST', body: { name: 'Itinéraire de 6 km', visibility: 'private', sport: 'gravel', distance_m: expect.closeTo(6000, -2) } });
+    expect(JSON.parse(sent[0].body.waypoints_json)).toHaveLength(2);
+    expect($('planner-saved')).not.toBeNull();
+    expect(window.location.search).toContain('tracer=r-new');
+    expect(localStorage.getItem('cc_planner:new')).toBeNull();
+    await tap(3000, 0);
+    await tap(2000, 300);
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(sent[1]).toMatchObject({ method: 'PUT', url: expect.stringMatching(/\/routes\/r-new$/), body: { visibility: 'private' } });
+  });
+
+  it('a refused save says why and keeps the drawing', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    saveStatus = 409;
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect($('planner-save-error')!.textContent).toContain('Limite atteinte');
+    expect($('planner-distance')!.textContent).toBe('6.0 km');
+  });
+});
+
+describe('opening a saved route', () => {
+  const saved = (owner: string) => ({
+    id: 'r-1', owner_id: owner, name: 'Boucle des vignes', description: 'À faire au printemps', sport: 'mtb', visibility: 'unlisted',
+    geometry_geojson: JSON.stringify({ type: 'LineString', coordinates: Array.from({ length: 101 }, (_, i) => [...at(-1000 + 20 * i, 0), 50]) }),
+    waypoints_json: JSON.stringify([at(-1000, 0), at(0, 0), at(1000, 0)]),
+  });
+  beforeEach(() => { localStorage.setItem('user_id', 'u-1'); });
+
+  it('mine: changed in place, and nothing else of it is lost', async () => {
+    routes['r-1'] = saved('u-1');
+    await openMap('?tracer=r-1');
+    expect(document.querySelectorAll('[data-testid="planner-point"]')).toHaveLength(3);
+    expect((($('planner-save') as HTMLButtonElement)).disabled).toBe(true); // nothing to save yet
+    await click('planner-reverse');
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(sent[0]).toMatchObject({
+      method: 'PUT', body: { name: 'Boucle des vignes', description: 'À faire au printemps', visibility: 'unlisted', sport: 'mtb' } });
+  });
+
+  it('someone else’s: a private copy of my own', async () => {
+    routes['r-1'] = saved('u-2');
+    await openMap('?tracer=r-1');
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(sent[0]).toMatchObject({
+      method: 'POST', body: { name: 'Boucle des vignes (copie)', visibility: 'private', forked_from_id: 'r-1', description: null } });
+  });
+
+  it('gone or private: says so', async () => {
+    await openMap('?tracer=r-404');
+    expect($('planner')!.textContent).toContain('n’existe plus');
+  });
+});

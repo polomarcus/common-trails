@@ -64,7 +64,7 @@ function Harness({ menuOpen = false, isAdmin, activitiesLoading, moreLayers = fa
     heatmapSport: 'road', setHeatmapSport: noop,
     heatmapDays: null, setHeatmapDays: noop,
     dfciCount: null,
-    exploreMode: false, setExploreMode: noop,
+    exploreMode: false, setExploreMode: noop, drawing: false, onDraw: noop,
     showUserMenu: menuOpen, setShowUserMenu: noop, isAdmin,
     userEmail,
     handleLogout: noop, setShowImportModal: noop, setShowExportModal: noop,

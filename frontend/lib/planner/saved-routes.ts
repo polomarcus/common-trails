@@ -1,0 +1,110 @@
+import { API_URL } from '@/lib/api-client';
+import { getCurrentUserId } from '@/lib/auth';
+import { lineParts } from '@/lib/map-utils';
+import { lineMetres, planFromLine, planLine, type Plan } from '@/lib/planner/plan';
+import type { SavedRoute, SessionContent } from '@/lib/planner/session';
+import type { LngLat, PlannerSport } from '@/lib/planner/types';
+
+// The drawing as a route of the rider's account.
+
+/** The sport stored for a new route. `gravel`: the API has no "off-road" to choose. */
+const SPORT_TO_SAVE: Record<PlannerSport, string> = { route: 'road', offroad: 'gravel', running: 'running' };
+
+export function plannerSportOf(sport: string): PlannerSport {
+  return sport === 'road' ? 'route' : sport === 'running' ? 'running' : 'offroad';
+}
+
+export type LoadedRoute =
+  | { status: 'ready'; content: SessionContent }
+  | { status: 'missing' }
+  | { status: 'error' };
+
+/** Opens a route in the editor: the rider's own to change it, anyone else's as a copy. */
+export async function loadRouteToEdit(id: string, copyName: (name: string) => string): Promise<LoadedRoute> {
+  try {
+    const response = await fetch(`${API_URL}/routes/${encodeURIComponent(id)}`, { credentials: 'include' });
+    if (response.status === 404) return { status: 'missing' };
+    if (!response.ok) return { status: 'error' };
+    const data = await response.json();
+    const line = lineParts(JSON.parse(data.geometry_geojson ?? 'null')).flat().map(([lon, lat]): LngLat => [lon, lat]);
+    if (line.length < 2) return { status: 'missing' };
+    const points: LngLat[] = JSON.parse(data.waypoints_json || '[]');
+    const mine = data.owner_id === getCurrentUserId();
+    return {
+      status: 'ready',
+      content: {
+        plan: planFromLine(line, points),
+        sport: plannerSportOf(data.sport),
+        name: mine ? data.name : copyName(data.name),
+        route: mine
+          ? { id: data.id, description: data.description ?? null, visibility: data.visibility, sport: data.sport }
+          : null,
+        copiedFrom: mine ? null : data.id,
+        dirty: !mine,
+      },
+    };
+  } catch {
+    return { status: 'error' };
+  }
+}
+
+export type SaveResult =
+  | { status: 'saved'; route: SavedRoute }
+  /** `login`: the session has ended. `refused`: a limit of the account, `reason` says which. */
+  | { status: 'login' | 'error' }
+  | { status: 'refused'; reason: string };
+
+export interface RouteFacts {
+  /** One altitude for each position of the line, when known. */
+  altitudes: number[] | null;
+  climb: number | null;
+  /** Share of each kind of ground, in %, as JSON. */
+  surface: string | null;
+}
+
+/** Creates the route, or replaces the one being edited. */
+export async function saveRoute(content: SessionContent, facts: RouteFacts): Promise<SaveResult> {
+  const { plan, sport, name, route, copiedFrom } = content;
+  const body = {
+    name,
+    description: route?.description ?? null,
+    // A finer sport chosen before (mountain bike…) stays, unless the family changed.
+    sport: route && plannerSportOf(route.sport) === sport ? route.sport : SPORT_TO_SAVE[sport],
+    visibility: route?.visibility ?? 'private',
+    status: 'published',
+    geometry_geojson: JSON.stringify({ type: 'LineString', coordinates: withAltitudes(planLine(plan), facts.altitudes) }),
+    waypoints_json: JSON.stringify(plan.points.map((p) => p.at.map(round5))),
+    distance_m: Math.round(lineMetres(planLine(plan))),
+    elevation_gain_m: facts.climb === null ? null : Math.round(facts.climb),
+    surface_pct: facts.surface,
+    forked_from_id: copiedFrom,
+  };
+  try {
+    const response = await fetch(`${API_URL}/routes${route ? `/${encodeURIComponent(route.id)}` : ''}`, {
+      method: route ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(body),
+    });
+    if (response.status === 401) return { status: 'login' };
+    if (response.status === 409) return { status: 'refused', reason: String((await response.json()).detail ?? '') };
+    if (!response.ok) return { status: 'error' };
+    const saved = await response.json();
+    return {
+      status: 'saved',
+      route: { id: saved.id, description: saved.description ?? null, visibility: saved.visibility, sport: saved.sport },
+    };
+  } catch {
+    return { status: 'error' };
+  }
+}
+
+/** About one metre: enough, and a long route stays light. */
+const round5 = (n: number) => Math.round(n * 1e5) / 1e5;
+
+export function withAltitudes(line: LngLat[], altitudes: number[] | null): number[][] {
+  const known = altitudes?.length === line.length ? altitudes : null;
+  return line.map(([lon, lat], i) => (known
+    ? [round5(lon), round5(lat), Math.round(known[i] * 10) / 10]
+    : [round5(lon), round5(lat)]));
+}

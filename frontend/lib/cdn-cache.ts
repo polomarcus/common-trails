@@ -6,7 +6,7 @@
 
 import { type CommunityStats, parseCommunityStats, buildStatsCandidates } from './community-stats';
 import {
-  resolveApiUrl, resolveStablePmtilesUrl, pointerUrlFor, immutableUrlFromPointer,
+  resolveApiUrl, resolveStablePmtilesUrl, pointerUrlFor, immutableUrlFromPointer, networkUrlFromPointer,
 } from './env-url';
 
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -38,19 +38,33 @@ const HEATMAP_URL = process.env.NEXT_PUBLIC_HEATMAP_URL || '';
  * @returns the immutable snapshot URL if resolvable, else `stableUrl`
  */
 async function resolvePmtilesViaPointer(stableUrl: string): Promise<string> {
+  return immutableUrlFromPointer(await readPointer(stableUrl)) ?? stableUrl;
+}
+
+/** The freshness pointer next to the PMTiles, null when it cannot be read. */
+async function readPointer(stableUrl: string): Promise<unknown> {
   try {
     // Align the cache-buster to the pointer's own 5-min cache window so we don't
     // defeat its caching while still picking up new versions promptly.
     const bucket = Math.floor(Date.now() / 300_000);
     const res = await fetch(`${pointerUrlFor(stableUrl)}?t=${bucket}`);
-    if (res.ok) {
-      const immutable = immutableUrlFromPointer(await res.json());
-      if (immutable) return immutable;
-    }
+    return res.ok ? await res.json() : null;
   } catch {
-    /* fall through to the stable name */
+    return null;
   }
-  return stableUrl;
+}
+
+/**
+ * The file of paths that the drawing tool follows, published by the same build
+ * as the heatmap. Null = none: drawing then only makes straight lines.
+ */
+export async function resolveTraceNetworkUrl(origin: string): Promise<string | null> {
+  const base = resolveStablePmtilesUrl(
+    process.env.NEXT_PUBLIC_HEATMAP_URL || undefined, origin, IS_PROD,
+  );
+  const url = base && networkUrlFromPointer(await readPointer(base));
+  // Read by a worker, which has no page to resolve a relative address against.
+  return url ? new URL(url, base).href : null;
 }
 
 /** F7: safe API fallback — checks r.ok before parsing JSON */

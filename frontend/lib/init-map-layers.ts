@@ -33,6 +33,8 @@ export interface MapEventRefs {
   popupHideTimerRef: React.MutableRefObject<ReturnType<typeof setTimeout> | null>;
   exploreModeRef: React.MutableRefObject<boolean>;
   activitiesRef: React.MutableRefObject<ActivityItem[]>;
+  /** A route is being drawn: clicks and hovers belong to the drawing. */
+  drawingRef?: React.MutableRefObject<boolean>;
 }
 
 export interface MapEventSetters {
@@ -401,6 +403,11 @@ export function wireMapEventHandlers(
   refs: MapEventRefs,
   setters: MapEventSetters,
 ): void {
+  /** Subscribes, except while a route is being drawn. */
+  const on = (type: string, layer: string | null, handler: (e: any) => void) => {
+    const guarded = (e: any) => { if (!refs.drawingRef?.current) handler(e); };
+    if (layer) m.on(type, layer, guarded); else m.on(type, guarded);
+  };
   // ── Trace hover popup ─────────────────────────────────────────────────
   const cancelPopupHide = () => {
     if (refs.popupHideTimerRef.current) {
@@ -437,16 +444,16 @@ export function wireMapEventHandlers(
     setters.setTracePopup((prev: any) => prev ? { ...prev, x: pt.x, y: pt.y } : null);
   };
   // Use the wider hit layer for hover/click — easier to interact with
-  m.on('mouseenter', 'user-activities-hit', (e: unknown) => {
+  on('mouseenter', 'user-activities-hit', (e: unknown) => {
     m.getCanvas().style.cursor = 'pointer';
     showPopup(e);
   });
-  m.on('mousemove', 'user-activities-hit', movePopup);
-  m.on('mouseleave', 'user-activities-hit', () => {
+  on('mousemove', 'user-activities-hit', movePopup);
+  on('mouseleave', 'user-activities-hit', () => {
     m.getCanvas().style.cursor = '';
     schedulePopupHide();
   });
-  m.on('click', 'user-activities-hit', (e: any) => {
+  on('click', 'user-activities-hit', (e: any) => {
     const feat = e.features?.[0];
     const actId = feat?.properties?.id;
     if (!actId) return;
@@ -463,7 +470,7 @@ export function wireMapEventHandlers(
   });
 
   // ── Heatmap explore mode: click, hover, cursor ────────────────────
-  m.on('click', 'community-trails-hit', (e: any) => {
+  on('click', 'community-trails-hit', (e: any) => {
     // Outside explore mode a click on one of the rider's OWN traces selects
     // that trace; anywhere else the counts open too. A phone has no hover, so
     // without this the tooltip's numbers were unreachable there.
@@ -485,16 +492,16 @@ export function wireMapEventHandlers(
       edgeCoords: feat.geometry?.coordinates || [],
     });
   });
-  m.on('mouseenter', 'community-trails-hit', () => {
+  on('mouseenter', 'community-trails-hit', () => {
     m.getCanvas().style.cursor = 'pointer';
   });
-  m.on('mouseleave', 'community-trails-hit', () => {
+  on('mouseleave', 'community-trails-hit', () => {
     m.getCanvas().style.cursor = '';
     setters.setHeatHover(null);
   });
   // Hover tooltip for heatmap segments (non-explore mode) — throttled to 60fps
   let heatHoverRaf = 0;
-  m.on('mousemove', 'community-trails-hit', (e: any) => {
+  on('mousemove', 'community-trails-hit', (e: any) => {
     if (refs.exploreModeRef.current) { setters.setHeatHover(null); return; }
     cancelAnimationFrame(heatHoverRaf);
     heatHoverRaf = requestAnimationFrame(() => {
@@ -536,7 +543,7 @@ export function wireMapEventHandlers(
   }
 
   // Deselect activity when clicking on empty map area
-  m.on('click', (e: any) => {
+  on('click', null, (e) => {
     const heatHits = m.queryRenderedFeatures(e.point, { layers: ['community-trails-hit'] });
     // In explore mode, don't deselect if clicking on a heatmap edge
     if (refs.exploreModeRef.current && heatHits.length > 0) return;

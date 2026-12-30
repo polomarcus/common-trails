@@ -1,0 +1,155 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import PlannerPanel from '@/components/planner/PlannerPanel';
+import { usePlannerSession } from '@/hooks/usePlannerSession';
+import { getToken } from '@/lib/auth';
+import { useI18n } from '@/lib/i18n';
+import { gpxFileName, planToGpx } from '@/lib/planner/gpx';
+import { PlannerMapView } from '@/lib/planner/map-view';
+import { isLoop, lineMetres, planLine } from '@/lib/planner/plan';
+import { saveRoute, withAltitudes } from '@/lib/planner/saved-routes';
+import type { PlannerSport } from '@/lib/planner/types';
+
+export type SaveState = { status: 'idle' | 'saving' | 'saved' | 'error' } | { status: 'refused'; reason: string };
+
+interface RoutePlannerProps {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  map: any;
+  /** The saved route to edit, null for a new drawing. */
+  routeId: string | null;
+  onClose: () => void;
+  /** The map now shows the drawing: nothing else should move it. */
+  onViewTaken: () => void;
+  onSaved: (id: string) => void;
+  onSport: (heatmapSport: string) => void;
+}
+
+const HEATMAP_SPORT: Record<PlannerSport, string> = { route: 'road', offroad: 'offroad', running: 'running' };
+
+/** The "Tracer" mode of the map: draw a route by following the community's traces. */
+export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSaved, onSport }: RoutePlannerProps) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const { session, state, opening, restored, keep, attach, retry } = usePlannerSession(
+    routeId, (name) => t('planner.copyName', { name }));
+  const { plan, sport } = state;
+  const [selected, setSelected] = useState<number | null>(null);
+  const [save, setSave] = useState<SaveState>({ status: 'idle' });
+  const view = useRef<PlannerMapView | null>(null);
+
+  // The heatmap shows the traces that the drawing can follow.
+  useEffect(() => { onSport(HEATMAP_SPORT[sport]); }, [sport, onSport]);
+
+  // ── The drawing on the map (rebuilt when the basemap changes) ────────────
+  const label = useRef((index: number, count: number): string => String(index + 1) + count);
+  label.current = (index, count) => (
+    index === 0 ? t('planner.point.start') : index === count - 1 ? t('planner.point.end') : t('planner.point.step', { n: index }));
+  useEffect(() => {
+    if (!map || opening !== 'ready') return;
+    const drawn = new PlannerMapView(map, {
+      onAppend: (at, reach) => { setSelected(null); void session.append(at, reach); },
+      onInsert: (at) => { void session.insert(at); },
+      onMove: (id, at, reach) => { void session.move(id, at, reach); },
+      onPull: (from, to, reach) => { void session.pull(from, to, reach); },
+      onPick: (option) => session.pick(option),
+      onSelect: (id) => setSelected((current) => (current === id ? null : id)),
+    }, (index, count) => label.current(index, count));
+    drawn.draw(session.getState().plan);
+    view.current = drawn;
+    return () => { drawn.close(); view.current = null; };
+  }, [map, opening, session]);
+  useEffect(() => { view.current?.draw(plan, selected); }, [plan, selected]);
+
+  // A drawing that comes back, or a saved route: show it, unless the address says where to look.
+  const fitted = useRef(false);
+  useEffect(() => {
+    if (!map || opening !== 'ready' || fitted.current) return;
+    fitted.current = true;
+    const line = planLine(session.getState().plan);
+    if (line.length < 2) return;
+    onViewTaken();
+    if (new URLSearchParams(window.location.search).has('lat')) return;
+    const [lons, lats] = [line.map((p) => p[0]), line.map((p) => p[1])];
+    map.fitBounds(
+      [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
+      { padding: 60, maxZoom: 15, animate: false },
+    );
+  }, [map, opening, session, onViewTaken]);
+
+  // ── Keyboard ─────────────────────────────────────────────────────────────
+  const removeSelected = useCallback(() => {
+    if (selected !== null) void session.remove(selected);
+    setSelected(null);
+  }, [selected, session]);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement | null)?.tagName ?? '')) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) session.redo(); else session.undo();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') removeSelected();
+      else if (e.key === 'Escape') setSelected(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [session, removeSelected]);
+
+  // ── Taking it away ───────────────────────────────────────────────────────
+  const km = Math.round(lineMetres(planLine(plan)) / 1000);
+  const suggestedName = state.name || t(isLoop(plan) ? 'planner.loopName' : 'planner.defaultName', { km });
+
+  const downloadGpx = () => {
+    const file = new Blob([planToGpx(suggestedName, sport, withAltitudes(planLine(plan), null))], { type: 'application/gpx+xml' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = gpxFileName(suggestedName);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  };
+
+  const logIn = () => {
+    keep();
+    router.push(`/?redirect=${encodeURIComponent(`/map?tracer=${state.route?.id ?? routeId ?? '1'}`)}`);
+  };
+
+  const saveAs = async (name: string) => {
+    if (!getToken()) { logIn(); return; }
+    setSave({ status: 'saving' });
+    const content = { ...session.getState(), name };
+    const result = await saveRoute(content, { altitudes: null, climb: null, surface: null });
+    if (result.status === 'login') { logIn(); return; }
+    if (result.status === 'saved') {
+      attach(result.route, name, content.plan);
+      onSaved(result.route.id);
+    }
+    setSave(result.status === 'refused' ? result : { status: result.status });
+  };
+
+  return (
+    <PlannerPanel
+      state={state}
+      opening={opening}
+      restored={restored}
+      selected={plan.points.findIndex((p) => p.id === selected)}
+      suggestedName={suggestedName}
+      save={save}
+      onRetry={retry}
+      onClose={() => { keep(); onClose(); }}
+      onSport={(next) => session.setSport(next)}
+      onFollow={(follow) => session.setFollow(follow)}
+      onPick={(option) => session.pick(option)}
+      onUndo={() => session.undo()}
+      onRedo={() => session.redo()}
+      onBackToStart={() => { void session.backToStart(); }}
+      onReverse={() => { void session.reverse(); }}
+      onClear={() => { setSelected(null); setSave({ status: 'idle' }); session.clear(); }}
+      onRemoveSelected={removeSelected}
+      onUnselect={() => setSelected(null)}
+      onDownload={downloadGpx}
+      onSave={saveAs}
+      onLogIn={logIn}
+    />
+  );
+}

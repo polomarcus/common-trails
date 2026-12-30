@@ -45,6 +45,9 @@ export interface MapToolbarProps {
 
   // Mode toggles
   exploreMode: boolean;
+  /** A route is being drawn. */
+  drawing: boolean;
+  onDraw: () => void;
   setExploreMode: React.Dispatch<React.SetStateAction<boolean>>;
 
   // User menu
@@ -82,7 +85,7 @@ export default function MapToolbar(props: MapToolbarProps) {
     basemapKey, setBasemapKey,
     layersMenuRef,
     heatmapSport, setHeatmapSport, heatmapDays, setHeatmapDays, dfciCount,
-    exploreMode, setExploreMode,
+    exploreMode, setExploreMode, drawing, onDraw,
     showUserMenu, setShowUserMenu, userEmail,
     handleLogout, setShowImportModal,
     setShowExportModal,
@@ -129,9 +132,12 @@ export default function MapToolbar(props: MapToolbarProps) {
           .map-toolbar .mt-brand { font-size: 12px !important; }
           .map-toolbar .mt-search { display: block !important; flex: 1 1 160px; min-width: 0; }
           .map-toolbar .mt-account-label { display: none; }
+        }
+        /* One line up to here: the long button labels pushed the account button out. */
+        @media (max-width: 1360px) {
           .map-toolbar .mt-label-long { display: none; }
         }
-        @media (min-width: 641px) {
+        @media (min-width: 1361px) {
           .map-toolbar .mt-label-short { display: none; }
         }
         /* Tablet widths: the one-line toolbar has no room for one more link
@@ -526,6 +532,22 @@ export default function MapToolbar(props: MapToolbarProps) {
       </div>
 
       <span className="mt-hide-mobile" style={{ color: '#e0e0e0', fontSize: 14 }}>|</span>
+
+      {/* Draw a route by following the traces */}
+      <button
+        type="button"
+        onClick={onDraw}
+        aria-pressed={drawing}
+        data-testid="map-draw-btn"
+        style={{
+          padding: '3px 10px', borderRadius: 5, border: '1px solid #1a4731',
+          background: drawing ? '#fff' : '#1a4731', color: drawing ? '#1a4731' : '#fff',
+          cursor: 'pointer', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0,
+        }}
+      >
+        <span className="mt-label-long">{t('map.toolbar.draw')}</span>
+        <span className="mt-label-short">{t('map.toolbar.drawShort')}</span>
+      </button>
 
       {/* Explore mode toggle — read-only heatmap inspection */}
       <button
