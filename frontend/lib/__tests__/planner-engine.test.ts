@@ -94,10 +94,20 @@ describe('proposals', () => {
     expect(proposeLegs(graph([TRACK], 'route'), at(-2000, 0), at(2000, 0), 1)).toHaveLength(1);
   });
 
+  it('a busy way that is too long does not hide a quiet shorter one', () => {
+    const busy: Way = { ...roadAt(1700), route: 15 };
+    const quiet: Way = { ...roadAt(-900), route: 1 };
+    const ways = proposeLegs(graph([{ ...DIRECT, route: 9, offroad: 0 }, busy, quiet], 'route'), at(-2000, 0), at(2000, 0), 3);
+    expect(ways.map((way) => Math.round(northOf(way.line)[way === ways[0] ? 1 : 0] / 100))).toEqual([0, -9]);
+  });
+
   it('but not at any price: gravel bikes ride good roads too', () => {
     // 30 % longer: the direct way comes first, the other one is still offered.
     const ways = proposeLegs(graph([TRACK, roadAt(600)], 'route'), at(-2000, 0), at(2000, 0), 3);
     expect(ways.map((way) => Math.round(northOf(way.line)[1] / 100))).toEqual([0, 6]);
+    // Also when it is over 1.5 times as long, which rules out any other way: tracks cost up to 2 times more.
+    const far = proposeLegs(graph([TRACK, roadAt(1500)], 'route'), at(-2000, 0), at(2000, 0), 3);
+    expect(far.map((way) => Math.round(northOf(way.line)[1] / 100))).toEqual([0, 15]);
   });
 
   it('take off-road riders along the path rather than the road beside it', () => {

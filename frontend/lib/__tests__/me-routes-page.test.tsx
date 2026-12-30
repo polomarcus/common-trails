@@ -23,7 +23,8 @@ import type { MyRoute } from '@/lib/my-routes';
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 const DAY = 24 * 60 * 60 * 1000;
-const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
+const NOW = Date.now(); // once: routes of the same age keep their order
+const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 const json = (body: unknown, status = 200) => new Response(status === 204 ? null : JSON.stringify(body), { status });
 
 let db: MyRoute[];

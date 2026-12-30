@@ -220,9 +220,10 @@ export class PlannerSession {
   private go(from: Step[], to: Step[]): void {
     const step = from.pop();
     if (!step) return;
+    const sportBefore = from === this.future ? this.state.sport : null; // done again: said again
     to.push({ plan: this.state.plan, identity: step.identity && this.identity(), sport: step.sport && this.state.sport });
     if (step.identity) this.drawing++;
-    this.set({ plan: step.plan, notice: null, dirty: true, ...(step.sport && { sport: step.sport }), ...step.identity });
+    this.set({ plan: step.plan, notice: null, dirty: true, ...(step.sport && { sport: step.sport, sportBefore }), ...step.identity });
   }
 
   /** Starts another drawing. "Undo" brings this one back whole, with its route. */

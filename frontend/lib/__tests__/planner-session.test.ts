@@ -73,7 +73,7 @@ describe('edits', () => {
     session.undo();
     expect(session.getState()).toMatchObject({ sport: 'route', sportBefore: null, plan });
     session.redo();
-    expect(session.getState().sport).toBe('offroad');
+    expect(session.getState()).toMatchObject({ sport: 'offroad', sportBefore: 'route' }); // said again
     session.undo();
     session.undo(); // the steps before it are not touched
     expect(norths(session)).toEqual([0]);
