@@ -1091,7 +1091,7 @@ const fr: Translations = {
   'planner.facts.unpaved': 'Chemin',
   'planner.facts.trail': 'Sentier ou piste, sol non précisé',
   'planner.facts.unknown': 'Inconnu',
-  'planner.facts.offRoad': '{n} % de chemins',
+  'planner.facts.offRoad': '{n} % chemins',
   'planner.toDevice': 'Le mettre sur ma montre ou mon GPS',
   'planner.follow': 'Suivre les traces',
   'planner.followOn': 'Le tracé n’utilise que des chemins déjà parcourus dans ce sport.',

@@ -125,6 +125,8 @@ describe('edits', () => {
     void session.append(at(0, 2000), 60);
     await settle();
     void session.append(at(0, 4000), 60);
+    await new Promise((r) => setTimeout(r, 0)); // the search has started, on the first way
+    expect(session.getState().busy).toBe(true);
     session.pick(1);
     expect(session.getState().plan.legs[0]).toBe(answers[0][1]); // at once
     await settle();

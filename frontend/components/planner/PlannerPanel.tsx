@@ -392,18 +392,16 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 /** What tells two proposals apart, besides the distance. */
 function OptionFacts({ facts, sport }: { facts: LineFacts | undefined; sport: PlannerSport }) {
   const t = useT();
-  if (!facts) return null;
-  const { relief, surface } = facts;
+  const { relief = null, surface = null } = facts ?? {};
   const offRoad = surface && surface.pct.unknown < 50 ? surface.pct.unpaved + surface.pct.trail : null;
+  // Two lines from the start: a button must not grow under a finger about to tap it.
   return (
     <>
-      {relief && <span style={{ display: 'block' }}>↗ {Math.round(relief.ascentM)} m</span>}
-      {offRoad !== null && (
-        // On a road bike this decides between two ways.
-        <span style={{ display: 'block', ...(sport === 'route' && offRoad >= 15 ? { color: '#b45309', fontWeight: 700 } : {}) }}>
-          {t('planner.facts.offRoad', { n: offRoad })}
-        </span>
-      )}
+      <span style={{ display: 'block' }}>{relief ? `↗ ${Math.round(relief.ascentM)} m` : '\u00a0'}</span>
+      {/* On a road bike this decides between two ways. */}
+      <span style={{ display: 'block', ...(sport === 'route' && offRoad !== null && offRoad >= 15 ? { color: '#b45309', fontWeight: 700 } : {}) }}>
+        {offRoad === null ? '\u00a0' : t('planner.facts.offRoad', { n: offRoad })}
+      </span>
     </>
   );
 }

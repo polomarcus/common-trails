@@ -1090,7 +1090,7 @@ const en: Translations = {
   'planner.facts.unpaved': 'Unpaved',
   'planner.facts.trail': 'Path or track, ground not recorded',
   'planner.facts.unknown': 'Unknown',
-  'planner.facts.offRoad': '{n}% off tarmac',
+  'planner.facts.offRoad': '{n}% unpaved',
   'planner.toDevice': 'Put it on my watch or GPS',
   'planner.follow': 'Follow the traces',
   'planner.followOn': 'The route only uses paths already taken in this sport.',

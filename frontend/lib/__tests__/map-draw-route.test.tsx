@@ -363,6 +363,44 @@ describe('drawing a route on /map', () => {
     await click('planner-close');
     expect([trails(), mine()]).toEqual(before);
     expect($('toggle-explore-mode')!.textContent).toContain('🔍 Mode exploration');
+    // A heatmap switched off is needed to draw, then off again.
+    const heatmap = async () => {
+      if (!$('toggle-heatmap')) await click('map-layers-btn'); // the menu closes when drawing starts
+      return $('toggle-heatmap')!.querySelector('input')!;
+    };
+    await click('toggle-explore-mode');
+    const box = await heatmap();
+    await act(async () => { box.click(); });
+    expect((await heatmap()).checked).toBe(false);
+    await click('map-draw-btn');
+    expect((await heatmap()).checked).toBe(true);
+    await click('planner-close');
+    expect((await heatmap()).checked).toBe(false);
+  });
+
+  it('never leaves for the home area once a point is placed', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    let answer = () => {};
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (!String(input).includes('/me/activities')) return real(input, init);
+      await new Promise<void>((resolve) => { answer = resolve; }); // a long list of rides
+      return json({ type: 'FeatureCollection', features: [0, 1].map((id) => ({
+        type: 'Feature', properties: { id: `a-${id}`, sport: 'gravel' },
+        geometry: { type: 'LineString', coordinates: [at(90_000, 0), at(91_000, 0)] } })) });
+    });
+    await openMap('?tracer=1');
+    await tap(0, 0);
+    await act(async () => { answer(); });
+    await calm();
+    expect(fake.jumps).toEqual([]);
+    // Without a point, the map does open there.
+    await leave();
+    localStorage.removeItem('cc_planner:new');
+    await openMap('?tracer=1');
+    await act(async () => { answer(); });
+    await calm();
+    expect(fake.jumps).toHaveLength(1);
   });
 
   it('the drawing is found again after a reload', async () => {
