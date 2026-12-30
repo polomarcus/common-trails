@@ -17,6 +17,9 @@ services:
       retries: 10
 
   backend:
+    # CI names an image already built (.github/actions/backend-image); otherwise
+    # compose builds and names its own.
+    image: ${BACKEND_IMAGE:-}
     build:
       context: ./backend
       dockerfile: Dockerfile

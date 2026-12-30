@@ -189,23 +189,14 @@ heatmap-status:
 logs:
 	docker compose logs -f
 
-## Run backend tests (pytest, fast subset) — uses .env.test with TEST_MODE=true.
-## `-m "not slow"` skips ~277 tests that exercise full-DB scans / publish loops;
-## those are designed for clean fixture data and OOM the container against the
-## ~4.5 M heat_edges in dev DB. See `make test-slow` to opt back in (against a
-## fresh DB or with PYTEST_MAX_HEAT_EDGES=10000 to skip auto-trigger).
+## Run the backend tests CI runs, in throwaway containers (4 workers, one database
+## each). Never touches the dev stack. One file: scripts/test-backend.sh tests/test_x.py
 test:
-	docker compose --env-file .env.test up -d
-	docker compose exec backend pytest -q -m "not slow"
-	docker compose down
+	scripts/test-backend.sh
 
-## Run the slow-marked tests too (full publish loops, prod-sized perf checks).
-## Expect OOM-kill if run against a dev DB with > ~10 k heat_edges. Ideally
-## reset dev DB first: docker compose down -v && docker compose up -d
+## The timing tests (`slow`): alone, in one process, on a quiet machine.
 test-slow:
-	docker compose --env-file .env.test up -d
-	docker compose exec backend pytest -q
-	docker compose down
+	WORKERS=0 scripts/test-backend.sh -m slow
 
 ## Full import of a REAL export (Strava / Garmin .zip) through the real drain,
 ## in THROWAWAY containers (internal network, no host port, DB deleted on exit).
