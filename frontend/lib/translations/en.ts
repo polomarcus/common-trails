@@ -996,6 +996,8 @@ const en: Translations = {
   'map.importing': 'Importing…',
   'map.imported': 'Imported',
   'map.importError': 'Import failed — please retry.',
+  'map.importRefused': 'File refused: {reason}.',
+  'map.importedUndated': 'Saved to “My heatmap” only. With no valid date (planned route?), this trace does not appear on the common map.',
   'map.dropSportLabel': 'Sport of this trace:',
   'map.dropSportRequired': 'Choose the sport before importing.',
   'map.dropIgnored': '{count} file(s) ignored: only one .gpx file can be dropped on the map.',

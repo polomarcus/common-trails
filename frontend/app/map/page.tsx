@@ -9,7 +9,7 @@ import { useI18n } from '@/lib/i18n';
 import { buildFilesConsentFields } from '@/lib/strava-archive-consent';
 import { addMapSourcesAndLayers, wireMapEventHandlers } from '@/lib/init-map-layers';
 import { trace as perfTrace } from '@/lib/perf-trace';
-import { type GpxPreviewData, waypointsToGpx, parseGpxFile } from '@/lib/gpx-utils';
+import { type GpxPreviewData, parseGpxFile } from '@/lib/gpx-utils';
 import { BASEMAPS } from '@/lib/basemap-styles';
 import { ImportModal } from '@/components/map/MapModals';
 import ExportHeatmapModal from '@/components/ExportHeatmapModal';
@@ -52,6 +52,11 @@ const IS_OFFLINE = process.env.NEXT_PUBLIC_MAP_OFFLINE === 'true';
 // (kept untouched — it optional-chains every removed source).
 const EMPTY_VARIANTS: never[] = [];
 const EMPTY_VARIANT_IDS = new Set<string>();
+
+/** Where the import of the dropped .gpx stands. 'undated' = stored, but private
+ * only (no date → a planned route, see backend provenance.py). 'out_of_scope' |
+ * 'too_dense' = refused for good: worded by `strava.reason.*`, no "retry". */
+type GpxImport = 'idle' | 'importing' | 'done' | 'undated' | 'error' | 'out_of_scope' | 'too_dense';
 
 /** The address already says where to look: a position, or a route to fit. */
 function opensOnAPlace(search: string): boolean {
@@ -148,10 +153,16 @@ export default function MapPage() {
 
   // GPX drag & drop preview (contribution path — parse a dropped .gpx, preview,
   // then upload to /gpx/upload). Independent of the removed route editor.
-  const [gpxPreview, setGpxPreview] = useState<GpxPreviewData | null>(null);
+  // ``file`` is the dropped file itself: THAT is what gets uploaded, never a GPX
+  // rebuilt from the preview (its dates are what puts a ride on the common map).
+  const [gpxPreview, setGpxPreview] = useState<(GpxPreviewData & { file: File }) | null>(null);
   // In-map GPX-preview import feedback (was silent: no success/error, double-
-  // submittable). 'idle' | 'importing' | 'done' | 'error'.
-  const [gpxImport, setGpxImport] = useState<'idle' | 'importing' | 'done' | 'error'>('idle');
+  // submittable).
+  const [gpxImport, setGpxImport] = useState<GpxImport>('idle');
+  const gpxRefused = gpxImport === 'out_of_scope' || gpxImport === 'too_dense';
+  // The file on screen NOW: another one can be dropped while an import is in
+  // flight, and must not be shown (nor closed) as if it were the imported one.
+  const gpxFileRef = useRef<File | null>(null);
   const [gpxDragOver, setGpxDragOver] = useState(false);
   // Sport of the dropped trace — REQUIRED, no preselection (a silent "VTT"
   // default mislabelled road rides in the common heatmap).
@@ -675,6 +686,7 @@ export default function MapPage() {
 
       {/* ── Map + overlays ── */}
       <div
+        data-testid="map-drop-zone"
         style={{ flex: 1, position: 'relative' }}
         onDragOver={(e) => {
           // Only react to OS file drags. Internal drags would otherwise paint
@@ -703,7 +715,8 @@ export default function MapPage() {
             if (!data) return;
             setGpxSport(null);
             setGpxImport('idle');
-            setGpxPreview(data);
+            gpxFileRef.current = file;
+            setGpxPreview({ ...data, file });
             // Fit map to GPX bounds
             const m = mapInstance as any;
             if (m?.fitBounds) {
@@ -794,97 +807,112 @@ export default function MapPage() {
               >&times;</button>
             </div>
             <ElevationProfile coords={gpxPreview.coords as number[][]} width={340} height={64} />
-            <div data-testid="gpx-drop-sport" style={{ marginTop: 10 }}>
-              <div style={{ fontSize: 11.5, color: '#4b5563', fontWeight: 600, marginBottom: 5 }}>
-                {t('map.dropSportLabel')}
+            {gpxImport === 'undated' ? (
+              <p data-testid="gpx-drop-undated" role="status" style={{ color: '#92400e', fontSize: 12, margin: '10px 0 0' }}>
+                {t('map.importedUndated')}
+              </p>
+            ) : (<>
+              <div data-testid="gpx-drop-sport" style={{ marginTop: 10 }}>
+                <div style={{ fontSize: 11.5, color: '#4b5563', fontWeight: 600, marginBottom: 5 }}>
+                  {t('map.dropSportLabel')}
+                </div>
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                  {(['road', 'gravel', 'mtb', 'offroad', 'running'] as const).map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      data-testid={`gpx-drop-sport-${s}`}
+                      aria-pressed={gpxSport === s}
+                      onClick={() => setGpxSport(s)}
+                      style={{
+                        padding: '3px 10px', borderRadius: 14, fontSize: 11.5, cursor: 'pointer',
+                        border: gpxSport === s ? '1px solid #7c3aed' : '1px solid #e5e7eb',
+                        background: gpxSport === s ? '#7c3aed' : '#f9fafb',
+                        color: gpxSport === s ? '#fff' : '#4b5563',
+                        fontWeight: gpxSport === s ? 700 : 500,
+                      }}
+                    >
+                      {t(`sport.${s}`)}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                {(['road', 'gravel', 'mtb', 'offroad', 'running'] as const).map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    data-testid={`gpx-drop-sport-${s}`}
-                    aria-pressed={gpxSport === s}
-                    onClick={() => setGpxSport(s)}
-                    style={{
-                      padding: '3px 10px', borderRadius: 14, fontSize: 11.5, cursor: 'pointer',
-                      border: gpxSport === s ? '1px solid #7c3aed' : '1px solid #e5e7eb',
-                      background: gpxSport === s ? '#7c3aed' : '#f9fafb',
-                      color: gpxSport === s ? '#fff' : '#4b5563',
-                      fontWeight: gpxSport === s ? 700 : 500,
-                    }}
-                  >
-                    {t(`sport.${s}`)}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-              <button
-                disabled={gpxImport === 'importing' || gpxSport === null}
-                title={gpxSport === null ? t('map.dropSportRequired') : undefined}
-                onClick={async () => {
-                  if (!gpxSport) return;
-                  const tok = getToken();
-                  if (!tok) {
-                    router.push('/?redirect=/map');
-                    return;
-                  }
-                  setGpxImport('importing');
-                  // Build a minimal GPX string and upload as a contribution
-                  const gpxStr = waypointsToGpx(
-                    gpxPreview.coords.map(c => [c[0], c[1]] as [number, number]),
-                    gpxPreview.name,
-                  );
-                  const blob = new Blob([gpxStr], { type: 'application/gpx+xml' });
-                  const form = new FormData();
-                  form.append('file', blob, `${gpxPreview.name}.gpx`);
-                  form.append('sport', gpxSport);
-                  form.append('contribute_heatmap', 'true');
-                  // ODbL consent: importing IS the consent act — send the standard
-                  // wording so the backend records the audit row and actually
-                  // publishes (no consent ⇒ ingested personal-only).
-                  const consentFields = buildFilesConsentFields(
-                    t('strava.archive.consentLabel'), locale, null,
-                  );
-                  for (const [k, v] of Object.entries(consentFields)) form.append(k, v);
-                  try {
-                    const res = await fetch(`${API_URL}/gpx/upload`, {
-                      method: 'POST', credentials: 'include', body: form,
-                    });
-                    if (res.ok || res.status === 202) {
-                      // Show a brief "imported ✓" before closing so the import
-                      // isn't a silent no-op (the panel used to just vanish).
-                      setGpxImport('done');
-                      setTimeout(() => { setGpxPreview(null); setGpxImport('idle'); }, 1800);
-                    } else {
-                      setGpxImport('error');
+              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                <button
+                  data-testid="gpx-drop-import"
+                  disabled={gpxImport === 'importing' || gpxSport === null}
+                  title={gpxSport === null ? t('map.dropSportRequired') : undefined}
+                  onClick={async () => {
+                    if (!gpxSport) return;
+                    const tok = getToken();
+                    if (!tok) {
+                      router.push('/?redirect=/map');
+                      return;
                     }
-                  } catch { setGpxImport('error'); }
-                }}
-                style={{
-                  flex: 1, padding: '7px 0', borderRadius: 8, border: 'none',
-                  background: gpxImport === 'done' ? '#16a34a' : gpxImport === 'error' ? '#dc2626' : '#7c3aed',
-                  color: '#fff', fontWeight: 600, fontSize: 12,
-                  cursor: gpxImport === 'importing' ? 'wait' : gpxSport === null ? 'not-allowed' : 'pointer',
-                  opacity: gpxImport === 'importing' ? 0.7 : gpxSport === null ? 0.45 : 1,
-                }}
-              >
-                {gpxImport === 'importing' ? t('map.importing')
-                  : gpxImport === 'done' ? `✓ ${t('map.imported')}`
-                  : t('map.import')}
-              </button>
-            </div>
-            {gpxSport === null && (
-              <p data-testid="gpx-drop-sport-hint" style={{ color: '#b45309', fontSize: 11.5, margin: '6px 0 0', textAlign: 'center' }}>
-                {t('map.dropSportRequired')}
-              </p>
-            )}
-            {gpxImport === 'error' && (
-              <p style={{ color: '#dc2626', fontSize: 11.5, margin: '8px 0 0', textAlign: 'center' }}>
-                {t('map.importError')}
-              </p>
-            )}
+                    setGpxImport('importing');
+                    const { file } = gpxPreview;
+                    const show = (outcome: GpxImport) => {
+                      if (gpxFileRef.current === file) setGpxImport(outcome);
+                    };
+                    const form = new FormData();
+                    form.append('file', file);
+                    form.append('sport', gpxSport);
+                    form.append('contribute_heatmap', 'true');
+                    // ODbL consent: importing IS the consent act — send the standard
+                    // wording so the backend records the audit row and actually
+                    // publishes (no consent ⇒ ingested personal-only).
+                    const consentFields = buildFilesConsentFields(
+                      t('strava.archive.consentLabel'), locale, null,
+                    );
+                    for (const [k, v] of Object.entries(consentFields)) form.append(k, v);
+                    try {
+                      const res = await fetch(`${API_URL}/gpx/upload`, {
+                        method: 'POST', credentials: 'include', body: form,
+                      });
+                      const answer = await res.json().catch(() => null);
+                      if (res.ok && answer?.undated === true) {
+                        // Stays up until closed: not a contribution to the map.
+                        show('undated');
+                      } else if (res.ok) {
+                        // Show a brief "imported ✓" before closing so the import
+                        // isn't a silent no-op (the panel used to just vanish).
+                        show('done');
+                        setTimeout(() => {
+                          if (gpxFileRef.current === file) { setGpxPreview(null); setGpxImport('idle'); }
+                        }, 1800);
+                      } else if (answer?.detail?.code === 'GPX_TYPE_OUT_OF_SCOPE') {
+                        show('out_of_scope');
+                      } else {
+                        show(res.status === 413 ? 'too_dense' : 'error');
+                      }
+                    } catch { show('error'); }
+                  }}
+                  style={{
+                    flex: 1, padding: '7px 0', borderRadius: 8, border: 'none',
+                    background: gpxImport === 'done' ? '#16a34a' : gpxImport === 'error' || gpxRefused ? '#dc2626' : '#7c3aed',
+                    color: '#fff', fontWeight: 600, fontSize: 12,
+                    cursor: gpxImport === 'importing' ? 'wait' : gpxSport === null ? 'not-allowed' : 'pointer',
+                    opacity: gpxImport === 'importing' ? 0.7 : gpxSport === null ? 0.45 : 1,
+                  }}
+                >
+                  {gpxImport === 'importing' ? t('map.importing')
+                    : gpxImport === 'done' ? `✓ ${t('map.imported')}`
+                    : t('map.import')}
+                </button>
+              </div>
+              {gpxSport === null && (
+                <p data-testid="gpx-drop-sport-hint" style={{ color: '#b45309', fontSize: 11.5, margin: '6px 0 0', textAlign: 'center' }}>
+                  {t('map.dropSportRequired')}
+                </p>
+              )}
+              {(gpxImport === 'error' || gpxRefused) && (
+                <p data-testid="gpx-drop-error" style={{ color: '#dc2626', fontSize: 11.5, margin: '8px 0 0', textAlign: 'center' }}>
+                  {gpxRefused
+                    ? t('map.importRefused', { reason: t(`strava.reason.${gpxImport}`) })
+                    : t('map.importError')}
+                </p>
+              )}
+            </>)}
           </div>
         )}
 

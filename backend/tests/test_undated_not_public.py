@@ -129,6 +129,37 @@ def test_undated_activity_is_private_only(client, monkeypatch):
         _delete_user_rows(user_id)
 
 
+@pytest.mark.parametrize("test_mode", [True, False])
+@pytest.mark.parametrize(
+    ("time_tag", "undated"),
+    [
+        ("<time>2024-03-02T07:30:00Z</time>", False),
+        ("", True),
+        ("<time>1970-01-01T00:00:00Z</time>", True),  # wrong device clock: date dropped
+    ],
+)
+def test_gpx_upload_says_when_the_trace_is_undated(client, monkeypatch, test_mode, time_tag, undated):
+    """``/gpx/upload`` answers 202 "created" for an undated file too: ``undated``
+    is what lets /map say it is not a contribution to the public map."""
+    user_id, headers = _register(client)  # needs TEST_MODE
+    monkeypatch.setattr("app.config.TEST_MODE", test_mode)
+    monkeypatch.setattr("app.api.gpx_upload.request_community_rebuild", lambda: "queued")
+    try:
+        resp = client.post(
+            "/gpx/upload", headers=headers,
+            files={"file": ("t.gpx", _untimed_gpx(_LON).replace(b"</ele>", b"</ele>" + time_tag.encode()),
+                            "application/gpx+xml")},
+            data={"sport": "gravel", "contribute_heatmap": "true",
+                  "consent_version": "v-test", "consent_text": "ODbL ok", "locale": "fr"},
+        )
+        assert resp.status_code == 202, resp.text
+        assert resp.json()["undated"] is undated
+        if not test_mode:
+            assert resp.json()["heatmap_status"] == ("skipped" if undated else "queued")
+    finally:
+        _delete_user_rows(user_id)
+
+
 # ── Date at ingest: activities.csv fallback ────────────────────────────────
 
 

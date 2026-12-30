@@ -1,5 +1,5 @@
 /**
- * GPX parsing and export utilities.
+ * GPX parsing utilities.
  * Extracted from map/page.tsx for reuse and testability.
  */
 import { haversineKmScalar } from '@/lib/map-utils';
@@ -31,35 +31,6 @@ export const ANNOTATION_ICONS: { key: string; emoji: string; labelKey: string }[
 export const ANNOTATION_EMOJI_MAP: Record<string, string> = Object.fromEntries(
   ANNOTATION_ICONS.map(i => [i.key, i.emoji]),
 );
-
-// ── GPX export ─────────────────────────────────────────────────────────────
-
-/** Build a minimal GPX string from an ordered list of [lon, lat] waypoints.
- *  Optionally includes annotations as <wpt> elements. */
-export function waypointsToGpx(
-  pts: [number, number][],
-  name = 'Mon itinéraire',
-  gpxAnnotations: { lon: number; lat: number; icon: string; text: string | null }[] = [],
-): string {
-  const trkpts = pts
-    .map(([lon, lat]) => `      <trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"></trkpt>`)
-    .join('\n');
-  const wpts = gpxAnnotations.map(a => {
-    const emoji = ANNOTATION_EMOJI_MAP[a.icon] || '';
-    const wptName = `${emoji} ${a.text || a.icon}`.trim().replace(/&/g, '&amp;').replace(/</g, '&lt;');
-    return `  <wpt lat="${a.lat.toFixed(6)}" lon="${a.lon.toFixed(6)}"><name>${wptName}</name><type>${a.icon}</type></wpt>`;
-  }).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="CHEMINS COMMUNS" xmlns="http://www.topografix.com/GPX/1/1">
-${wpts}
-  <trk>
-    <name>${name}</name>
-    <trkseg>
-${trkpts}
-    </trkseg>
-  </trk>
-</gpx>`;
-}
 
 // ── GPX parsing ────────────────────────────────────────────────────────────
 
