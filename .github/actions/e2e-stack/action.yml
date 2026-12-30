@@ -19,8 +19,11 @@ runs:
       # request: it can start while the site is being built.
       run: |
         mkdir -p backend/static-frontend/_next
+        # WebKit on Linux keeps no `Secure` cookie on an http address, even localhost.
+        if [ "$BROWSER" = webkit ]; then export ENV=development; fi
         docker compose -f docker-compose.backend.yml up -d
       env:
+        BROWSER: ${{ inputs.browser }}
         TEST_MODE: "true"
         JWT_SECRET: "ci-test-secret"
         FRONTEND_URL: "http://localhost:8787"
