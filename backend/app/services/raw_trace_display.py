@@ -1727,7 +1727,7 @@ def export_raw_geojson(db, path: str, points_path: str | None = None,
                         sub, sid, deg, pass_by_cell, users_by_cell, cap,
                         log_norm, sport, stride_m, fpts)
                 if network_runs is not None:
-                    network_runs.add(aid, user_id, sport, sub)
+                    network_runs.add(aid, user_id, sport, _strip_interpolated(sub))
                 # Split the sub-run into local-count PIECES (a quiet stretch must
                 # NOT inherit a distant junction's pass_count / brightness).
                 # pass_count = passes (distinct activities); user_count =

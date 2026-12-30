@@ -26,9 +26,10 @@ log = logging.getLogger(__name__)
 NETWORK_FILE_NAME = "trace-network.bin"
 
 # Ceilings far above need: 10 M synthetic points (3.3 M nodes) took 1.5 GB and 1.5 to
-# 3 min on a laptop. Past them the child fails alone, not the whole job with it.
+# 3 min on a laptop. Past them the child fails alone, not the whole job with it; the
+# map waits for it, hence not longer.
 MAX_MEMORY_BYTES = 4 * 1024**3
-MAX_SECONDS = 20 * 60
+MAX_SECONDS = 8 * 60
 
 
 def network_enabled() -> bool:

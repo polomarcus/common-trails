@@ -382,7 +382,8 @@ def _check_route_quota(db: Session, user_id: str, added_bytes: int, replaced: Ro
     if replaced is None and count >= MAX_ROUTES_PER_USER:
         raise HTTPException(409, f"Limite atteinte : {MAX_ROUTES_PER_USER} itinéraires par compte")
     if stored + added_bytes > MAX_ROUTE_BYTES_PER_USER:
-        raise HTTPException(409, "Limite atteinte : vos itinéraires occupent trop de place")
+        raise HTTPException(409, "Limite atteinte : tes itinéraires occupent trop de place. "
+                                 f"Un itinéraire supprimé libère la sienne après {RESTORE_DAYS} jours.")
 
 
 def _check_history_quota(db: Session, user_id: str, geometry_geojson: str | None) -> None:
@@ -767,7 +768,7 @@ async def update_route(
     # The schema's defaults are those of a creation (public, road).
     for field in body.model_fields_set & {"name", "description", "sport", "visibility"}:
         setattr(route, field, getattr(body, field))
-    if body.status in ("draft", "published"):
+    if "status" in body.model_fields_set and body.status in ("draft", "published"):
         route.status = body.status
     if body.geometry_geojson is not None:
         if body.geometry_geojson != current_geometry(db, route):
@@ -1040,10 +1041,13 @@ async def create_tag(
 @router.get("/routes/{route_id}/forks", response_model=list[RouteOut])
 async def list_forks(
     route_id: str,
+    current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[RouteOut]:
     """Return all public forks (variants) of a route."""
-    _get_route_or_404(db, route_id)
+    route = _get_route_or_404(db, route_id)
+    if route.visibility == "private" and (current_user is None or route.owner_id != current_user.user_id):
+        raise HTTPException(status_code=404, detail="Route not found")
     forks = db.query(Route).filter(
         Route.forked_from_id == route_id,
         Route.visibility == "public",

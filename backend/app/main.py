@@ -809,7 +809,9 @@ def _apply_security_headers(request, response) -> None:
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     ct = response.headers.get("content-type", "")
-    if "Content-Security-Policy" not in response.headers:
+    # A 304 has no content type to choose by, and its headers replace those of the copy
+    # the browser kept: a script would inherit the policy of the API.
+    if "Content-Security-Policy" not in response.headers and response.status_code != 304:
         response.headers["Content-Security-Policy"] = (
             _HTML_CSP if "text/html" in ct else _SCRIPT_CSP if "javascript" in ct else _API_CSP
         )

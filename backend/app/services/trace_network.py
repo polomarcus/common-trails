@@ -41,8 +41,13 @@ GROUP_OF_SPORT = {"road": ROUTE, "gravel": OFFROAD, "mtb": OFFROAD, "offroad": O
 STEP_M = 20.0  # spacing of the points along a ride, hence of the nodes along a path
 MAX_LATERAL_M = 12.0  # GPS noise: two passes this close, same axis, are one path
 MAX_ALONG_M = STEP_M * 0.6
-MIN_AXIS_COS = math.cos(math.radians(35))
+MIN_AXIS_COS = math.cos(math.radians(25))
 ANCHOR_SAMPLES = 60  # passes averaged into a node's position
+MAX_GAP_M = 300.0  # nothing recorded for longer than this: nobody knows the way in between
+# A ride that comes back beside itself within this many steps, the other way, is on the
+# next leg of a hairpin road, not on the same path: melting them would cut the hairpin.
+HAIRPIN_STEPS = (4, 30)
+FOLLOW_BONUS_M = 4.0  # between two parallel paths, stay on the one the ride follows
 CONTRIBUTORS_COUNTED = 16  # distinct contributors remembered per node and group
 
 _REACH_M = math.hypot(MAX_LATERAL_M, MAX_ALONG_M)  # no match beyond
@@ -81,6 +86,18 @@ def resample(run: Sequence[Sequence[float]], step_m: float = STEP_M) -> list[Poi
     return [(lon0 + x / kx, lat0 + y / _M_PER_DEG_LAT) for x, y in out]
 
 
+def recorded_parts(run: Sequence[Sequence[float]]) -> Iterator[Sequence[Sequence[float]]]:
+    """``run`` cut where nothing was recorded for more than ``MAX_GAP_M``. The map
+    draws a straight line there; an itinerary must not follow it."""
+    start = 0
+    for i, (a, b) in enumerate(itertools.pairwise(run), 1):
+        kx = _M_PER_DEG_LAT * math.cos(math.radians(a[1]))
+        if math.hypot((b[0] - a[0]) * kx, (b[1] - a[1]) * _M_PER_DEG_LAT) > MAX_GAP_M:
+            yield run[start:i]
+            start = i
+    yield run[start:]
+
+
 # ── Temporary file between the two processes ─────────────────────────────────
 # /tmp is the job's RAM: per run a header, then the zlib'd int32 differences
 # between successive points in 1e-7 degree (~1 cm). About 4 bytes a point.
@@ -113,8 +130,8 @@ class NetworkRunWriter:
             self._give_up()
 
     def add(self, activity_id: object, user_id: object, sport: str, run: Sequence[Sequence[float]]) -> None:
-        """``run``: a masked, gated sub-run. The runs of one activity must follow
-        one another (``iter_masked_runs`` streams activity by activity)."""
+        """``run``: the recorded points of a masked, gated sub-run. The runs of one activity
+        must follow one another (``iter_masked_runs`` streams activity by activity)."""
         group = GROUP_OF_SPORT.get(sport)
         if self._file is None or group is None or len(run) < 2:
             return
@@ -123,10 +140,11 @@ class NetworkRunWriter:
                 self._last_activity = activity_id
                 self._ride += 1
             contributor = self._contributors.setdefault(user_id, len(self._contributors))
-            points = resample(run)
-            if len(points) >= 2:
-                blob = _pack_points(points)
-                self._file.write(_RUN_HEADER.pack(self._ride, contributor, group, len(blob)) + blob)
+            for part in recorded_parts(run):
+                points = resample(part)
+                if len(points) >= 2:
+                    blob = _pack_points(points)
+                    self._file.write(_RUN_HEADER.pack(self._ride, contributor, group, len(blob)) + blob)
         except Exception:  # noqa: BLE001 — see the class docstring
             self._give_up()
 
@@ -188,7 +206,7 @@ class TraceNetwork:
     millions of them.
 
     A point joins the closest node within ``MAX_LATERAL_M`` across and
-    ``MAX_ALONG_M`` along whose axis is within 35° of its own; otherwise it opens
+    ``MAX_ALONG_M`` along whose axis is within 25° of its own; otherwise it opens
     a node. Crossing paths have different axes, hence different nodes: nothing
     links them until a ride turns from one to the other.
     """
@@ -205,6 +223,10 @@ class TraceNetwork:
         self._axis_x = array("f")
         self._axis_y = array("f")
         self._last_ride = array("i")
+        # Where that ride was in its own course (steps), negative when against the axis.
+        self._last_step = array("i")
+        self._step = 0
+        self._ride = -1
         # Per sport group: passes (at most one per ride) and distinct contributors.
         # The first contributor is a column, the others a set: nearly every node has one.
         self._passes = tuple(array("H") for _ in SPORT_GROUPS)
@@ -226,7 +248,10 @@ class TraceNetwork:
         flag_up, flag_down = (ON_FOOT, ON_FOOT) if run.group == RUNNING else (BIKE_FORWARD, BIKE_BACKWARD)
         links = self.links
         previous = -1
+        if run.ride != self._ride:
+            self._ride, self._step = run.ride, 0
         for i, (x, y, band) in enumerate(points):
+            self._step += 1
             # Heading: from the previous point to the next one, within the band.
             before = points[i - 1] if i and points[i - 1][2] == band else points[i]
             after = points[i + 1] if i < last and points[i + 1][2] == band else points[i]
@@ -234,8 +259,11 @@ class TraceNetwork:
             length = math.hypot(ux, uy)
             if length < 1e-6:
                 continue
-            node = self._node_for(x, y, band, ux / length, uy / length)
+            ux, uy = ux / length, uy / length
+            node = self._node_for(x, y, band, ux, uy, previous)
             self._count_pass(node, run)
+            along_axis = self._axis_x[node] * ux + self._axis_y[node] * uy > 0
+            self._last_step[node] = self._step if along_axis else -self._step
             if previous >= 0 and previous != node:
                 if previous < node:
                     key, flag = previous << 32 | node, flag_up
@@ -277,8 +305,9 @@ class TraceNetwork:
         band = math.floor(lat * _BANDS_PER_DEG)
         return lon * self._band_scale(band), lat * _M_PER_DEG_LAT, band
 
-    def _node_for(self, x: float, y: float, band: int, ux: float, uy: float) -> int:
-        """The node of a point heading (ux, uy): the best match, or a new one."""
+    def _node_for(self, x: float, y: float, band: int, ux: float, uy: float, previous: int) -> int:
+        """The node of a point of the current ride heading (ux, uy), after the node
+        ``previous``: the best match, or a new one."""
         anchor_x, anchor_y, axis_x, axis_y = self._anchor_x, self._anchor_y, self._axis_x, self._axis_y
         cells, next_in_cell = self._cells, self._next_in_cell
         # Two bands have two longitude scales: near their boundary, the same x is a place
@@ -286,6 +315,8 @@ class TraceNetwork:
         # of the key, so that a point never joins a node of the band next door.
         parity = band & 1
         rows = range(int((y - _REACH_M) // _CELL_M), int((y + _REACH_M) // _CELL_M) + 1)
+        last_ride, last_step, links = self._last_ride, self._last_step, self.links
+        soonest, latest = HAIRPIN_STEPS
         best = -1
         best_gap = math.inf
         for gx in range(int((x - _REACH_M) // _CELL_M), int((x + _REACH_M) // _CELL_M) + 1):
@@ -294,11 +325,18 @@ class TraceNetwork:
                 node = cells.get(column | (gy & 0xFFFFFFFF), -1)
                 while node >= 0:
                     hx, hy = axis_x[node], axis_y[node]
-                    if abs(hx * ux + hy * uy) >= MIN_AXIS_COS:
+                    turn = hx * ux + hy * uy
+                    if abs(turn) >= MIN_AXIS_COS:
                         dx, dy = x - anchor_x[node], y - anchor_y[node]
                         along, lateral = abs(dx * hx + dy * hy), abs(dx * hy - dy * hx)
                         if along <= MAX_ALONG_M and lateral <= MAX_LATERAL_M:
                             gap = lateral + 0.5 * along
+                            if previous >= 0 and (min(previous, node) << 32 | max(previous, node)) in links:
+                                gap -= FOLLOW_BONUS_M
+                            if last_ride[node] == self._ride:
+                                step = last_step[node]
+                                if (step > 0) != (turn > 0) and soonest <= self._step - abs(step) <= latest:
+                                    gap = math.inf
                             if gap < best_gap:
                                 best_gap, best = gap, node
                     node = next_in_cell[node]
@@ -322,6 +360,7 @@ class TraceNetwork:
         self._axis_x.append(ux)
         self._axis_y.append(uy)
         self._last_ride.append(-1)
+        self._last_step.append(0)
         for passes, first in zip(self._passes, self._first_contributor, strict=True):
             passes.append(0)
             first.append(-1)

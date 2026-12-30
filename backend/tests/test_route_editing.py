@@ -154,6 +154,12 @@ class TestSavingFromTheEditor:
             "Boucle courte", "gravel", "private", "Départ du lac",
         )
 
+    def test_a_draft_stays_a_draft(self, client, auth_headers):
+        route_id = _create(client, auth_headers, status="draft", visibility="public")["id"]
+        body = {"name": "Boucle courte", "geometry_geojson": NEW}
+        assert client.put(f"/routes/{route_id}", json=body, headers=auth_headers).json()["status"] == "draft"
+        assert route_id not in [r["id"] for r in client.get("/routes").json()]
+
     def test_a_draft_has_no_older_trace_underneath(self, client, auth_headers):
         route_id = _create(client, auth_headers)["id"]
         assert client.put(f"/me/drafts/{route_id}", json={"name": "D"}, headers=auth_headers).status_code == 200
@@ -250,6 +256,10 @@ class TestOriginOfACopy:
         answers = [client.post(f"/routes/{i}/fork", headers=other_headers) for i in (private, uuid.uuid4())]
         assert [a.status_code for a in answers] == [404, 404]
         assert answers[0].text == answers[1].text
+        answers = [client.get(f"/routes/{i}/forks", headers=other_headers) for i in (private, uuid.uuid4())]
+        assert [a.status_code for a in answers] == [404, 404]
+        assert answers[0].text == answers[1].text
+        assert client.get(f"/routes/{private}/forks", headers=auth_headers).json() == []
 
 
 class TestUnknownValueIsA422:

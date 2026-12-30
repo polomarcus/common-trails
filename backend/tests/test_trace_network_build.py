@@ -32,7 +32,7 @@ def rides(_fresh_database):
             user_id=user, provider="file", source="manual_upload", sport="road", contribute_heatmap=True,
             activity_date=datetime(2026, 5, 1 + i, tzinfo=UTC),
             geometry_geojson=json.dumps({"type": "LineString", "coordinates": [
-                [LON, LAT + j * 1e-4] for j in range(450)]})))
+                [LON + (j % 3) * 1e-5, LAT + j * 1e-4] for j in range(450)]})))
     db.commit()
     yield [r.id for r in db.query(Activity).filter(Activity.user_id.in_(USERS))]
     db.query(Activity).filter(Activity.user_id.in_(USERS)).delete()

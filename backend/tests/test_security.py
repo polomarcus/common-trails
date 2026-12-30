@@ -57,6 +57,10 @@ class TestSecurityHeaders:
             csp = response.headers["Content-Security-Policy"]
             assert "script-src 'self'" in csp and "connect-src 'self' https:" in csp
             assert "default-src 'none'" in csp and "unsafe" not in csp
+        # "Not modified" updates the headers of the copy the browser kept.
+        response = Response(status_code=304)
+        main._apply_security_headers(request, response)
+        assert "Content-Security-Policy" not in response.headers
 
     def test_html_responses_get_a_minimal_csp(self, client, auth_headers):
         """HTML (share pages, the static export) gets a CSP that cannot break

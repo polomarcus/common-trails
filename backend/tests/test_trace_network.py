@@ -108,6 +108,41 @@ def test_a_bridge_is_not_a_junction(publish):
     assert net.distance_m(around(net, -500, 0), around(net, 0, 500)) is None
 
 
+def test_a_slanting_bridge_is_not_a_junction_either(publish):
+    slanting = (450 * math.cos(math.radians(30)), 450 * math.sin(math.radians(30)))
+    net = read_network(publish(
+        CROSSING[0], ("slanting", "u2", "road", track((-slanting[0], -slanting[1]), slanting))))
+    assert net.distance_m(around(net, -500, 0), around(net, 500, 0)) == pytest.approx(1000, abs=60)
+    assert net.distance_m(around(net, -500, 0), around(net, *slanting)) is None
+
+
+@pytest.mark.parametrize("apart", [8, 12])
+def test_hairpins_are_not_cut(publish, apart):
+    """A climb of six legs of 300 m, side by side, ridden up and down."""
+    climb = [(0, 0)]
+    for leg in range(6):
+        climb += [(300 * (leg % 2 == 0), leg * apart), (300 * (leg % 2 == 0), (leg + 1) * apart)]
+    net = read_network(publish(*(
+        (f"r{i}", f"u{i}", "road", track(*(climb if i % 2 else climb[::-1]), noise=1.5, seed=i)) for i in range(4))))
+    ridden = 6 * (300 + apart)
+    assert net.distance_m(around(net, *climb[0], 8), around(net, *climb[-1], 8)) > ridden * 0.75
+
+
+def test_there_and_back_on_the_same_road_is_one_road(publish):
+    net = read_network(publish(("r1", "u1", "road", track((0, 0), (3000, 0), (0, 0), noise=2))))
+    assert len([n for n in net.nodes.values() if n.lon < at(2300, 0)[0]]) == pytest.approx(2300 / tn.STEP_M, rel=0.1)
+    assert net.distance_m(around(net, 0, 0), around(net, 2000, 0), oneway=True) == pytest.approx(2000, rel=0.05)
+    assert net.distance_m(around(net, 2000, 0), around(net, 0, 0), oneway=True) == pytest.approx(2000, rel=0.05)
+
+
+def test_where_the_recording_stopped_is_not_a_path(publish):
+    """A 1 km hole (tunnel, flat battery): the map bridges it, an itinerary must not."""
+    net = read_network(publish(("r1", "u1", "road", track((0, 0), (1000, 0)) + track((2000, 400), (3000, 400)))))
+    assert net.distance_m(around(net, 0, 0), around(net, 1000, 0)) == pytest.approx(1000, abs=60)
+    assert not net.near(*at(1500, 200), 100)
+    assert net.distance_m(around(net, 0, 0), around(net, 3000, 400)) is None
+
+
 def test_a_ride_that_turns_makes_the_junction(publish):
     net = read_network(publish(*CROSSING, ("turning", "u3", "road", track((-300, 0), (0, 0), (0, 300)))))
     assert net.distance_m(around(net, -500, 0), around(net, 0, 500)) == pytest.approx(1000, abs=60)
@@ -243,6 +278,8 @@ def activities():
 
 
 def _export(tmp_path) -> DecodedNetwork:
+    """The rides need some GPS noise: a line straight to the tenth of a millimetre is
+    what the export draws over a hole in the recording."""
     db = SessionLocal()
     try:
         export_raw_geojson(db, str(tmp_path / "x.geojsonl"), network_runs_path=str(tmp_path / "x.runs"))
@@ -268,11 +305,31 @@ def test_both_ends_of_a_ride_are_masked(activities, tmp_path):
 
 def test_the_export_gate_applies_to_the_network(activities, tmp_path, monkeypatch):
     monkeypatch.setenv("HEATMAP_MIN_USERS", "2")
-    activities("u1", track((0, 0), (4000, 0)))
-    activities("u2", track((0, 0), (2000, 0)))
+    activities("u1", track((0, 0), (4000, 0), noise=1))
+    activities("u2", track((0, 0), (2000, 0), noise=1))
     net = _export(tmp_path)
     assert around(net, 1000, 0)
     assert max(n.lon for n in net.nodes.values()) < at(1900, 0)[0], "alone beyond 2 km"
+
+
+def test_the_gate_counts_per_sport_like_the_map(activities, tmp_path, monkeypatch):
+    """One gravel rider and one mountain biker: two people, but one per sport."""
+    monkeypatch.setenv("HEATMAP_MIN_USERS", "2")
+    for sport, far, near in (("gravel", "u1", "u2"), ("mtb", "u3", "u4")):
+        activities(far, track((0, 0), (4000, 0), noise=1), sport=sport)
+        activities(near, track((0, 0), (2000, 0), noise=1), sport=sport)
+    net = _export(tmp_path)
+    assert around(net, 1000, 0)
+    assert max(n.lon for n in net.nodes.values()) < at(1900, 0)[0]
+
+
+def test_the_map_bridges_a_hole_the_network_does_not(activities, tmp_path):
+    activities("u1", track((0, 0), (2000, 0), noise=1) + track((3000, 0), (5000, 0), noise=1))
+    net = _export(tmp_path)
+    lines = [json.loads(line)["geometry"]["coordinates"] for line in (tmp_path / "x.geojsonl").read_text().splitlines()]
+    hole = at(2100, 0)[0], at(2900, 0)[0]
+    assert any(a[0] < hole[0] and b[0] > hole[1] for line in lines for a, b in zip(line, line[1:], strict=False))
+    assert not [n for n in net.nodes.values() if hole[0] < n.lon < hole[1]]
 
 
 # ── File ─────────────────────────────────────────────────────────────────────
