@@ -134,6 +134,16 @@ describe('/map — import of a dropped .gpx', () => {
     expect($('gpx-drop-undated')).not.toBeNull();
   });
 
+  // The row already stored may be public or private, whatever THIS file's date
+  // says (a consent refused then, a date found in an archive): promise neither.
+  it.each([true, false])('says a duplicate is already there, nothing more (undated: %s)', async (undated) => {
+    answer = () => accepted({ status: 'already_exists', heatmap_status: 'skipped', undated });
+    await dropAndImport(RIDE);
+    expect($('gpx-drop-duplicate')!.textContent).toContain('Déjà importée');
+    expect($('gpx-drop-undated')).toBeNull();
+    expect(container.textContent).not.toContain('✓ Importé');
+  });
+
   // The answer of the first file used to be shown on the second one, which then
   // looked imported (or was closed by the first one's timer) without being sent.
   it.each([true, false])('keeps the answer of one file off the next one (undated: %s)', async (undated) => {
@@ -150,8 +160,9 @@ describe('/map — import of a dropped .gpx', () => {
 
   // The original file can be refused for reasons the rebuilt one never met:
   // retrying would not help, so say what is wrong.
-  it.each([
+  it.each<[number, unknown, string]>([
     [422, { code: 'GPX_TYPE_OUT_OF_SCOPE', message: 'x', track_type: 'virtual_ride' }, 'hors périmètre'],
+    [422, 'GPX parse error: invalid or corrupted file', 'illisible'],
     [413, 'GPX file too large (max 25 MB)', 'trop dense'],
     [500, 'boom', 'réessaie'],
   ])('explains a refusal (%s)', async (status, detail, expected) => {

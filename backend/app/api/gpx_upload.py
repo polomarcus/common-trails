@@ -62,7 +62,8 @@ class GpxUploadResult(BaseModel):
     heatmap_status: str  # "queued" | "inline" | "skipped" | "done" | "failed"
     # No (plausible) date → stored in "Ma heatmap" only, never on the public map
     # (provenance.community_eligible_conditions). ``heatmap_status="skipped"``
-    # alone does not say so: a duplicate gives it too.
+    # alone does not say so: a duplicate gives it too. About THIS file: with
+    # ``already_exists`` the stored row can have another date.
     undated: bool
 
 

@@ -53,10 +53,11 @@ const IS_OFFLINE = process.env.NEXT_PUBLIC_MAP_OFFLINE === 'true';
 const EMPTY_VARIANTS: never[] = [];
 const EMPTY_VARIANT_IDS = new Set<string>();
 
+/** The server refused the dropped .gpx for good: worded by `strava.reason.*`, no "retry". */
+type GpxRefusal = 'out_of_scope' | 'too_dense' | 'unreadable';
 /** Where the import of the dropped .gpx stands. 'undated' = stored, but private
- * only (no date → a planned route, see backend provenance.py). 'out_of_scope' |
- * 'too_dense' = refused for good: worded by `strava.reason.*`, no "retry". */
-type GpxImport = 'idle' | 'importing' | 'done' | 'undated' | 'error' | 'out_of_scope' | 'too_dense';
+ * only (no date → a planned route, see backend provenance.py). */
+type GpxImport = 'idle' | 'importing' | 'done' | 'undated' | 'duplicate' | 'error' | GpxRefusal;
 
 /** The address already says where to look: a position, or a route to fit. */
 function opensOnAPlace(search: string): boolean {
@@ -159,7 +160,7 @@ export default function MapPage() {
   // In-map GPX-preview import feedback (was silent: no success/error, double-
   // submittable).
   const [gpxImport, setGpxImport] = useState<GpxImport>('idle');
-  const gpxRefused = gpxImport === 'out_of_scope' || gpxImport === 'too_dense';
+  const gpxRefused = gpxImport === 'out_of_scope' || gpxImport === 'too_dense' || gpxImport === 'unreadable';
   // The file on screen NOW: another one can be dropped while an import is in
   // flight, and must not be shown (nor closed) as if it were the imported one.
   const gpxFileRef = useRef<File | null>(null);
@@ -807,9 +808,10 @@ export default function MapPage() {
               >&times;</button>
             </div>
             <ElevationProfile coords={gpxPreview.coords as number[][]} width={340} height={64} />
-            {gpxImport === 'undated' ? (
-              <p data-testid="gpx-drop-undated" role="status" style={{ color: '#92400e', fontSize: 12, margin: '10px 0 0' }}>
-                {t('map.importedUndated')}
+            {gpxImport === 'undated' || gpxImport === 'duplicate' ? (
+              // Nothing left to send. Stays up until closed: not a new trace on the common map.
+              <p data-testid={`gpx-drop-${gpxImport}`} role="status" style={{ color: '#92400e', fontSize: 12, margin: '10px 0 0' }}>
+                {t(gpxImport === 'undated' ? 'map.importedUndated' : 'map.importDuplicate')}
               </p>
             ) : (<>
               <div data-testid="gpx-drop-sport" style={{ marginTop: 10 }}>
@@ -870,8 +872,10 @@ export default function MapPage() {
                         method: 'POST', credentials: 'include', body: form,
                       });
                       const answer = await res.json().catch(() => null);
-                      if (res.ok && answer?.undated === true) {
-                        // Stays up until closed: not a contribution to the map.
+                      if (res.ok && answer?.status === 'already_exists') {
+                        // First: `undated` is about this file, not the stored row.
+                        show('duplicate');
+                      } else if (res.ok && answer?.undated === true) {
                         show('undated');
                       } else if (res.ok) {
                         // Show a brief "imported ✓" before closing so the import
@@ -882,6 +886,8 @@ export default function MapPage() {
                         }, 1800);
                       } else if (answer?.detail?.code === 'GPX_TYPE_OUT_OF_SCOPE') {
                         show('out_of_scope');
+                      } else if (res.status === 422) {
+                        show('unreadable'); // the only other 422 this form can get
                       } else {
                         show(res.status === 413 ? 'too_dense' : 'error');
                       }

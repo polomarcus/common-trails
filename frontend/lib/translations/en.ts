@@ -997,6 +997,7 @@ const en: Translations = {
   'map.imported': 'Imported',
   'map.importError': 'Import failed — please retry.',
   'map.importRefused': 'File refused: {reason}.',
+  'map.importDuplicate': 'Already imported: this trace is in “My heatmap”.',
   'map.importedUndated': 'Saved to “My heatmap” only. With no valid date (planned route?), this trace does not appear on the common map.',
   'map.dropSportLabel': 'Sport of this trace:',
   'map.dropSportRequired': 'Choose the sport before importing.',
