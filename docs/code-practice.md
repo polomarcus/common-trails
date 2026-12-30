@@ -10,15 +10,16 @@ Each layer has its own gate; CI runs all of them.
 
 ### Backend (`pytest`)
 
-- **Hit a real database.** Tests use a Postgres container started by docker-compose; we don't mock the DB. The 2026-05-14 prod incident (silent dry-run guard skipped) was a Make-bug that pytest with a real DB would have caught — pytest with a mocked DB would not.
-- **Each PR that touches ingest / routing / surface / elevation MUST add a test that demonstrates the new behavior.** Style: name the bug or invariant in the test name (`test_grid_fallback_assigns_null_osm_way_id`, `test_route_og_image_returns_png`).
+- **Hit a real database.** Tests use a throwaway PostGIS container started by `scripts/test-backend.sh` (`make test`); we don't mock the DB. The 2026-05-14 prod incident (silent dry-run guard skipped) was a Make-bug that pytest with a real DB would have caught — pytest with a mocked DB would not.
+- **Each PR that touches ingest / routing / surface / elevation MUST add a test that demonstrates the new behavior.** Style: name the bug or invariant in the test name (`test_only_the_deploy_job_can_reach_gcp`, `test_route_og_image_private_404`).
 - **Critical-path tests** that must stay green:
-  - `backend/tests/test_perf_regression.py` — endpoint latency budgets (MVT tile <5 s, area.pb <15 s).
-  - `backend/tests/test_k_anonymity_boundary.py` — heatmap distinct-user / K gate.
+  - `backend/tests/test_perf_regression.py` — `/healthz` and `/readyz` under 5 s, bounded DFCI reads, no enrichment at startup.
+  - `backend/tests/test_raw_trace_display.py` — the community render: distinct-user floor, masked ends.
+  - `backend/tests/test_k_anonymity_boundary.py` — the default K the export advertises.
 
 ### Frontend unit (`Vitest`) / E2E (`Playwright`)
 
-- **Vitest** (`cd frontend && npm run test`) covers components and `lib/` modules (jsdom). Runs in the CI job "Frontend unit" (not a required check yet — see [`ci.md`](ci.md)).
+- **Vitest** (`cd frontend && npm run test`) covers components and `lib/` modules (jsdom). A new test file must be added to the `include` list of `frontend/vitest.config.ts`, or it never runs. Runs in the CI job "Frontend unit" (not a required check yet — see [`ci.md`](ci.md)).
 - **Playwright** specs live in `e2e/tests/`; the two E2E shards are required checks.
 - **Mobile-responsive smoke check.** Use Playwright at `width: 390` for any UI change to `/map`, `/`, `/discover`, `/stats`.
 - **`tsc --noEmit` + `ruff check` are pre-CI sanity** — every PR description should include both.
@@ -55,7 +56,7 @@ Every script in `backend/app/cli/` starts with a docstring covering:
 1. **What it does** in 2-3 sentences.
 2. **Usage** examples (`python -m app.cli.merge_dup_accounts --apply`).
 3. **Idempotency claim** — "safe to re-run; ON CONFLICT DO NOTHING" or "destructive, requires CONFIRM=YES".
-4. **Crouzet invariant** statement when relevant (*"never modifies stored GPX coords; only writes `elevation_gain_m`"*).
+4. **Trace integrity** statement when relevant (*"never modifies stored GPX coords; only writes `elevation_gain_m`"*).
 
 See [`backend/app/cli/merge_dup_accounts.py`](../backend/app/cli/merge_dup_accounts.py) for the canonical shape.
 
@@ -70,12 +71,12 @@ When a decision changes, update the doc that references it AND grep for the dead
 
 ## 3. Subsystem docs
 
-There are no in-repo agent briefs (`.claude/` is not part of the public
-repository). The subsystem contracts are the docs in [`docs/`](README.md) —
+The subsystem contracts are the docs in [`docs/`](README.md) —
 [`architecture.md`](architecture.md), [`heatmap-pipeline.md`](heatmap-pipeline.md),
 [`privacy-model.md`](privacy-model.md), [`prod-deploy.md`](prod-deploy.md).
-When a PR changes behaviour or a `file:line` those docs cite, update them in
-the same PR.
+The briefs for coding agents are in [`.claude/skills/`](../.claude/skills/), the
+only versioned part of `.claude/`. When a PR changes behaviour or a `file:line`
+that a doc or a skill cites, update it in the same PR.
 
 ## 4. Monitor
 
@@ -83,21 +84,21 @@ Built up over PR #243 → #247 → ongoing.
 
 ### What we have today
 
-- **Sentry** for backend + frontend errors. Coord-scrub hook (`backend/app/sentry_scrub.py`) redacts raw lat/lon from URLs, span names, transactions, breadcrumbs. PR #243.
-- **CD post-deploy healthchecks** in `deploy-gcp.yml` (web `/api/health/live`, worker `/readyz`).
+- **Sentry** for backend errors. The frontend one (`frontend/components/SentryProvider.tsx`) is off in prod: `NEXT_PUBLIC_SENTRY_DSN` is not passed at build. Coord-scrub hook (`backend/app/sentry_scrub.py`) redacts raw lat/lon from URLs, span names, transactions, breadcrumbs. PR #243.
+- **CD post-deploy healthchecks** in `deploy-gcp.yml` (`/readyz` on the web and on the worker, which must also refuse an anonymous request with 403).
 - **`/admin` freshness panel** fed by `heatmap_metrics` (see [`prod-deploy.md`](prod-deploy.md) §6-7).
 - **Cloud Logging** dashboards for `cloud_run_revision` + `cloud_run_job` error rates.
 
 ### What's queued (not blocking, but should ship)
 
 - **SLO targets / uptime checks** — the former terraform `monitoring.tf` is archived (`infra/terraform/monitoring.tf.archived`) and not applied.
-- **RGPD consent banner** before Sentry initialises — see open audit item.
+- **RGPD consent banner** before the frontend Sentry is turned on.
 
 ### Alerting principles
 
 - **Page on user-visible regressions, not infrastructure events.** A Cloud Run cold start isn't an alert; an upload 5xx-rate spike is.
 - **Every alert has a runbook entry**. If the on-call (= the maintainer today) opens an alert and can't find a runbook in `docs/`, the alert should be either deleted or have a runbook written.
-- **Thresholds are calibrated against a baseline measurement**, never invented. The heat-quality thresholds (20% grid-fallback, 5% isolated) come from measured pre-PR-#250 baselines on Montpellier z17.
+- **Thresholds are calibrated against a baseline measurement**, never invented.
 
 ## House style
 
@@ -106,7 +107,7 @@ A few non-negotiable details, mostly from past incidents:
 - **Never push to `main` directly.** Always PR — see [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 - **Make destructive recipes MUST be single-shell.** `@if … exit 0; fi` split across two `@`-prefixed lines does NOT short-circuit — caused a prod wipe on 2026-05-14. Lessons learned: [`docs/archive/prod-rebuild-runbook.md`](archive/prod-rebuild-runbook.md).
 - **GCP actions verify BOTH `gcloud config` AND ADC** before touching prod. The `gcp-precheck` target in the Makefile is mandatory upstream of every `prod-*` recipe.
-- **Crouzet methodology** is the hard line. Stored GPX coordinates are verbatim. Map-matching results inform `match_confidence` / `match_source` columns but never overwrite the original geometry. Aggregates (elevation_gain_m, surface_type) can be re-derived from coords; coords cannot be re-derived from aggregates.
+- **Trace integrity** is the hard line. Stored GPX coordinates are verbatim. Aggregates (elevation_gain_m, surface_type) can be re-derived from coords; coords cannot be re-derived from aggregates.
 - **Privacy gate**: prod runs the raw display with `HEATMAP_MIN_USERS=1` (K=1 during the beta) + extrémités masquées (`TRACE_MASK_METERS`, 200 m). Any non-personal read path MUST go through the same gate (`raw_trace_display.min_users()`, `trace_privacy`) and the provenance filter (`provenance.is_community_source`).
 
 ## Onboarding a contributor

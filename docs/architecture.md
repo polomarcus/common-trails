@@ -49,7 +49,7 @@ flowchart LR
     BP -->|"lit manual_upload consenties"| DB
     BP -->|"snapshot + pointeur CAS"| T[(chemins-communs.fr/tiles)]
     T -->|"heatmap-display.json puis PMTiles"| M["/ et /map : Heatmap commune"]
-    W -->|"GET /me/activities"| MH["/map : Ma heatmap"]
+    W -->|"/me/heatmap : fichier privé"| MH["/map : Ma heatmap"]
 ```
 
 1. **Upload.** Petits fichiers : `POST /imports/files`
@@ -73,8 +73,7 @@ flowchart LR
    Mêmes traces masquées et même plancher que la carte ; aucun identifiant.
    L'export écrit les sous-parcours dans un fichier temporaire, puis un autre
    processus en fait le graphe (`backend/app/jobs/build_trace_network.py`) :
-   1,5 Go et 84 s pour 159 000 km synthétiques avec les 8 Go et 2 cœurs du job,
-   14 Mo publiés. S'il échoue, la heatmap se publie sans lui (erreur
+   12,6 Mo publiés et 2 min 20 s pour les 88 000 km de décembre 2026. S'il échoue, la heatmap se publie sans lui (erreur
    `trace network: …` dans les logs) ; `HEATMAP_TRACE_NETWORK=false` le coupe.
 4. **Publication + pointeur.** Snapshot immuable
    `heatmap-display-<version>.pmtiles` → pointeur `heatmap-display.json` publié
@@ -86,13 +85,12 @@ flowchart LR
    [`heatmap-pipeline.md`](heatmap-pipeline.md#pmtiles-versioning-convention-phase-3).
 5. **Affichage.** `/` et `/map` résolvent l'URL PMTiles via le pointeur
    (`frontend/lib/cdn-cache.ts`) et dessinent les couches de
-   `frontend/lib/community-heatmap-layers.ts`. **« Ma heatmap »** ne passe pas
-   par les PMTiles : elle vient en direct de `GET /me/activities`
-   (`backend/app/api/me_activities.py`), en bleu, immédiatement après l'import.
-   Elle sert une version allégée de chaque trace (`activities.display_geojson`,
-   calculée à l'import ; anciennes lignes via backfill) — sinon un gros compte
-   télécharge des centaines de Mo : voir
-   [`runbooks/display-geometry-cache.md`](runbooks/display-geometry-cache.md).
+   `frontend/lib/community-heatmap-layers.ts`. **« Ma heatmap »**, en bleu,
+   vient d'un fichier PMTiles privé par utilisateur, reconstruit après chaque import et
+   servi par `/me/heatmap/*` à son seul propriétaire
+   ([`ma-heatmap-fichier-prive.md`](ma-heatmap-fichier-prive.md)). Tant que ce fichier
+   n'est pas prêt, `/map` lit `GET /me/activities`, qui sert une version allégée de
+   chaque trace ([`runbooks/display-geometry-cache.md`](runbooks/display-geometry-cache.md)).
 
 **Déclencheurs du build** — événementiels, tous par `jobs:run` sur le job
 `build-pmtiles` (`run_jobs.trigger_build_pmtiles_job`) : `/gpx/upload` met en
@@ -131,8 +129,16 @@ Le serveur ne calcule rien ; il ne reçoit l'itinéraire que si on l'enregistre
   dans le réseau. À défaut, une ligne droite en pointillés. L'enchaînement peut être
   nouveau : à un carrefour, l'outil peut passer d'une trace à une autre.
 - `plan.ts` : le tracé et ses retouches (une retouche change au plus 1 km de chaque
-  côté du point, plus quatre fois la longueur du geste) ; `routing.ts` : les propositions ; `session.ts` : l'ordre des gestes et
-  l'annulation ; `map-view.ts` : la carte.
+  côté du point, plus quatre fois la longueur du geste) ; `routing.ts` : les propositions ;
+  `session.ts` : l'ordre des gestes et l'annulation ; `map-view.ts` : la carte.
+- Dénivelé (IGN) et type de sol (tuiles OpenFreeMap) sont demandés par le navigateur, sans
+  passer par le serveur. Le tracé marche sans eux.
+- Le brouillon reste dans le navigateur (`draft.ts`). Enregistrer envoie la version dont on
+  est parti (`based_on`) : si l'itinéraire a changé ailleurs (412) ou appartient à un autre
+  compte (403), le tracé devient une copie, rien n'est écrasé.
+- « Mes itinéraires » (`/me/routes`) : renommer, dupliquer, partager par lien, GPX, corbeille
+  de 30 jours. Décisions, limites et pièges : skill
+  [`itineraires`](../.claude/skills/itineraires/SKILL.md).
 - Un worker obéit à la politique de sécurité de sa propre réponse : les scripts ont
   donc la leur (`_SCRIPT_CSP`, `app/main.py`).
 
@@ -144,6 +150,7 @@ terraform). Voir [`ci.md`](ci.md), [`prod-deploy.md`](prod-deploy.md) et
 
 ## Hérité / gelé
 
-Le pipeline matched (map-matching OSM → `heat_edges` → agrégat), le routeur
-WASM et le modèle social (routes, collections, forks) sont retirés ou gelés.
+Le pipeline matched (map-matching OSM → `heat_edges` → agrégat) et le routeur WASM sont
+retirés. Le modèle social (collections, suggestions, voyages) est gelé : l'API existe
+encore, aucun écran ne s'en sert.
 Leur documentation est dans [`archive/`](archive/).

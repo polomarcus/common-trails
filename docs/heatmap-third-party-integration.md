@@ -131,12 +131,17 @@ curl https://chemins-communs.fr/export/heatmap
   "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
   "attribution": "© CHEMINS COMMUNS contributors — ODbL 1.0",
   "k_anonymity": 1,
-  "generated_at": "2026-06-11T16:35:51Z",
+  "generated_at": "2026-12-30T10:00:00+00:00",
   "formats": [
     {
       "format": "pmtiles",
       "mime": "application/vnd.pmtiles",
       "url": "https://chemins-communs.fr/tiles/heatmap-display.pmtiles",
+      "size_bytes": 200000000,
+      "pinned_url": "https://chemins-communs.fr/tiles/heatmap-display-v494544-a1b2c3d4.pmtiles",
+      "version": "v494544-a1b2c3d4",
+      "captured_at": "2026-12-26T11:00:00+00:00",
+      "pointer_url": "https://storage.googleapis.com/common-trails-heatmap-prod/heatmap-display.json",
       "note": "All sports, full region. Use with MapLibre / pmtiles.js."
     },
     {
@@ -162,24 +167,31 @@ curl https://chemins-communs.fr/export/heatmap
       "format": "geojsonl",
       "mime": "application/geo+json",
       "url": "https://chemins-communs.fr/tiles/heatmap-display.geojsonl.gz",
-      "note": "Full-region newline-delimited GeoJSON (gzipped), one LineString per aggregated way. Static pre-built artifact."
+      "note": "Full-region newline-delimited GeoJSON (gzipped), ... Static pre-built artifact. QGIS / ogr2ogr."
     }
   ]
 }
 ```
 
-**Everything is a pre-computed static artifact.** There is no on-demand tile
-build, no per-request bbox query, no async job — a rebuild (event-driven, after new contributions) is the
+To know whether the data changed, compare `version` or `captured_at` of the
+`pmtiles` entry; `generated_at` is only the time of the answer.
+
+On the site, the export window asks to accept the ODbL licence before giving the two
+file links; the same terms apply to anyone who fetches them directly.
+
+**The downloads are pre-computed static files.** There is no per-request bbox
+query, no async job — a rebuild (event-driven, after new contributions) is the
 single source of truth, so a deleted trace propagates out on the next build.
 Every `url` is public (no auth, `access-control-allow-origin: *`) and served
 from `https://chemins-communs.fr/tiles/`, which relays the public bucket (large
-downloads answer a 302 to the storage object). Those exact paths could change as
-we evolve the pipeline, so **fetch the discovery endpoint at integration time
-rather than hard-coding a path** — it is readable from any origin
+downloads answer a 302 to the storage object). The paths listed under
+[Stability](#stability--change-policy) don't change; for anything else, **fetch the
+discovery endpoint at integration time rather than hard-coding a path** — it is
+readable from any origin
 (the snippet in Recipe 1 below does this).
 
-The two file downloads also have stable redirect endpoints that 302 to the
-canonical GCS object, convenient for `curl -L`:
+The two file downloads also have stable redirect endpoints that 302 to the file under
+`https://chemins-communs.fr/tiles/`, convenient for `curl -L`:
 
 - `GET /export/heatmap.pmtiles` → the PMTiles archive.
 - `GET /export/heatmap.geojsonl` → the gzipped national GeoJSONL.
@@ -245,28 +257,30 @@ on top of your existing base map.
 **Source layers** in our PMTiles archive:
 
 - `trails` — the main heat lines (LineString) with attributes:
-  - `heat_score` (0.0–1.0) — normalized popularity (LN-scaled `user_count`, boosted on primary/secondary roads); use this for colour
-  - `user_count` — distinct rider count (≥ `HEATMAP_MIN_USERS`, currently 1)
-  - `pass_count` — busiest sub-segment crossings (MAX across an OSM way's sub-edges, no artificial cap; observed up to ~300)
-  - `sport` — `road` / `gravel` / `mtb` / `offroad`
-  - `highway_type` — OSM tag (`primary`, `secondary`, `tertiary`, `residential`, `track`, `path`, `cycleway`, …)
-- `heat_points` — clustered dots at low zooms (z 6–10), for the "where are people riding" overview before lines become legible. Same attributes minus geometry shape.
+  - `heat_score` (0.0–1.0) — normalized popularity (log scale of the passes, each rider counting for at most 5); use this for colour
+  - `user_count` — distinct riders at a typical point of the line (≥ `HEATMAP_MIN_USERS`, currently 1)
+  - `pass_count` — rides at a typical point of the line (a median, not the busiest spot)
+  - `sport` — `road` / `gravel` / `mtb` / `offroad` (off-road, type unknown) / `running`
+  - `forward_count` / `backward_count` / `oneway_score` — direction of travel, for `gravel` and `mtb` only
+  - `highway_type` — always empty, kept for compatibility
+- `heat_points` — points every ~20 m along the lines, for a density layer: `w` (weight) and `sport` only.
 
-Note: there is **no `surface`** attribute in the PMTiles. Paved/unpaved
-classification lives elsewhere (the on-demand `/routes/surface_stats`
-endpoint, computed per route). For a coarse proxy at PMTiles grain,
-`highway_type` works — `track`/`path`/`bridleway` are typically
-unpaved.
+Each line is a piece of one ride (endpoints masked), not an OSM way: a busy road
+is a bundle of near-parallel lines. At low zooms tippecanoe merges or drops some of
+them, keeping the highest counts.
+
+Note: there is **no `surface`** attribute in the PMTiles, and no OSM tag to
+replace it. Use the sport as a coarse proxy.
 
 Filter client-side via MapLibre expressions, e.g.
-`['==', ['get', 'sport'], 'gravel']` or
-`['in', ['get', 'highway_type'], ['literal', ['track', 'path', 'bridleway']]]`.
+`['==', ['get', 'sport'], 'gravel']` or, for everything off-road,
+`['in', ['get', 'sport'], ['literal', ['mtb', 'offroad', 'gravel']]]`.
 
 ## Recipe 2 — static GeoJSONL for offline apps + analysis tools (QGIS, Python, R)
 
-The full-national aggregation is published as a **single gzipped
+The whole heatmap is published as a **single gzipped
 newline-delimited GeoJSON** file (`.geojsonl.gz`) — one `LineString` Feature
-per aggregated way, per line. Download the whole thing once; no bbox, no query
+per line of the file, each a masked piece of one ride. Download the whole thing once; no bbox, no query
 params, no per-request build.
 
 ```bash
@@ -277,7 +291,7 @@ gunzip cc-heatmap.geojsonl.gz          # → cc-heatmap.geojsonl
 Each line is a standalone GeoJSON Feature:
 
 ```json
-{"type":"Feature","geometry":{"type":"LineString","coordinates":[[3.87,43.61],…]},"properties":{"sport":"gravel","user_count":4,"pass_count":11,"heat_score":0.62}}
+{"type":"Feature","geometry":{"type":"LineString","coordinates":[[3.87,43.61],…]},"properties":{"sport":"gravel","user_count":4,"pass_count":11,"forward_count":9,"backward_count":2,"heat_score":0.62,"oneway_score":0.64,"highway_type":""}}
 ```
 
 Use cases:
@@ -298,17 +312,16 @@ already applied.
 
 The mutable `heatmap-display.pmtiles` URL always serves the latest
 snapshot, refreshed on every rebuild (event-driven). For reproducible
-downstream pipelines, the discovery payload also exposes an **immutable**
-versioned path:
+downstream pipelines, the `pmtiles` entry of the discovery payload also exposes an
+**immutable** versioned path:
 
 ```bash
 GET /export/heatmap            # discovery
-# response includes:
+# in formats[], the "pmtiles" entry has:
 {
-  "pinned_url": "https://chemins-communs.fr/tiles/heatmap-display-v{N}.pmtiles",
-  "version": "v18493-a7c2e1f0",
-  "captured_at": "2026-06-11T03:00:00Z",
-  "edge_count": 1923847
+  "pinned_url": "https://chemins-communs.fr/tiles/heatmap-display-v{H}-{sha8}.pmtiles",
+  "version": "v494544-a1b2c3d4",
+  "captured_at": "2026-12-26T11:00:00+00:00"
 }
 ```
 
@@ -329,8 +342,8 @@ toggle.
 - **Strava's proprietary global heatmap is NOT a source.** Scraping or
   importing the public Strava heatmap is forbidden by Strava's TOS and
   we don't do it. Only files a user deliberately uploads with consent
-  (`source = 'manual_upload'`: loose GPX/FIT or their own Strava/Garmin
-  archive export) feed the community layer. Rides synced through the
+  (`source = 'manual_upload'`: loose GPX/FIT/TCX or their own Strava/Garmin
+  archive export) feed the community layer. Rides once synced through the
   Strava API stay personal-only and never reach the public map.
 - **ODbL "share-alike"**: if you build a derived dataset (e.g. filter the
   heatmap by intersection with your own track database, then publish
@@ -342,13 +355,14 @@ toggle.
 
 ## Stability + change policy
 
-- The export surface is **pre-computed static artifacts only** — the PMTiles,
-  the per-sport raster calques (`raster-<sport>/tiles.json` + `{z}/{x}/{y}.png`), and the national
-  GeoJSONL. There is no on-demand / async build endpoint.
+- The export surface is the PMTiles, the raster calques
+  (`raster-<calque>/tiles.json` + `{z}/{x}/{y}.png`), their MapLibre styles
+  (`calque/<calque>/style.json`) and the national GeoJSONL. There is no
+  on-demand / async build endpoint.
 - The discovery JSON schema is additive-only — we add fields, never
   remove or rename.
 - The PMTiles URL is stable: `heatmap-display.pmtiles` (mutable, latest)
-  and `heatmap-display-v{N}.pmtiles` (immutable, pinned snapshot).
+  and `heatmap-display-v{H}-{sha8}.pmtiles` (immutable, pinned snapshot).
 - The `trails` source-layer / GeoJSONL attribute schema is stable. New
   attribute fields may be added; existing ones won't be renamed or repurposed.
 - The redirect endpoints `/export/heatmap.pmtiles` and
@@ -373,7 +387,7 @@ that share.** That's the whole point.
 
 ---
 
-*Last updated: 2026-08-07 (pre-computed-only export surface). For implementation details (PMTiles build
+*Last updated: 2026-12-30. For implementation details (PMTiles build
 pipeline, GCS bucket setup, ODbL boundary cases), see
 [`docs/archive/heatmap-export-prd.md`](archive/heatmap-export-prd.md) (historical) and
 [`docs/heatmap-pipeline.md`](heatmap-pipeline.md).*
