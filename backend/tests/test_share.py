@@ -5,7 +5,10 @@ from io import BytesIO
 
 import gpxpy
 import gpxpy.gpx
+import pytest
 from PIL import Image
+
+from app.config import FRONTEND_URL
 
 GEOJSON_LINE = json.dumps({
     "type": "LineString",
@@ -334,3 +337,36 @@ class TestShareHardening:
         route_id = _route_id(client, auth_headers, "T")
         assert client.get(f"/share/{route_id}/og-image").status_code == 200
         assert seen == {"on_loop": False}
+
+
+class TestLinkThatNoLongerWorks:
+    """The link of a private, deleted or unknown route showed raw JSON."""
+
+    @pytest.fixture
+    def dead_links(self, client, auth_headers) -> dict[str, str]:
+        private = _route_id(client, auth_headers, "Chez moi", visibility="unlisted")
+        client.patch(f"/routes/{private}", json={"visibility": "private"}, headers=auth_headers)
+        deleted = _route_id(client, auth_headers, "Chez moi", visibility="unlisted")
+        client.delete(f"/routes/{deleted}", headers=auth_headers)
+        return {"private": private, "deleted": deleted, "unknown": str(uuid.uuid4()), "cut off": "3f2a-"}
+
+    def test_is_a_page_for_people_and_the_same_for_all(self, client, dead_links):
+        pages = {why: client.get(f"/share/{link}") for why, link in dead_links.items()}
+        for why, page in pages.items():
+            assert page.status_code == 404, why
+            assert page.headers["content-type"].startswith("text/html"), why
+            assert page.headers["cache-control"] == "no-store", why  # shared again: works at once
+        assert len({page.text for page in pages.values()}) == 1  # tells nobody which it is
+        text = pages["private"].text
+        assert "Chez moi" not in text
+        assert '<html lang="fr">' in text
+        assert f'href="{FRONTEND_URL.rstrip("/")}/map"' in text
+
+    def test_speaks_the_language_of_the_browser(self, client, dead_links):
+        page = client.get(f"/share/{dead_links['private']}", headers={"Accept-Language": "en-GB,en;q=0.9"})
+        assert '<html lang="en">' in page.text
+        assert "no longer" in page.text
+
+    def test_works_again_once_shared_again(self, client, auth_headers, dead_links):
+        client.patch(f"/routes/{dead_links['private']}", json={"visibility": "unlisted"}, headers=auth_headers)
+        assert client.get(f"/share/{dead_links['private']}").status_code == 200
