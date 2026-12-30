@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import ContributionConsent, PendingArchiveFile
 from app.services import gpx as gpx_service
+from app.services import trace_files
 from app.services.gpx_archive import UPLOADS_BUCKET, _get_client, safe_filename
 from app.services.provenance import COMMUNITY_SOURCE
 
@@ -213,12 +214,12 @@ def _member_iter(content: bytes, filename: str):
     the zip-bomb / path-traversal guards stay in one place.
     """
     lower_name = (filename or "").lower()
-    if lower_name.endswith(".gpx") or lower_name.endswith(".fit"):
+    if trace_files.trace_extension(filename) is not None:
         # Single-file archive: one member, no CSV.
         yield _safe_basename(filename), content, _NO_CSV
         return
     if not lower_name.endswith(".zip"):
-        raise ValueError("Supported formats: .gpx, .fit, .zip")
+        raise ValueError("Supported formats: .gpx, .fit, .tcx, .zip")
 
     with zipfile.ZipFile(io.BytesIO(content)) as zf:
         yield from iter_zip_members(zf)

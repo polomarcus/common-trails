@@ -61,7 +61,7 @@ _API_DIR = _find_api_dir()
 
 # If the deploy script isn't reachable (e.g. a stripped container without the
 # /scripts mount), skip the whole module with a clear reason rather than error
-# at setup. In CI (docker-compose.backend.yml) + on the host checkout it IS
+# at setup. In CI (scripts/test-backend.sh) + on the host checkout it IS
 # reachable, so these run for real there.
 pytestmark = pytest.mark.skipif(
     _DEPLOY_SH is None,

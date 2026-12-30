@@ -1,0 +1,33 @@
+name: Backend image
+description: >
+  Makes the backend image available as $BACKEND_IMAGE: loaded from the cache, built
+  only when a dependency changed (or once a week, for a fresh base image).
+
+# The image only serves for its dependencies: its copy of the code is the one of the
+# day it was cached. Always run it with ./backend mounted on /app, as
+# docker-compose.backend.yml and scripts/test-backend.sh do.
+#
+# Kept as ONE tagged image, not as a BuildKit cache: `docker load` feeds no build
+# cache, so `compose up --build` after it recompiled everything (~80 s per job).
+runs:
+  using: composite
+  steps:
+    - id: week
+      shell: bash
+      run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+
+    - id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: /tmp/backend-image.tar
+        key: backend-image-${{ runner.os }}-${{ steps.week.outputs.week }}-${{ hashFiles('backend/Dockerfile', 'backend/pyproject.toml', 'backend/uv.lock', 'backend/.dockerignore') }}
+
+    - if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: docker load -i /tmp/backend-image.tar
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        docker build -t "$BACKEND_IMAGE" backend
+        docker save "$BACKEND_IMAGE" -o /tmp/backend-image.tar

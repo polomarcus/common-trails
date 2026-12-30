@@ -26,7 +26,7 @@ Run locally what CI will run:
 
 ```bash
 ruff check backend/                                  # Python lint
-make test                                            # backend pytest (fast subset)
+make test                                            # backend pytest, as in CI (docker)
 cd frontend && npx tsc --noEmit && npm run test      # types + Vitest
 cd frontend && npm run build                         # static export builds
 cd e2e && npx playwright test <relevant specs>       # if you touched the UI

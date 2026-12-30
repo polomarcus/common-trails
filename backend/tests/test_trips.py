@@ -3,10 +3,6 @@ import io
 import json
 import zipfile
 
-import pytest
-
-pytestmark = pytest.mark.slow
-
 GEOJSON_LINE = json.dumps({
     "type": "LineString",
     "coordinates": [

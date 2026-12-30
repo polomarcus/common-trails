@@ -23,15 +23,12 @@ from __future__ import annotations
 import io
 import zipfile
 
-import pytest
-
 # Match the constants on the parser side. If those change, this file
 # should fail loudly so we notice the contract drift.
 from app.services.gpx import (
     MAX_GPX_SIZE,
     MAX_ZIP_MEMBER_UNCOMPRESSED,
     MAX_ZIP_MEMBERS,
-    MAX_ZIP_TOTAL_UNCOMPRESSED,
 )
 
 VALID_GPX = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -151,15 +148,12 @@ def test_zip_with_oversize_member_amid_valid_files_still_imports_valid(client, a
     assert any("huge.gpx" in e or "zip-bomb" in e.lower() for e in body.get("errors", [])), body
 
 
-def test_zip_total_uncompressed_exceeds_cap_returns_413(client, auth_headers):
+def test_zip_total_uncompressed_exceeds_cap_returns_413(client, auth_headers, monkeypatch):
     """Many members each under the per-member cap, but summing past
     MAX_ZIP_TOTAL_UNCOMPRESSED, is rejected on the aggregate check."""
-    # Each member just under per-member cap, enough to overflow total.
-    per_member_size = MAX_ZIP_MEMBER_UNCOMPRESSED - 1
-    n_members = (MAX_ZIP_TOTAL_UNCOMPRESSED // per_member_size) + 2
-    if n_members > MAX_ZIP_MEMBERS:
-        pytest.skip("Configured caps make this scenario unreachable")
-    members = [(f"file_{i:04d}.gpx", b"x" * per_member_size) for i in range(n_members)]
+    # The real cap is 4 GB: compressing that much took most of the test's time.
+    monkeypatch.setattr("app.services.gpx.MAX_ZIP_TOTAL_UNCOMPRESSED", 3_000_000)
+    members = [(f"file_{i:04d}.gpx", b"x" * 1_000_000) for i in range(4)]
     zip_bytes = _zip_with_members(members)
     resp = client.post(
         "/imports/files",

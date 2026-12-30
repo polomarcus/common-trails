@@ -58,7 +58,7 @@ ne reflète pas ces défauts (il met `TEST_MODE=false`) — ne pas s'y fier.
 | `MAX_GPX_SIZE_BYTES` | 25 Mo | — | — | Taille max d'un GPX isolé |
 | `MAX_GPX_XML_TAGS` | `2000000` | — | — | Nombre max de balises d'un GPX, compté avant le parsing (avec le plafond de 100 000 points) |
 | `MAX_FIT_FIELD_VALUES` | `1500000` | — | — | Budget d'un FIT (messages + valeurs), compté avant le décodage |
-| `MAX_CONCURRENT_PARSES` | `1` | — | — | Parsings GPX/FIT simultanés par processus (instance web 512 Mio) |
+| `MAX_CONCURRENT_PARSES` | `1` | — | — | Parsings GPX/FIT/TCX simultanés par processus (instance web 512 Mio) |
 | `PARSE_SLOT_TIMEOUT_S` | `30` | — | — | Attente max d'un créneau de parsing, puis 503 |
 | `GCP_PROJECT` / `GCP_REGION` | vide | — | `common-trails` / `europe-west1` | Déclenchement `jobs:run` (`backend/app/services/run_jobs.py`) |
 | `INGEST_ARCHIVES_JOB_NAME` | — | — | `common-trails-ingest-pending-archives-prod` | Job déclenché à `/imports/strava-archive/complete` |

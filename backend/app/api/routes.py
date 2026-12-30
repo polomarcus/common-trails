@@ -29,7 +29,6 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
-from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
@@ -43,6 +42,7 @@ from app.api.auth import AuthenticatedUser, get_current_user, get_current_user_o
 from app.db.models import Route, RouteAnnotation, RouteFork, RouteTag, RouteVersion, Suggestion
 from app.db.session import get_db
 from app.rate_limit import limiter
+from app.services.route_gpx import RouteWaypoint, build_route_gpx, gpx_content_disposition
 
 router = APIRouter(tags=["routes"])
 
@@ -691,13 +691,7 @@ async def get_route(
         route.last_accessed_at = datetime.now(UTC)
         db.commit()
     out = _route_to_out(route, db)
-    # Attach geometry from the current version if the route has none
-    if not out.geometry_geojson and route.current_version_id:
-        version = db.query(RouteVersion).filter(
-            RouteVersion.id == route.current_version_id
-        ).first()
-        if version:
-            out.geometry_geojson = version.geometry_geojson
+    out.geometry_geojson = _current_geometry(db, route)
     return out
 
 
@@ -1112,65 +1106,41 @@ async def upsert_draft(
         return _route_to_out(route, db)
 
 
+def _current_geometry(db: Session, route: Route) -> str | None:
+    """The route's geometry, from its current version when it carries none itself."""
+    if route.geometry_geojson or not route.current_version_id:
+        return route.geometry_geojson
+    version = db.query(RouteVersion).filter(RouteVersion.id == route.current_version_id).first()
+    return version.geometry_geojson if version else None
+
+
+def route_gpx_response(db: Session, route: Route) -> Response:
+    """The route as a GPX download. The caller has checked who may read it."""
+    geometry = _current_geometry(db, route)
+    if not geometry:
+        raise HTTPException(status_code=404, detail="No geometry for this route")
+    waypoints = [
+        RouteWaypoint(lon=a.lon, lat=a.lat, icon=a.icon, text=a.text) for a in _route_annotations(db, route)
+    ]
+    return Response(
+        content=build_route_gpx(route.name, geometry, waypoints),
+        media_type="application/gpx+xml",
+        headers={"Content-Disposition": gpx_content_disposition(route.name)},
+    )
+
+
 @router.get("/routes/{route_id}/gpx")
 async def export_route_gpx(
     route_id: str,
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
-) -> Any:
+) -> Response:
     """Export a route's current geometry as GPX."""
     route = _get_route_or_404(db, route_id)
     # C2: visibility check — private routes only exportable by owner
     if route.visibility == "private" and (not current_user or route.owner_id != current_user.user_id):
         raise HTTPException(status_code=404, detail="Route not found")
-    geometry_geojson = route.geometry_geojson
-    if not geometry_geojson:
-        raise HTTPException(status_code=404, detail="No geometry for this route")
-
-    try:
-        geojson = json.loads(geometry_geojson)
-        coords = geojson.get("coordinates", [])
-        lines = {"LineString": [coords], "MultiLineString": coords}.get(geojson.get("type"), [])
-    except Exception:
-        lines = []
-
-    trksegs = "\n".join(
-        "    <trkseg>\n"
-        + "\n".join(f'    <trkpt lat="{pt[1]}" lon="{pt[0]}"></trkpt>' for pt in line)
-        + "\n    </trkseg>"
-        for line in lines
-    )
-
-    # Include annotations as GPX waypoints (<wpt>)
-    ICON_EMOJI = {
-        "water": "💧", "food": "🍽️", "viewpoint": "👁️", "danger": "⚠️",
-        "info": "ℹ️", "photo": "📸", "shelter": "⛺", "bike-shop": "🔧",
-    }
-    annotations = _route_annotations(db, route)
-    wpt_lines = []
-    for ann in annotations:
-        name = xml_escape(f"{ICON_EMOJI.get(ann.icon, '')} {ann.text or ann.icon}")
-        wpt_lines.append(
-            f'  <wpt lat="{ann.lat}" lon="{ann.lon}"><name>{name}</name><type>{ann.icon}</type></wpt>'
-        )
-    wpts_str = "\n".join(wpt_lines)
-
-    route_name = xml_escape(route.name or "itineraire")
-    gpx_content = f"""<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="CHEMINS COMMUNS">
-{wpts_str}
-  <trk>
-    <name>{route_name}</name>
-{trksegs}
-  </trk>
-</gpx>"""
-
-    safe_name = route_name.replace(" ", "_").lower()[:40]
-    return Response(
-        content=gpx_content,
-        media_type="application/gpx+xml",
-        headers={"Content-Disposition": f'attachment; filename="{safe_name}.gpx"'},
-    )
+    return route_gpx_response(db, route)
 
 
 @router.get("/routes/{route_id}/tags")
