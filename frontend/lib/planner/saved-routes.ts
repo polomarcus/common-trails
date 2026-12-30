@@ -38,7 +38,7 @@ export async function loadRouteToEdit(id: string, copyName: (name: string) => st
         sport: plannerSportOf(data.sport),
         name: mine ? data.name : copyName(data.name),
         route: mine
-          ? { id: data.id, description: data.description ?? null, visibility: data.visibility, sport: data.sport }
+          ? { id: data.id, visibility: data.visibility, sport: data.sport }
           : null,
         copiedFrom: mine ? null : data.id,
         dirty: !mine,
@@ -60,10 +60,11 @@ export async function saveRoute(content: SessionContent, { relief, surface }: Li
   const { plan, sport, name, route, copiedFrom } = content;
   const body = {
     name,
-    description: route?.description ?? null,
     // A finer sport chosen before (mountain bike…) stays, unless the family changed.
     sport: route && plannerSportOf(route.sport) === sport ? route.sport : SPORT_TO_SAVE[sport],
-    visibility: route?.visibility ?? 'private',
+    // Not sent for a route that exists, like its description: the server leaves them
+    // alone, and sharing stopped in another tab must not start again here.
+    ...(route ? {} : { visibility: 'private' }),
     status: 'published',
     geometry_geojson: JSON.stringify({ type: 'LineString', coordinates: withAltitudes(planLine(plan), relief?.elevations ?? null) }),
     waypoints_json: JSON.stringify(plan.points.map((p) => p.at.map(round5))),
@@ -85,7 +86,7 @@ export async function saveRoute(content: SessionContent, { relief, surface }: Li
     const saved = await response.json();
     return {
       status: 'saved',
-      route: { id: saved.id, description: saved.description ?? null, visibility: saved.visibility, sport: saved.sport },
+      route: { id: saved.id, visibility: saved.visibility, sport: saved.sport },
     };
   } catch {
     return { status: 'error' };

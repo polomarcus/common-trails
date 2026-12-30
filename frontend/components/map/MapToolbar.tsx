@@ -665,6 +665,21 @@ export default function MapToolbar(props: MapToolbarProps) {
                 </div>
               )}
 
+              <Link
+                href="/me/routes"
+                data-testid="map-my-routes"
+                onClick={() => setShowUserMenu(false)}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 10px', background: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 13, textDecoration: 'none', color: 'inherit', width: '100%' }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = '#f0f9f4')}
+                onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
+              >
+                <span style={{ fontSize: 18 }}>🗺️</span>
+                <div>
+                  <div style={{ fontWeight: 600, color: '#1a4731' }}>{t('nav.myRoutes')}</div>
+                  <div style={{ fontSize: 11, color: '#888' }}>{t('map.account.myRoutesSub')}</div>
+                </div>
+              </Link>
+
               {/* Voir mes stats — RESTORED (Paul, 2026-08-08): /stats was
                   rewritten into a clean post-pivot personal dashboard. The
                   "Mes traces" (/stats#mes-traces) entry stays OUT — that

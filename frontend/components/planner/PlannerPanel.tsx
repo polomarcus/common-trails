@@ -3,10 +3,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { SaveState } from '@/components/planner/RoutePlanner';
 import { ReliefProfile, SurfaceBar } from '@/components/planner/RouteProfile';
+import RouteSharePanel from '@/components/route/RouteSharePanel';
 import type { OpeningStatus } from '@/hooks/usePlannerSession';
 import type { RouteFactsState } from '@/hooks/useRouteFacts';
 import { formatDist } from '@/lib/format';
 import { useT } from '@/lib/i18n';
+import type { Visibility } from '@/lib/my-routes';
 import { isLoop, lineMetres, offTraceMetres, planLine } from '@/lib/planner/plan';
 import type { LineFacts } from '@/lib/planner/route-facts';
 import type { SessionState } from '@/lib/planner/session';
@@ -38,6 +40,9 @@ export interface PlannerPanelProps {
   /** "Put it on my watch or GPS". */
   onHelp: () => void;
   onSave: (name: string) => void;
+  shareError: string | null;
+  /** Resolves to false when the change was refused. */
+  onVisibility: (visibility: Visibility) => Promise<boolean>;
 }
 
 const SPORTS: PlannerSport[] = ['route', 'offroad', 'running'];
@@ -107,7 +112,16 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
+  const [sharing, setSharing] = useState(false);
+  const [changingShare, setChangingShare] = useState(false);
   useEffect(() => { if (save.status === 'saved') setNaming(false); }, [save.status]);
+
+  /** As the account has it: what a link shows is then what is on screen. */
+  const saved = state.route && !state.dirty ? state.route : null;
+  const changeVisibility = async (visibility: Visibility) => {
+    setChangingShare(true);
+    try { return await props.onVisibility(visibility); } finally { setChangingShare(false); }
+  };
 
   const count = plan.points.length;
   const drawn = plan.legs.length > 0;
@@ -200,6 +214,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   const startSaving = () => {
     setName(props.suggestedName);
     setNaming(true);
+    setSharing(false);
   };
 
   return (
@@ -280,12 +295,25 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 
       {drawn && !naming && (
         <div className="planner-row planner-block">
-          <button type="button" className="planner-action main" data-testid="planner-save" onClick={startSaving} disabled={busy || (!!state.route && !state.dirty)}>
-            {t(state.route ? (state.dirty ? 'planner.saveChanges' : 'planner.saved') : 'common.save')}
-          </button>
+          {saved ? (
+            <button type="button" className="planner-action main" data-testid="planner-share" aria-expanded={sharing} onClick={() => setSharing((v) => !v)}>
+              {t('routeCard.share')}
+            </button>
+          ) : (
+            <button type="button" className="planner-action main" data-testid="planner-save" onClick={startSaving} disabled={busy}>
+              {t('common.save')}
+            </button>
+          )}
           <button type="button" className="planner-action" data-testid="planner-gpx" onClick={props.onDownload} disabled={busy}>
             {t('sharedRoute.downloadGpx')}
           </button>
+        </div>
+      )}
+
+      {drawn && saved && sharing && (
+        <div className="planner-block">
+          <RouteSharePanel route={{ id: saved.id, name: state.name, visibility: saved.visibility }} busy={changingShare} onVisibility={changeVisibility} />
+          {props.shareError && <div role="alert" data-testid="planner-share-error" className="planner-note warn planner-block">{props.shareError}</div>}
         </div>
       )}
 
@@ -307,7 +335,9 @@ export default function PlannerPanel(props: PlannerPanelProps) {
               style={{ width: '100%', boxSizing: 'border-box', padding: '9px 10px', fontSize: 16, border: '1.5px solid #d1d5db', borderRadius: 8, marginTop: 4 }}
             />
           </label>
-          <p style={{ margin: '6px 0 0', color: '#4b5563' }}>{t('planner.savePrivate')}</p>
+          <p style={{ margin: '6px 0 0', color: '#4b5563' }}>
+            {t(!state.route ? 'planner.savePrivate' : state.route.visibility === 'private' ? 'planner.saveOver' : 'planner.saveOverShared')}
+          </p>
           <div className="planner-row" style={{ marginTop: 8 }}>
             <button type="submit" className="planner-action main" data-testid="planner-save-confirm" disabled={!name.trim() || save.status === 'saving'}>
               {t(save.status === 'saving' ? 'planner.saving' : 'common.save')}

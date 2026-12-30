@@ -80,7 +80,7 @@ describe('edits', () => {
     void session.append(at(0, 500), 60);
     await settle();
     const sent = session.getState().plan;
-    const route = { id: 'r-1', description: null, visibility: 'private', sport: 'gravel' };
+    const route = { id: 'r-1', visibility: 'private' as const, sport: 'gravel' };
     session.markSaved(route, 'Boucle', sent);
     expect(session.getState().dirty).toBe(false);
     void session.append(at(0, 900), 60);

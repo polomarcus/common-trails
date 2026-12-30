@@ -1,3 +1,4 @@
+import type { Visibility } from '@/lib/my-routes';
 import type { AskPlanner } from '@/lib/planner/client';
 import {
   EMPTY_PLAN, appendPoint, backToStart, insertPoint, movePoint, pickOption, removePoint, reversePlan,
@@ -24,8 +25,7 @@ export interface SessionState {
   dirty: boolean;
 }
 
-/** What saving again must send back untouched. */
-export interface SavedRoute { id: string; description: string | null; visibility: string; sport: string }
+export interface SavedRoute { id: string; visibility: Visibility; sport: string }
 
 export type SessionContent = Pick<SessionState, 'plan' | 'sport' | 'name' | 'route' | 'copiedFrom' | 'dirty'>;
 
@@ -170,6 +170,11 @@ export class PlannerSession {
   /** `plan`: what was sent. Edits made while it was being sent are still to save. */
   markSaved(route: SavedRoute, name: string, plan: Plan): void {
     this.set({ route, name, copiedFrom: null, dirty: plan !== this.state.plan });
+  }
+
+  /** Changed on the server already: sharing is not an edit of the drawing. */
+  setVisibility(visibility: Visibility): void {
+    if (this.state.route) this.set({ route: { ...this.state.route, visibility } });
   }
 
   setName(name: string): void { this.set({ name, dirty: true }); }

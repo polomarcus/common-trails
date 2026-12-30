@@ -158,7 +158,9 @@ beforeEach(() => {
       const body = JSON.parse(String(init!.body));
       sent.push({ method, url, body });
       if (saveStatus >= 400) return json({ detail: 'Limite atteinte : 500 itinéraires par compte' }, saveStatus);
-      return json({ ...body, id: 'r-new', owner_id: 'u-1' }, saveStatus);
+      const id = method === 'POST' ? 'r-new' : url.split('/').pop()!;
+      routes[id] = { ...routes[id], ...body, id, owner_id: 'u-1' };
+      return json(routes[id], saveStatus);
     }
     if (url.includes('/me/activities')) return json({ type: 'FeatureCollection', features: [] });
     return json([]);
@@ -297,7 +299,44 @@ describe('drawing a route on /map', () => {
     await tap(2000, 300);
     await click('planner-save');
     await click('planner-save-confirm');
-    expect(sent[1]).toMatchObject({ method: 'PUT', url: expect.stringMatching(/\/routes\/r-new$/), body: { visibility: 'private' } });
+    expect(sent[1]).toMatchObject({ method: 'PUT', url: expect.stringMatching(/\/routes\/r-new$/) });
+  });
+
+  it('shares by link what is saved, and only that', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    const copied = vi.fn(async (_: string) => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: copied }, configurable: true });
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    expect($('planner-share')).toBeNull();
+    await click('planner-save');
+    await click('planner-save-confirm');
+    await click('planner-share');
+    expect(sent).toHaveLength(1); // opening the panel shares nothing
+    await click('route-share-start');
+    expect(sent[1]).toEqual({ method: 'PATCH', url: expect.stringMatching(/\/routes\/r-new$/), body: { visibility: 'unlisted' } });
+    expect(copied).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('r-new'));
+    expect(($('route-share-url') as HTMLInputElement).value).toContain('r-new');
+
+    await tap(2000, 300); // the link does not show this yet
+    expect($('planner-share')).toBeNull();
+    expect($('route-share-panel')).toBeNull();
+    await click('planner-undo');
+    await click('planner-save');
+    expect($('planner-save-form')!.textContent).toContain('personnes qui ont le lien');
+    await click('planner-save-confirm');
+
+    await click('planner-share');
+    saveStatus = 500;
+    await click('route-share-stop');
+    expect($('route-share-url')).not.toBeNull(); // still shared, and it says so
+    expect($('planner-share-error')).not.toBeNull();
+    saveStatus = 200;
+    await click('route-share-stop');
+    expect(sent.at(-1)).toMatchObject({ method: 'PATCH', body: { visibility: 'private' } });
+    expect($('route-share-start')).not.toBeNull();
+    expect($('planner-share-error')).toBeNull();
   });
 
   it('a refused save says why and keeps the drawing', async () => {
@@ -325,12 +364,15 @@ describe('opening a saved route', () => {
     routes['r-1'] = saved('u-1');
     await openMap('?tracer=r-1');
     expect(document.querySelectorAll('[data-testid="planner-point"]')).toHaveLength(3);
-    expect((($('planner-save') as HTMLButtonElement)).disabled).toBe(true); // nothing to save yet
+    expect($('planner-save')).toBeNull(); // nothing to save yet
     await click('planner-reverse');
     await click('planner-save');
     await click('planner-save-confirm');
     expect(sent[0]).toMatchObject({
-      method: 'PUT', body: { name: 'Boucle des vignes', description: 'À faire au printemps', visibility: 'unlisted', sport: 'mtb' } });
+      method: 'PUT', body: { name: 'Boucle des vignes', sport: 'mtb' } });
+    // Left to the server, which keeps them: they may have changed in another tab.
+    expect(sent[0].body).not.toHaveProperty('visibility');
+    expect(sent[0].body).not.toHaveProperty('description');
   });
 
   it('someone else’s: a private copy of my own', async () => {
@@ -339,7 +381,7 @@ describe('opening a saved route', () => {
     await click('planner-save');
     await click('planner-save-confirm');
     expect(sent[0]).toMatchObject({
-      method: 'POST', body: { name: 'Boucle des vignes (copie)', visibility: 'private', forked_from_id: 'r-1', description: null } });
+      method: 'POST', body: { name: 'Boucle des vignes (copie)', visibility: 'private', forked_from_id: 'r-1' } });
   });
 
   it('gone or private: says so', async () => {

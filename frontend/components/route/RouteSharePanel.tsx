@@ -8,7 +8,7 @@ import type { MyRoute, Visibility } from '@/lib/my-routes';
 import { routeShareUrl } from '@/lib/shared-route';
 
 interface Props {
-  route: MyRoute;
+  route: Pick<MyRoute, 'id' | 'name' | 'visibility'>;
   busy: boolean;
   /** Resolves to false when the change was refused (the card says why). */
   onVisibility: (visibility: Visibility) => Promise<boolean>;

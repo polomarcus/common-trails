@@ -8,6 +8,7 @@ import { usePlannerSession } from '@/hooks/usePlannerSession';
 import { useRouteFacts } from '@/hooks/useRouteFacts';
 import { getToken } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
+import { failureText, patchRoute, type Visibility } from '@/lib/my-routes';
 import { gpxFileName, planToGpx } from '@/lib/planner/gpx';
 import { PlannerMapView } from '@/lib/planner/map-view';
 import { isLoop, lineMetres, planLine } from '@/lib/planner/plan';
@@ -40,6 +41,7 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
   const { plan, sport } = state;
   const [selected, setSelected] = useState<number | null>(null);
   const [save, setSave] = useState<SaveState>({ status: 'idle' });
+  const [shareError, setShareError] = useState<string | null>(null);
   const [helping, setHelping] = useState(false);
   const facts = useRouteFacts(plan, state.busy);
   const view = useRef<PlannerMapView | null>(null);
@@ -140,6 +142,17 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
     setSave(result.status === 'refused' ? result : { status: result.status });
   };
 
+  const share = async (visibility: Visibility): Promise<boolean> => {
+    setShareError(null);
+    try {
+      session.setVisibility((await patchRoute(state.route!.id, { visibility })).visibility);
+      return true;
+    } catch (err) {
+      setShareError(failureText(err, t));
+      return false;
+    }
+  };
+
   return (
     <>
     <PlannerPanel
@@ -165,6 +178,8 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onSav
       onDownload={() => { void downloadGpx(); }}
       onHelp={() => setHelping(true)}
       onSave={saveAs}
+      shareError={shareError}
+      onVisibility={share}
     />
     {helping && <SendToDeviceHelp onDownload={() => { void downloadGpx(); }} onClose={() => setHelping(false)} />}
     </>
