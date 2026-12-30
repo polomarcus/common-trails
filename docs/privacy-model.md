@@ -21,7 +21,7 @@ K-anonymity.
 |---|---|---|
 | **GPS traces** (GPX / FIT, or a Strava archive export) | the user's personal map + the community popularity map | private by default; only the masked geometry of `manual_upload` traces is published (see §3) |
 | **Activity metadata** (name, sport, distance, elevation, moving time) | personal stats + sport classification | private |
-| **Email address** | passwordless magic-link login | private, never published, never sold |
+| **Email address** | passwordless magic-link login, import recaps, and reminders (the archive one the user asks for, one if they never uploaded, one a year to re-export), all stopped by the unsubscribe link they carry | private, never published, never sold |
 | **Technical logs** (IP, user-agent) | server operation / abuse defence | server logs, retained 30 days |
 
 We do **not** run advertising, behavioural profiling, third-party analytics

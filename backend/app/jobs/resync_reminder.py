@@ -1,120 +1,127 @@
-"""Periodic "re-sync your data" reminder email (backlog P4 #13, 2026-08-07).
+"""Daily job: send the reminder emails that are due (``app.services.reminders``).
 
-The community heatmap is fed by MANUAL uploads ONLY — Strava-API activities stay
-personal (§5.4/§5.10). So a contributor's rides SINCE their last export never
-reach the map: they go stale silently. This job emails each contributor, at most
-once a year (Paul, 2026-11-11: every 6 months was too heavy), to re-export from Strava/Garmin and re-upload.
+The module keeps its historical name: the Cloud Run job runs it by that name.
 
-Selection (all three must hold):
-  * the user has ≥1 COMMUNITY-ELIGIBLE activity (the provenance SSOT —
-    manual_upload + geometry + contribute_heatmap), i.e. they have contributed;
-  * their most RECENT such upload (``MAX(activities.created_at)``) is older than
-    ``--stale-months`` (default 12) — they've gone stale, not a fresh uploader;
-  * they were not reminded within the last ``--stale-months`` months
-    (``users.last_resync_reminder_at`` NULL or older) — never double-send.
+- archive reminders and the yearly re-sync are always on;
+- the first-upload reminder is sent only with ``FIRST_UPLOAD_REMINDER=true``
+  (scripts/deploy-prod.sh): the first run writes to every account that never
+  brought a ride, so it waits for a decision.
 
-Synthetic Strava addresses (``…@strava.local``) are excluded — they can't
-receive mail. On a successful send we stamp ``last_resync_reminder_at = now`` so
-a monthly schedule reminds each stale contributor at most once a year (the
-monthly run only checks who is due; it is not a monthly email).
-
-Run as a Cloud Run job on a monthly Cloud Scheduler. ``--dry-run`` lists the
-recipients without sending or stamping. Fail-soft per recipient: one bad send
-never aborts the batch.
+Running it more often is harmless: each reminder is stamped on the account when
+the send succeeds, and retried on the next run when it fails. One bad send never
+stops the others. ``--dry-run`` reports who is due for the three, first upload
+included, without sending or stamping.
 """
 from __future__ import annotations
 
 import argparse
 import logging
+import os
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from sqlalchemy import text as sa_text
 
 from app.db.session import SessionLocal
-from app.services.email import mask_email, render_resync_reminder_email, send_email
-from app.services.provenance import community_eligible_conditions
+from app.services import reminders
+from app.services.email import (
+    mask_email,
+    render_archive_reminder_email,
+    render_first_upload_reminder_email,
+    render_resync_reminder_email,
+    send_email,
+    unsubscribe_headers,
+    unsubscribe_url,
+)
+from app.services.reminders import Recipient
 
 log = logging.getLogger(__name__)
 
-# Approximate a month as 30 days — the cadence is deliberately coarse (a reminder
-# is not time-critical), and this keeps the SQL a plain interval arithmetic.
-_DAYS_PER_MONTH = 30
-# At most one reminder per contributor per year.
+# At most one re-sync reminder per contributor per year (Paul, 2026-11-11: every
+# 6 months was too heavy).
 DEFAULT_STALE_MONTHS = 12
 
 
-def _select_stale_contributors(db, stale_months: int) -> list[tuple[str, str]]:
-    """Return ``[(user_id, email), …]`` for stale contributors due a reminder."""
-    conds, params = community_eligible_conditions()
-    elig = " AND ".join(conds)
-    cutoff_days = stale_months * _DAYS_PER_MONTH
-    params = {**params, "cutoff_days": cutoff_days}
-    rows = db.execute(
-        sa_text(
-            f"""
-            SELECT u.id, u.email
-            FROM users u
-            JOIN activities a ON a.user_id = u.id::text
-            WHERE {elig}
-              AND u.email NOT LIKE '%@strava.local'
-              AND (
-                u.last_resync_reminder_at IS NULL
-                OR u.last_resync_reminder_at < now() - make_interval(days => :cutoff_days)
-              )
-            GROUP BY u.id, u.email
-            HAVING MAX(a.created_at) < now() - make_interval(days => :cutoff_days)
-            """
-        ),
-        params,
-    ).fetchall()
-    return [(r[0], r[1]) for r in rows]
+@dataclass(frozen=True)
+class ReminderReport:
+    due: int = 0
+    sent: int = 0
+    failed: int = 0
 
 
-def send_resync_reminders(*, stale_months: int = DEFAULT_STALE_MONTHS, dry_run: bool = False,
-                          limit: int | None = None) -> dict:
-    """Send the reminder to every stale contributor due one. Returns a summary."""
-    db = SessionLocal()
+@dataclass(frozen=True)
+class _Kind:
+    name: str
+    render: Callable[[str], tuple[str, str]]  # unsubscribe link → (subject, html)
+    stamp: str  # SET clause once sent
+
+
+_ARCHIVE = _Kind(
+    "archive", render_archive_reminder_email,
+    # It also says how to bring rides: no first-upload reminder a few days later.
+    "archive_reminder_due_at = NULL, "
+    "first_upload_reminder_at = COALESCE(first_upload_reminder_at, now())",
+)
+_FIRST_UPLOAD = _Kind("first-upload", render_first_upload_reminder_email, "first_upload_reminder_at = now()")
+_RESYNC = _Kind("resync", render_resync_reminder_email, "last_resync_reminder_at = now()")
+
+
+def _send(db, kind: _Kind, recipients: list[Recipient], *, dry_run: bool) -> ReminderReport:
+    log.info("reminder %s: %d due (dry_run=%s)", kind.name, len(recipients), dry_run)
     sent = failed = 0
-    try:
-        recipients = _select_stale_contributors(db, stale_months)
-        if limit is not None:
-            recipients = recipients[:limit]
-        log.info("resync-reminder: %d stale contributor(s) due (stale_months=%d, dry_run=%s)",
-                 len(recipients), stale_months, dry_run)
-        subject, html = render_resync_reminder_email()
-        for user_id, email in recipients:
-            if dry_run:
-                log.info("resync-reminder DRY-RUN: would email %s", mask_email(email))
-                continue
-            if send_email(email, subject, html):
-                db.execute(
-                    sa_text("UPDATE users SET last_resync_reminder_at = now() WHERE id = :uid"),
-                    {"uid": user_id},
-                )
+    for to in recipients:
+        if dry_run:
+            log.info("reminder %s DRY-RUN: would email %s", kind.name, mask_email(to.email))
+            continue
+        try:
+            link = unsubscribe_url(reminders.unsubscribe_token(db, to.user_id))
+            subject, html = kind.render(link)
+            ok = send_email(to.email, subject, html, headers=unsubscribe_headers(link))
+            if ok:
+                db.execute(sa_text(f"UPDATE users SET {kind.stamp} WHERE id = :uid"), {"uid": to.user_id})
                 db.commit()
-                sent += 1
-            else:
-                # Do NOT stamp on failure → retried next run (never lost, never
-                # double-sent on success).
-                failed += 1
-                log.warning("resync-reminder: send failed for %s — will retry next run", mask_email(email))
-        summary = {"due": len(recipients), "sent": sent, "failed": failed, "dry_run": dry_run}
-        log.info("resync-reminder done: %s", summary)
-        return summary
-    finally:
-        db.close()
+        except Exception:
+            db.rollback()
+            log.exception("reminder %s: error for %s", kind.name, mask_email(to.email))
+            ok = False
+        if ok:
+            sent += 1
+        else:
+            failed += 1
+            log.warning("reminder %s: not sent to %s, retried on the next run", kind.name, mask_email(to.email))
+    return ReminderReport(due=len(recipients), sent=sent, failed=failed)
+
+
+def first_upload_enabled() -> bool:
+    return os.environ.get("FIRST_UPLOAD_REMINDER", "false").strip().lower() == "true"
+
+
+def send_reminders(*, stale_months: int = DEFAULT_STALE_MONTHS, dry_run: bool = False,
+                   limit: int | None = None) -> dict[str, ReminderReport]:
+    """Send what is due, by kind. ``limit`` caps each kind. Each list is read just
+    before it is sent: an archive reminder rules out the first-upload one."""
+    with SessionLocal() as db:
+        reports = {_ARCHIVE.name: _send(db, _ARCHIVE, reminders.due_archive(db)[:limit], dry_run=dry_run)}
+        if dry_run or first_upload_enabled():
+            reports[_FIRST_UPLOAD.name] = _send(
+                db, _FIRST_UPLOAD, reminders.due_first_upload(db)[:limit], dry_run=dry_run)
+        reports[_RESYNC.name] = _send(
+            db, _RESYNC, reminders.due_resync(db, stale_months)[:limit], dry_run=dry_run)
+    log.info("reminders done: %s", reports)
+    return reports
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    parser = argparse.ArgumentParser(description="Send the yearly re-sync reminder email")
+    parser = argparse.ArgumentParser(description="Send the reminder emails that are due")
     parser.add_argument("--stale-months", type=int, default=DEFAULT_STALE_MONTHS,
-                        help="Remind contributors with no upload in this many months (default 12).")
+                        help="Re-sync: no upload in this many months (default 12).")
     parser.add_argument("--limit", type=int, default=None,
-                        help="Cap recipients this run (default: no cap).")
+                        help="Cap the emails of each kind this run (default: no cap).")
     parser.add_argument("--dry-run", action="store_true",
-                        help="List recipients without sending or stamping.")
+                        help="Report who is due without sending or stamping.")
     args = parser.parse_args()
-    send_resync_reminders(stale_months=args.stale_months, dry_run=args.dry_run, limit=args.limit)
+    send_reminders(stale_months=args.stale_months, dry_run=args.dry_run, limit=args.limit)
 
 
 if __name__ == "__main__":

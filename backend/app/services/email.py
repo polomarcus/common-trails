@@ -128,11 +128,13 @@ def html_to_text(html: str) -> str:
     return "\n".join(out).strip() + "\n"
 
 
-def send_email(to: str, subject: str, html: str, text: str | None = None) -> bool:
-    """Send one transactional email. Returns True on success, False otherwise.
+def send_email(to: str, subject: str, html: str, text: str | None = None,
+               headers: dict[str, str] | None = None) -> bool:
+    """Send one email. Returns True on success, False otherwise.
 
     Always sent as HTML + plain text: ``text`` defaults to
-    :func:`html_to_text` of the HTML part.
+    :func:`html_to_text` of the HTML part. ``headers`` are extra mail headers
+    (:func:`unsubscribe_headers` for a reminder).
 
     Never raises — a failed send is logged and returns False so callers on
     a no-enumeration path (magic-link request) can proceed unconditionally.
@@ -165,6 +167,7 @@ def send_email(to: str, subject: str, html: str, text: str | None = None) -> boo
                 "subject": subject,
                 "html": html,
                 "text": text if text is not None else html_to_text(html),
+                **({"headers": headers} if headers else {}),
             },
             timeout=_TIMEOUT_S,
         )
@@ -659,59 +662,133 @@ def render_archive_failed_email(last_error: str | None, locale: str = "fr") -> t
     return subject, _wrap_html(body)
 
 
-def render_resync_reminder_email() -> tuple[str, str]:
-    """Return ``(subject, html)`` for the yearly "re-sync your data" reminder.
+# ── Reminders (app.services.reminders) ───────────────────────────────────────
+# Bilingual in ONE email, French first (Paul's brief): the account has no language.
 
-    Bilingual in ONE email — French first, English below (Paul's brief) — because
-    the reminder is sent to the whole contributor base regardless of UI locale.
-    The community heatmap is fed by MANUAL uploads only (Strava-API stays
-    personal), so a contributor's rides since their last export never reach the
-    map; this nudges them to re-export from Strava/Garmin and re-upload. Same
-    self-contained, asset-free shell as the other transactional emails.
-    """
-    subject = "Tes dernières sorties manquent sur la carte 🚴 / Your latest rides are missing from the map"
-    map_url = "https://chemins-communs.fr/strava"
-    strava_url = "https://support.strava.com/hc/en-us/articles/216918437-Exporting-your-Data-and-Bulk-Export"
-    garmin_url = "https://www.garmin.com/fr-FR/account/datamanagement/exportdata"
+_SITE_URL = "https://chemins-communs.fr"
+_IMPORT_URL = f"{_SITE_URL}/strava"
+_STRAVA_EXPORT_URL = "https://support.strava.com/hc/en-us/articles/216918437-Exporting-your-Data-and-Bulk-Export"
+_GARMIN_EXPORT_URL = "https://www.garmin.com/fr-FR/account/datamanagement/exportdata"
 
-    body = f"""\
-  <p style="font-size:15px;line-height:1.5;margin:0 0 16px">
-    Bonjour,
-  </p>
-  <p style="font-size:15px;line-height:1.5;margin:0 0 16px">
-    La carte communautaire n'est enrichie que par les fichiers que tu
-    <strong>importes toi-même</strong> — tes sorties récentes n'y sont donc pas
-    encore. Pense à ré-exporter tes données depuis
-    <a href="{strava_url}" style="color:#2d6a4f">Strava</a> ou
-    <a href="{garmin_url}" style="color:#2d6a4f">Garmin</a> et à les redéposer :
-    chaque trace partagée renforce les chemins communs (sous licence ODbL, tes
-    départs et arrivées restent masqués).
-  </p>
-  <p style="margin:0 0 24px">
-    <a href="{map_url}"
+
+def unsubscribe_url(token: str) -> str:
+    return f"{_SITE_URL}/email/unsubscribe?token={token}"
+
+
+def unsubscribe_headers(link: str) -> dict[str, str]:
+    """The "unsubscribe" button of Gmail, Apple Mail… (RFC 8058, one click)."""
+    return {
+        "List-Unsubscribe": f"<{link}>",
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    }
+
+
+def _reminder_html(fr: list[str], fr_button: str, en: list[str], en_button: str, unsubscribe: str) -> str:
+    """French, a button to the import page, the same in English, then how to stop."""
+    paragraphs_fr = "".join(f'  <p style="font-size:15px;line-height:1.5;margin:0 0 16px">{p}</p>\n' for p in fr)
+    paragraphs_en = "".join(
+        f'  <p style="font-size:14px;line-height:1.5;color:#444;margin:0 0 12px"><em>{p}</em></p>\n' for p in en)
+    return _wrap_html(f"""\
+{paragraphs_fr}  <p style="margin:0 0 24px">
+    <a href="{_IMPORT_URL}"
        style="display:inline-block;padding:12px 28px;background:#2d6a4f;color:#fff;
               text-decoration:none;border-radius:10px;font-weight:600;font-size:15px">
-      Mettre à jour mes traces
+      {fr_button}
     </a>
   </p>
   <hr style="border:none;border-top:1px solid #e0e0e0;margin:0 0 24px" />
-  <p style="font-size:14px;line-height:1.5;color:#444;margin:0 0 12px">
-    <em>Hi,</em>
+{paragraphs_en}  <p style="font-size:14px;line-height:1.5;color:#444;margin:0 0 24px">
+    <em><a href="{_IMPORT_URL}" style="color:#2d6a4f">{en_button}</a></em>
   </p>
-  <p style="font-size:14px;line-height:1.5;color:#444;margin:0 0 12px">
-    <em>The community map only grows from the files you
-    <strong>upload yourself</strong> — so your recent rides aren't on it yet.
-    Re-export your data from
-    <a href="{strava_url}" style="color:#2d6a4f">Strava</a> or
-    <a href="{garmin_url}" style="color:#2d6a4f">Garmin</a> and upload it again:
-    every shared trace strengthens the common trails (ODbL-licensed; your start
-    and end points stay masked).</em>
+  <p style="font-size:12px;line-height:1.5;color:#777;margin:0">
+    <a href="{unsubscribe}" style="color:#777">Ne plus recevoir de rappels</a> ·
+    <a href="{unsubscribe}" style="color:#777">Stop these reminders</a>
   </p>
-  <p style="font-size:14px;line-height:1.5;color:#444;margin:0 0 24px">
-    <em><a href="{map_url}" style="color:#2d6a4f">Update my traces →</a></em>
-  </p>
-"""
-    return subject, _wrap_html(body)
+""")
+
+
+def _link(url: str, label: str) -> str:
+    return f'<a href="{url}" style="color:#2d6a4f">{label}</a>'
+
+
+def render_archive_reminder_email(unsubscribe: str) -> tuple[str, str]:
+    """``(subject, html)`` of the reminder the rider asked for while waiting for
+    their Strava / Garmin archive."""
+    return "Ton archive est arrivée ? / Has your archive arrived?", _reminder_html(
+        [
+            "Tu nous as demandé de te rappeler ton archive Strava ou Garmin.",
+            "Cherche leur message dans ta boîte (et dans les indésirables) : il contient un lien "
+            "pour télécharger un fichier .zip. Dépose ce fichier tel quel, on s'occupe du reste.",
+            "Rien reçu ? Strava met souvent quelques heures, Garmin un à deux jours, parfois "
+            "jusqu'à 30. Tu peux demander un nouveau rappel sur la même page.",
+        ],
+        "Déposer mon archive",
+        [
+            "You asked us to remind you about your Strava or Garmin archive.",
+            "Look for their message in your inbox (and in spam): it has a link to download a .zip "
+            "file. Drop that file as it is, we do the rest.",
+            "Nothing yet? Strava often takes a few hours, Garmin one to two days, sometimes up to "
+            "30. You can ask for another reminder on the same page.",
+        ],
+        "Drop my archive →",
+        unsubscribe,
+    )
+
+
+def render_first_upload_reminder_email(unsubscribe: str) -> tuple[str, str]:
+    """``(subject, html)`` of the one reminder to an account without any ride."""
+    return "Ta carte est encore vide / Your map is still empty", _reminder_html(
+        [
+            "Tu as créé un compte Chemins Communs, mais aucune de tes sorties n'y est encore.",
+            "Le plus rapide, deux minutes : exporte quelques sorties récentes de Strava, Garmin ou "
+            "Komoot et dépose les fichiers. Tu les vois aussitôt sur ta carte, et elles renforcent "
+            "les chemins de ton coin sur la carte commune (départs et arrivées masqués).",
+            f"Pour tout ton historique, demande ton archive à {_link(_STRAVA_EXPORT_URL, 'Strava')} "
+            f"(souvent quelques heures) ou à {_link(_GARMIN_EXPORT_URL, 'Garmin')} (un à deux jours).",
+            "C'est le seul rappel que tu recevras à ce sujet.",
+        ],
+        "Déposer mes premières sorties",
+        [
+            "You created a Chemins Communs account, but none of your rides are on it yet.",
+            "The quickest way, two minutes: export a few recent rides from Strava, Garmin or Komoot "
+            "and drop the files. You see them on your map right away, and they strengthen the trails "
+            "around you on the common map (start and end points masked).",
+            f"For your whole history, ask {_link(_STRAVA_EXPORT_URL, 'Strava')} (often a few hours) or "
+            f"{_link(_GARMIN_EXPORT_URL, 'Garmin')} (one to two days) for your archive.",
+            "This is the only reminder you will get about it.",
+        ],
+        "Drop my first rides →",
+        unsubscribe,
+    )
+
+
+def render_resync_reminder_email(unsubscribe: str) -> tuple[str, str]:
+    """``(subject, html)`` of the yearly "re-export and upload again" reminder.
+
+    The community heatmap is fed by MANUAL uploads only (Strava-API stays
+    personal), so a contributor's rides since their last export never reach the map.
+    """
+    strava, garmin = _link(_STRAVA_EXPORT_URL, "Strava"), _link(_GARMIN_EXPORT_URL, "Garmin")
+    subject = "Tes dernières sorties manquent sur la carte 🚴 / Your latest rides are missing from the map"
+    return subject, _reminder_html(
+        [
+            "Bonjour,",
+            "La carte communautaire n'est enrichie que par les fichiers que tu <strong>importes "
+            "toi-même</strong> — tes sorties récentes n'y sont donc pas encore. Pense à ré-exporter tes "
+            f"données depuis {strava} ou {garmin} et à les redéposer : chaque trace partagée renforce "
+            "les chemins communs (sous licence ODbL, tes départs et arrivées restent masqués).",
+        ],
+        "Mettre à jour mes traces",
+        [
+            "Hi,",
+            "The community map only grows from the files you <strong>upload yourself</strong> — so your "
+            f"recent rides aren't on it yet. Re-export your data from {strava} or {garmin} and upload it "
+            "again: every shared trace strengthens the common trails (ODbL-licensed; your start and end "
+            "points stay masked).",
+        ],
+        "Update my traces →",
+        unsubscribe,
+    )
 
 
 def render_email_change_email(confirm_url: str, locale: str = "fr") -> tuple[str, str]:

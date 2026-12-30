@@ -29,6 +29,7 @@ import { fetchContributionStatus } from '@/lib/contribution-status';
 import { useI18n } from '@/lib/i18n';
 import ContributionDropzone from '@/components/ContributionDropzone';
 import StravaArchiveImport from '@/components/StravaArchiveImport';
+import ArchiveReminder from '@/components/ArchiveReminder';
 import QuickExportGuide from '@/components/QuickExportGuide';
 import EmailLoginForm from '@/components/EmailLoginForm';
 
@@ -314,6 +315,7 @@ export default function StravaPage() {
               <StravaArchiveImport />
             </StravaHelpDetails>
             <GarminHelpDetails />
+            {ready && token && <ArchiveReminder />}
           </div>
         </div>
 

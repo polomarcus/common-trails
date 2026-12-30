@@ -73,6 +73,11 @@ class User(Base):
     # Last time the yearly "re-export + re-upload your data" reminder was sent
     # (app.jobs.resync_reminder, migration 0064). NULL = never reminded.
     last_resync_reminder_at = Column(DateTime(timezone=True), nullable=True)
+    # Reminder emails (app.services.reminders, migration 0074).
+    archive_reminder_due_at = Column(DateTime(timezone=True), nullable=True)
+    first_upload_reminder_at = Column(DateTime(timezone=True), nullable=True)
+    reminders_off_at = Column(DateTime(timezone=True), nullable=True)  # unsubscribed
+    unsubscribe_token = Column(UUID(as_uuid=False), nullable=True, unique=True, index=True)
 
 
 class MagicLinkToken(Base):
