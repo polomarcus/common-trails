@@ -1145,14 +1145,13 @@ async def list_my_routes(
 # ── Drafts ─────────────────────────────────────────────────────────────────
 
 
-class DraftUpsert(BaseModel):
+class DraftUpdate(BaseModel):
     name: NameText = "Brouillon"
     sport: Sport = "road"
     geometry_geojson: GeometryText | None = None
     waypoints_json: WaypointsText | None = None
     distance_m: float | None = None
     elevation_gain_m: float | None = None
-    forked_from_id: str | None = None
     surface_pct: SurfaceText | None = None
 
 
@@ -1171,63 +1170,37 @@ async def list_my_drafts(
 
 
 @router.put("/me/drafts/{route_id}", response_model=RouteOut)
-async def upsert_draft(
+async def update_draft(
     route_id: str,
-    body: DraftUpsert,
+    body: DraftUpdate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> RouteOut:
-    """Upsert a draft route. Creates if new, updates if exists.
+    """Overwrite one of the user's routes as a private draft; ``POST /routes`` creates them.
 
-    Always sets status="draft" and visibility="private".
+    Never creates under an unknown id: it may be a shared link whose route was
+    erased (``services/retention.py``), and anyone who kept the link would own it.
     """
-    existing = db.query(Route).filter(Route.id == route_id).first()
-    if existing:
-        # Update existing — must be owner, and not deleted
-        _require_owner(existing, current_user.user_id)
-        if existing.deleted_at is not None:
-            raise HTTPException(status_code=404, detail="Route not found")
+    route = _get_route_or_404(db, route_id)
+    _require_owner(route, current_user.user_id)
     body.geometry_geojson = _clean_geometry(body.geometry_geojson)
     body.waypoints_json = _clean_waypoints(body.waypoints_json)
     _check_route_quota(
-        db, current_user.user_id, _stored_bytes(body.geometry_geojson, body.waypoints_json), replaced=existing,
+        db, current_user.user_id, _stored_bytes(body.geometry_geojson, body.waypoints_json), replaced=route,
     )
-    if existing:
-        existing.name = body.name
-        existing.sport = body.sport
-        existing.status = "draft"
-        existing.visibility = "private"
-        existing.geometry_geojson = body.geometry_geojson
-        existing.waypoints_json = body.waypoints_json
-        existing.distance_m = body.distance_m
-        existing.elevation_gain_m = body.elevation_gain_m
-        existing.surface_pct = body.surface_pct
-        _sync_current_version(db, existing)
-        db.commit()
-        db.refresh(existing)
-        return _route_to_out(existing, db)
-    else:
-        # Create new draft
-        route = Route(
-            id=route_id,
-            owner_id=current_user.user_id,
-            name=body.name,
-            description=None,
-            sport=body.sport,
-            visibility="private",
-            status="draft",
-            forked_from_id=_readable_origin(db, body.forked_from_id, current_user.user_id),
-            current_version_id=None,
-            distance_m=body.distance_m,
-            elevation_gain_m=body.elevation_gain_m,
-            geometry_geojson=body.geometry_geojson,
-            waypoints_json=body.waypoints_json,
-            surface_pct=body.surface_pct,
-        )
-        db.add(route)
-        db.commit()
-        db.refresh(route)
-        return _route_to_out(route, db)
+    route.name = body.name
+    route.sport = body.sport
+    route.status = "draft"
+    route.visibility = "private"
+    route.geometry_geojson = body.geometry_geojson
+    route.waypoints_json = body.waypoints_json
+    route.distance_m = body.distance_m
+    route.elevation_gain_m = body.elevation_gain_m
+    route.surface_pct = body.surface_pct
+    _sync_current_version(db, route)
+    db.commit()
+    db.refresh(route)
+    return _route_to_out(route, db)
 
 
 def route_gpx_response(db: Session, route: Route) -> Response:

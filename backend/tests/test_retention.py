@@ -139,7 +139,7 @@ def _stored(db, *route_ids: str) -> set[str]:
     return {row.id for row in db.query(Route.id).filter(Route.id.in_(route_ids))}
 
 
-def test_a_route_is_erased_once_it_cannot_be_restored(client, db, auth_headers, monkeypatch):
+def test_a_route_is_erased_once_it_cannot_be_restored(client, db, auth_headers, other_headers, monkeypatch):
     kept, restorable, gone = (_route(client, auth_headers) for _ in range(3))
     _delete(client, db, auth_headers, restorable, days_ago=RESTORE_DAYS - 0.1)
     _delete(client, db, auth_headers, gone, days_ago=RESTORE_DAYS + 0.1)
@@ -152,6 +152,11 @@ def test_a_route_is_erased_once_it_cannot_be_restored(client, db, auth_headers, 
     assert db.query(RouteVersion).filter(RouteVersion.route_id == gone).count() == 0
     # What the owner still sees in the recycle bin does come back.
     assert client.post(f"/routes/{restorable}/restore", headers=auth_headers).status_code == 200
+    assert client.post(f"/routes/{gone}/restore", headers=auth_headers).status_code == 404
+    # Its link stays dead: nobody who kept it can put a route of theirs behind it.
+    draft = {"name": "D", "geometry_geojson": LINE}
+    assert client.put(f"/me/drafts/{gone}", json=draft, headers=other_headers).status_code == 404
+    assert _stored(db, gone) == set()
 
 
 def test_what_others_made_from_an_erased_route_stays(client, db, auth_headers, other_headers, monkeypatch):

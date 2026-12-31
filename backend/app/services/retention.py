@@ -1,6 +1,8 @@
 """What the daily job (``app.jobs.resync_reminder``) erases once it no longer serves."""
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 from sqlalchemy import text as sa_text
 from sqlalchemy.orm import Session
 
@@ -46,11 +48,10 @@ def purge_deleted_routes(db: Session) -> int:
     stay whole: they only stop naming the original, a link the database would
     otherwise refuse to break.
     """
-    gone = db.execute(sa_text("""
-        SELECT id::text FROM routes
-        WHERE deleted_at < now() - make_interval(days => :days)
-        FOR UPDATE
-    """), {"days": RESTORE_DAYS}).scalars().all()
+    # Counted as the restore counts it: in SQL, 30 days can be an hour shorter.
+    limit = datetime.now(UTC) - timedelta(days=RESTORE_DAYS)
+    gone = db.execute(sa_text("SELECT id::text FROM routes WHERE deleted_at < :limit FOR UPDATE"),
+                      {"limit": limit}).scalars().all()
     if not gone:
         return 0
     db.execute(sa_text("UPDATE routes SET forked_from_id = NULL "

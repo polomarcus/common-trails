@@ -206,7 +206,8 @@ single env var (`HEATMAP_MIN_USERS`) + a PMTiles rebuild.
 - **Itineraries** — the owner deletes them from "Mes itinéraires": the shared link
   stops at once, and the row can be restored for 30 days. After that the daily job
   erases it for good (`backend/app/services/retention.py`), with its versions,
-  annotations and suggestions. Copies made by other people are theirs and stay.
+  annotations and suggestions; database backups, if any, keep it until they
+  expire. Copies made by other people are theirs and stay.
 - **Account deletion** — full erasure of the account and all its data, by hand on
   request; procedure in [`gdpr-deletion-runbook.md`](gdpr-deletion-runbook.md).
 - **Consent withdrawal** — by email only: **no code withdraws a consent**. The
