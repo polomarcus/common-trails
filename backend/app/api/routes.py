@@ -43,6 +43,7 @@ from app.api.auth import AuthenticatedUser, get_current_user, get_current_user_o
 from app.db.models import Route, RouteAnnotation, RouteFork, RouteTag, RouteVersion, Suggestion
 from app.db.session import get_db
 from app.rate_limit import limiter
+from app.services.retention import RESTORE_DAYS
 from app.services.route_gpx import RouteWaypoint, build_route_gpx, gpx_content_disposition
 
 router = APIRouter(tags=["routes"])
@@ -59,7 +60,6 @@ MAX_ROUTES_PER_USER = 500
 MAX_HISTORY_PER_USER = 2_000  # versions + suggestions
 MAX_ROUTE_BYTES_PER_USER = 5_000_000  # geometries + waypoints of the user's routes
 MAX_HISTORY_BYTES_PER_USER = 5_000_000  # geometries of versions + suggestions
-RESTORE_DAYS = 30
 
 # Bounds what gets parsed: 50,000 points with elevation at full precision fit.
 GeometryText = Annotated[str, Field(max_length=3_000_000)]

@@ -204,9 +204,9 @@ single env var (`HEATMAP_MIN_USERS`) + a PMTiles rebuild.
     script sets it), the raw file, recoverable by an operator only.
   - A raw file that storage refuses to delete is logged as an error with its path.
 - **Itineraries** — the owner deletes them from "Mes itinéraires": the shared link
-  stops at once, and the row can be restored for 30 days. After that it is no
-  longer reachable, but **no code erases it** before the account is deleted.
-  Copies made by other people are theirs and stay.
+  stops at once, and the row can be restored for 30 days. After that the daily job
+  erases it for good (`backend/app/services/retention.py`), with its versions,
+  annotations and suggestions. Copies made by other people are theirs and stay.
 - **Account deletion** — full erasure of the account and all its data, by hand on
   request; procedure in [`gdpr-deletion-runbook.md`](gdpr-deletion-runbook.md).
 - **Consent withdrawal** — by email only: **no code withdraws a consent**. The
@@ -228,7 +228,7 @@ Caveat (§5): deletion cannot recall ODbL copies third parties already downloade
   long as the account is active (or until per-activity/account deletion).
 - **Login requests** (email + IP): a day after they expire; the first one used per
   account and address stays, without its IP (§1).
-- **Deleted itineraries**: until account deletion, for want of a purge (§7).
+- **Deleted itineraries**: 30 days, then erased by the daily job (§7).
 - **Technical logs**: 30 days.
 - **Account data**: retained while the account is active; erased on account
   deletion.

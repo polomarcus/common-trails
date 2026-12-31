@@ -4,6 +4,9 @@ from __future__ import annotations
 from sqlalchemy import text as sa_text
 from sqlalchemy.orm import Session
 
+# How long the owner can restore a deleted route (``POST /routes/{id}/restore``).
+RESTORE_DAYS = 30
+
 # An expired link opens nothing. The rate limit still counts it for 15 minutes.
 _EXPIRED = "expires_at < now() - interval '1 day'"
 
@@ -32,3 +35,25 @@ def purge_login_links(db: Session) -> int:
         WHERE {_EXPIRED} AND request_ip IS NOT NULL
     """))
     return deleted
+
+
+def purge_deleted_routes(db: Session) -> int:
+    """Erase for good the routes their owner can no longer restore; returns how many.
+    The caller commits.
+
+    What hangs on them goes too (versions, annotations, suggestions, places in
+    collections); a trip stage stays, without its trace. The copies made from them
+    stay whole: they only stop naming the original, a link the database would
+    otherwise refuse to break.
+    """
+    gone = db.execute(sa_text("""
+        SELECT id::text FROM routes
+        WHERE deleted_at < now() - make_interval(days => :days)
+        FOR UPDATE
+    """), {"days": RESTORE_DAYS}).scalars().all()
+    if not gone:
+        return 0
+    db.execute(sa_text("UPDATE routes SET forked_from_id = NULL "
+                       "WHERE forked_from_id = ANY(CAST(:gone AS uuid[]))"), {"gone": gone})
+    return db.execute(sa_text("DELETE FROM routes WHERE id = ANY(CAST(:gone AS uuid[]))"),
+                      {"gone": gone}).rowcount

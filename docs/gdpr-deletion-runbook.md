@@ -67,7 +67,7 @@ UPDATE trips  SET forked_from_id = NULL
 DELETE FROM suggestions            WHERE author_id = ':USER_ID';
 DELETE FROM route_annotations      WHERE author_id = ':USER_ID';
 
--- "Mes itinéraires", the deleted ones included (they are only hidden).
+-- "Mes itinéraires", the deleted ones included (hidden for 30 days, then erased).
 DELETE FROM routes                 WHERE owner_id = ':USER_ID';   -- cascades versions/forks/suggestions/tags/annotations/collection items
 DELETE FROM route_collections      WHERE owner_id = ':USER_ID';   -- cascades items/annotations
 DELETE FROM trips                  WHERE owner_id = ':USER_ID';   -- cascades stages/POIs

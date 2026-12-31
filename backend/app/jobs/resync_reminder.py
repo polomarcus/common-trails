@@ -1,5 +1,6 @@
 """Daily job: send the reminder emails that are due (``app.services.reminders``),
-then delete the expired login links (``app.services.retention``).
+then erase the expired login links and the routes deleted too long ago to be
+restored (``app.services.retention``).
 
 The module keeps its historical name: the Cloud Run job runs it by that name.
 
@@ -11,7 +12,8 @@ The module keeps its historical name: the Cloud Run job runs it by that name.
 Running it more often is harmless: each reminder is stamped on the account when
 the send succeeds, and retried on the next run when it fails. One bad send never
 stops the others. ``--dry-run`` reports who is due for the three, first upload
-included, and how many links would go, without sending, stamping or deleting.
+included, and how many links and routes would go, without sending, stamping or
+deleting.
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from sqlalchemy import text as sa_text
+from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
 from app.sentry_scrub import init_sentry_from_env
@@ -118,21 +121,21 @@ def send_reminders(*, stale_months: int = DEFAULT_STALE_MONTHS, dry_run: bool = 
     return reports
 
 
-def purge_login_links(*, dry_run: bool = False) -> int:
+def _purge(what: str, erase: Callable[[Session], int], *, dry_run: bool) -> None:
     with SessionLocal() as db:
-        deleted = retention.purge_login_links(db)
+        erased = erase(db)
         if dry_run:
             db.rollback()
         else:
             db.commit()
-    log.info("login links: %d expired deleted (dry_run=%s)", deleted, dry_run)
-    return deleted
+    log.info("%s: %d erased (dry_run=%s)", what, erased, dry_run)
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     parser = argparse.ArgumentParser(
-        description="Send the reminder emails that are due, then delete the expired login links")
+        description="Send the reminder emails that are due, then erase the expired login links "
+                    "and the routes deleted too long ago to be restored")
     parser.add_argument("--stale-months", type=int, default=DEFAULT_STALE_MONTHS,
                         help="Re-sync: no upload in this many months (default 12).")
     parser.add_argument("--limit", type=int, default=None,
@@ -141,7 +144,8 @@ def main() -> None:
                         help="Report what is due without sending, stamping or deleting.")
     args = parser.parse_args()
     send_reminders(stale_months=args.stale_months, dry_run=args.dry_run, limit=args.limit)
-    purge_login_links(dry_run=args.dry_run)
+    _purge("expired login links", retention.purge_login_links, dry_run=args.dry_run)
+    _purge("deleted routes", retention.purge_deleted_routes, dry_run=args.dry_run)
 
 
 if __name__ == "__main__":
