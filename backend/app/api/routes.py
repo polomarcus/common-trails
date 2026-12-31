@@ -161,7 +161,6 @@ class AnnotationCreate(BaseModel):
 class AnnotationOut(BaseModel):
     id: str
     route_id: str
-    author_id: str
     lon: float
     lat: float
     dist_m: float | None
@@ -1304,7 +1303,6 @@ def _annotation_to_out(ann: RouteAnnotation) -> AnnotationOut:
     return AnnotationOut(
         id=str(ann.id),
         route_id=str(ann.route_id),
-        author_id=str(ann.author_id),
         lon=ann.lon,
         lat=ann.lat,
         dist_m=ann.dist_m,

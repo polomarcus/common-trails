@@ -1,24 +1,20 @@
 """Cloud Tasks client — enqueue background jobs for the API service.
 
-Two kinds of tasks, both POSTed to the worker service with an OIDC token:
-
-* the debounced community-artefact rebuild (``enqueue_artefact_rebuild`` /
-  ``request_community_rebuild``) — one task name per time window, so a
-  burst of uploads collapses to a single task; its worker handler
-  (``/internal/artefacts/rebuild``) only triggers the build-pmtiles Cloud
-  Run Job, it never builds in-process;
-* the per-request heatmap export build (``enqueue_export_build``).
+The debounced community-artefact rebuild (``enqueue_artefact_rebuild`` /
+``request_community_rebuild``) is POSTed to the worker service with an OIDC
+token: one task name per time window, so a burst of uploads collapses to a
+single task. Its worker handler (``/internal/artefacts/rebuild``) only triggers
+the build-pmtiles Cloud Run Job, it never builds in-process.
 
 Behavior:
 - TEST_MODE / no Cloud Tasks env config → nothing is enqueued (``"inline"``).
 - Production → a Cloud Task is created on the configured queue.
 
 Env vars:
-- ``CLOUD_TASKS_ARTEFACT_QUEUE`` / ``INTERNAL_ARTEFACT_HANDLER_URL`` and
-  ``CLOUD_TASKS_EXPORT_QUEUE`` / ``INTERNAL_EXPORT_BUILD_HANDLER_URL`` — queue
+- ``CLOUD_TASKS_ARTEFACT_QUEUE`` / ``INTERNAL_ARTEFACT_HANDLER_URL`` — queue
   (fully-qualified ``projects/{p}/locations/{r}/queues/{q}`` **or** a bare
   queue id, in which case ``GCP_PROJECT`` and ``CLOUD_TASKS_LOCATION`` must be
-  set) and the full HTTPS handler URL for each task type.
+  set) and the full HTTPS handler URL.
 - ``CLOUD_TASKS_INVOKER_SA`` — service-account email Cloud Tasks signs the
   OIDC token as; the receiver verifies signature + audience.
 
@@ -57,8 +53,8 @@ logger = logging.getLogger(__name__)
 # until the next ingest re-attempts. Better than failing a user's
 # upload over a downstream rebuild glitch.
 #
-# Local dev (TEST_MODE or no queue env): both enqueue functions short-
-# circuit to a no-op; uploads do not rebuild the local PMTiles (run
+# Local dev (TEST_MODE or no queue env): the enqueue short-circuits
+# to a no-op; uploads do not rebuild the local PMTiles (run
 # ``make pmtiles``).
 
 
@@ -229,86 +225,3 @@ def request_community_rebuild() -> str:
         logger.warning("community rebuild request failed", exc_info=True)
         return "failed"
     return "queued" if outcome == "deduped" else outcome
-
-
-# ── Heatmap export build (Phase 3 — PRD #391) ────────────────────────
-#
-# Each /export/heatmap/request POST enqueues one Cloud Task referencing
-# a row in the `export_requests` table. The worker
-# (`POST /internal/export/build/{id}`) does the build + GCS upload.
-#
-# Unlike matview/artefact, NOT debounced by name — each request is a
-# distinct build with different filter params. The request id is the
-# natural per-task dedup key, so a Cloud Tasks retry collapses cleanly.
-
-def enqueue_export_build(request_id: str) -> str:
-    """Enqueue (or run inline) an export-build task for a request id.
-
-    Returns "queued" if a Cloud Task was created, "inline" if executed
-    synchronously (TEST_MODE or unconfigured), "failed" if the enqueue
-    raised. Caller does NOT need to handle the inline-run failure — we
-    already log + flip the export_requests row to 'failed' inside the
-    worker.
-    """
-    queue_env = "CLOUD_TASKS_EXPORT_QUEUE"
-    handler_url_env = "INTERNAL_EXPORT_BUILD_HANDLER_URL"
-
-    if not _is_enabled_for_queue(queue_env, handler_url_env):
-        # Inline run path — same module imported lazily to avoid a
-        # circular import (cloud_tasks ↔ api package).
-        try:
-            from app.api.export import process_export_build
-            process_export_build(request_id)
-        except Exception:
-            logger.warning(
-                "Inline export build failed request_id=%s",
-                request_id, exc_info=True,
-            )
-            return "failed"
-        return "inline"
-
-    try:
-        from google.api_core.exceptions import AlreadyExists
-        from google.cloud import tasks_v2  # type: ignore[attr-defined]
-    except ImportError:
-        logger.warning("google-cloud-tasks not installed; skipping export-build enqueue")
-        return "failed"
-
-    handler_url = os.environ[handler_url_env].rstrip("/") + f"/{request_id}"
-    invoker_sa = os.environ.get("CLOUD_TASKS_INVOKER_SA", "").strip()
-    queue_path = _resolve_queue_path_for(queue_env)
-
-    client = tasks_v2.CloudTasksClient()
-
-    task: dict[str, Any] = {
-        # Task name = request_id (UUID; sanitize just in case).
-        "name": f"{queue_path}/tasks/export-{request_id}",
-        "http_request": {
-            "http_method": tasks_v2.HttpMethod.POST,
-            "url": handler_url,
-            "headers": {"Content-Type": "application/json"},
-            "body": b"{}",
-        },
-    }
-    if invoker_sa:
-        # OIDC audience MUST be the BASE handler URL, not the
-        # per-request URL — that's what the verifier checks.
-        oidc_audience = os.environ[handler_url_env].rstrip("/")
-        task["http_request"]["oidc_token"] = {
-            "service_account_email": invoker_sa,
-            "audience": oidc_audience,
-        }
-
-    try:
-        client.create_task(request={"parent": queue_path, "task": task})
-        logger.info("Cloud Tasks export-build enqueue OK request=%s", request_id)
-        return "queued"
-    except AlreadyExists:
-        logger.debug("Cloud Tasks dedup: export-%s already in flight", request_id)
-        return "queued"
-    except Exception:
-        logger.warning(
-            "Cloud Tasks export-build enqueue FAILED request=%s",
-            request_id, exc_info=True,
-        )
-        return "failed"

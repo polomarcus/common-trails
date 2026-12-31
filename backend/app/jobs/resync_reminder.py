@@ -1,4 +1,5 @@
-"""Daily job: send the reminder emails that are due (``app.services.reminders``).
+"""Daily job: send the reminder emails that are due (``app.services.reminders``),
+then delete the expired login links (``app.services.retention``).
 
 The module keeps its historical name: the Cloud Run job runs it by that name.
 
@@ -10,7 +11,7 @@ The module keeps its historical name: the Cloud Run job runs it by that name.
 Running it more often is harmless: each reminder is stamped on the account when
 the send succeeds, and retried on the next run when it fails. One bad send never
 stops the others. ``--dry-run`` reports who is due for the three, first upload
-included, without sending or stamping.
+included, and how many links would go, without sending, stamping or deleting.
 """
 from __future__ import annotations
 
@@ -23,7 +24,8 @@ from dataclasses import dataclass
 from sqlalchemy import text as sa_text
 
 from app.db.session import SessionLocal
-from app.services import reminders
+from app.sentry_scrub import init_sentry_from_env
+from app.services import reminders, retention
 from app.services.email import (
     mask_email,
     render_archive_reminder_email,
@@ -116,18 +118,32 @@ def send_reminders(*, stale_months: int = DEFAULT_STALE_MONTHS, dry_run: bool = 
     return reports
 
 
+def purge_login_links(*, dry_run: bool = False) -> int:
+    with SessionLocal() as db:
+        deleted = retention.purge_login_links(db)
+        if dry_run:
+            db.rollback()
+        else:
+            db.commit()
+    log.info("login links: %d expired deleted (dry_run=%s)", deleted, dry_run)
+    return deleted
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    parser = argparse.ArgumentParser(description="Send the reminder emails that are due")
+    parser = argparse.ArgumentParser(
+        description="Send the reminder emails that are due, then delete the expired login links")
     parser.add_argument("--stale-months", type=int, default=DEFAULT_STALE_MONTHS,
                         help="Re-sync: no upload in this many months (default 12).")
     parser.add_argument("--limit", type=int, default=None,
                         help="Cap the emails of each kind this run (default: no cap).")
     parser.add_argument("--dry-run", action="store_true",
-                        help="Report who is due without sending or stamping.")
+                        help="Report what is due without sending, stamping or deleting.")
     args = parser.parse_args()
     send_reminders(stale_months=args.stale_months, dry_run=args.dry_run, limit=args.limit)
+    purge_login_links(dry_run=args.dry_run)
 
 
 if __name__ == "__main__":
+    init_sentry_from_env()
     main()
