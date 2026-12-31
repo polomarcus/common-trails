@@ -136,7 +136,7 @@ const fr: Translations = {
   // Tagline = the value prop, visible on EVERY viewport (the subtitle is hidden
   // on mobile and short viewports) — it must carry the whole pitch on its own
   // (Paul, 2026-09-05: heatmap power at a glance).
-  'home.hero.tagline': 'La heatmap communautaire du vélo : plus un chemin est roulé, plus il brille. De quoi tracer de vrais parcours.',
+  'home.hero.tagline': 'La heatmap communautaire du vélo : plus un chemin est roulé, plus il brille. Pose un départ et une arrivée, elle te propose un parcours.',
   // {thesis} = common.thesis — the project's motto, quoted here and on /methode
   // from ONE key so the two pages can't drift apart.
   'home.hero.subtitle': '« {thesis} » Route, gravel, VTT — carte ouverte et gratuite, bâtie par les traces que tu partages, libre sous licence ODbL.',
@@ -172,14 +172,14 @@ const fr: Translations = {
   'home.section.howItWorks': 'Comment ça marche',
   'home.section.howItWorksSub': 'De la heatmap communautaire à tes propres traces, en trois étapes.',
   'home.step1.title': "Profite d'une heatmap",
-  'home.step1.desc': 'Explore les chemins réellement roulés par la communauté — les vrais itinéraires, pas les lignes dessinées par un algorithme.',
+  'home.step1.desc': 'Explore les chemins réellement roulés par la communauté.',
   'home.step2.title': 'Exporte tes données',
   // {strava} / {garmin} are placeholders → rendered as real links in app/page.tsx.
   'home.step2.desc': 'Depuis {strava}, {garmin} ou tes fichiers GPX — chaque trace partagée enrichit la carte commune, sous licence ODbL.',
   'home.step2.strava': 'Strava',
   'home.step2.garmin': 'Garmin',
   'home.step3.title': 'Trace de vrais parcours',
-  'home.step3.desc': "Jamais tracé de parcours ? {draw} : pose ton départ et ton arrivée, la carte te propose des chemins déjà parcourus. Tu as déjà ton outil ? Ajoute-lui la heatmap en calque.",
+  'home.step3.desc': "Jamais tracé de parcours ? {draw} : pose ton départ et ton arrivée, la carte te propose jusqu'à 3 parcours sur des chemins déjà roulés, avec le dénivelé et le type de sol. Télécharge le GPX sans compte, ou enregistre ton itinéraire et partage-le par un lien. Tu as déjà ton outil ? Ajoute-lui la heatmap en calque.",
   'home.step3.descLayer': "Jamais tracé de parcours ? Affiche la heatmap en calque dans gpx.studio ou VisuGPX, suis les chemins les plus lumineux et trace ton itinéraire par-dessus.",
   'home.step3.draw': 'Trace-le ici',
   "home.calque.title": "🗺️ Utilise la heatmap comme calque",
