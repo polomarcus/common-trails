@@ -6,8 +6,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import jwt
 import pytest
-from jose import jwt
 
 JWT_SECRET = os.environ.get("JWT_SECRET", "test-secret-do-not-use-in-prod")
 JWT_ALGORITHM = "HS256"

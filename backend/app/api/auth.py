@@ -11,10 +11,11 @@ from typing import Annotated
 from urllib.parse import quote
 
 import bcrypt
+import jwt
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import Response
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-from jose import JWTError, jwt
+from jwt import InvalidTokenError
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func
 from sqlalchemy import text as sa_text
@@ -349,7 +350,7 @@ def _decode_token(token: str) -> dict:
     """
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-    except JWTError as exc:
+    except InvalidTokenError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
@@ -661,10 +662,10 @@ async def verify_magic_link(
         detail="This login link is invalid or has expired. Please request a new one.",
     )
 
-    # 1. Signature + exp (jose raises JWTError on bad sig / expiry).
+    # 1. Signature + exp (PyJWT raises InvalidTokenError on bad sig / expiry).
     try:
         payload = jwt.decode(body.token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-    except JWTError as exc:
+    except InvalidTokenError as exc:
         raise invalid from exc
 
     # 2. Correct purpose — a session JWT must never be replayable here.
@@ -839,7 +840,7 @@ async def confirm_email_change(
 
     try:
         payload = jwt.decode(body.token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-    except JWTError as exc:
+    except InvalidTokenError as exc:
         raise invalid from exc
 
     if payload.get("purpose") != _EMAIL_CHANGE_PURPOSE:

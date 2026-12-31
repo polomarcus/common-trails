@@ -18,7 +18,7 @@ os.environ["DFCI_ENABLED"] = "false"  # no Overpass calls for DFCI in tests
 os.environ["DFCI_HERAULT_ENABLED"] = "false"  # no API calls for DFCI Hérault in tests
 os.environ["SKIP_BACKGROUND_LOAD"] = "true"  # skip entire _background_data_load in TestClient lifespan
 os.environ["RATELIMIT_ENABLED"] = "false"  # disable rate limiting in tests (test_security.py re-enables explicitly)
-os.environ.setdefault("JWT_SECRET", "test-secret-do-not-use-in-prod")
+os.environ.setdefault("JWT_SECRET", "test-secret-do-not-use-in-prod-32-bytes-or-more")
 os.environ.setdefault(
     "DATABASE_URL",
     "postgresql://postgres:postgres@db:5432/common_trails",
