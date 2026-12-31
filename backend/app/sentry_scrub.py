@@ -57,8 +57,11 @@ _LOCAL_PART_MAX = 64
 _LOCAL_PART_PUNCTUATION = frozenset("._%+-*")
 
 # The end of a ride's file name; its beginning is read backwards, like an address.
-# Not our own modules ``app.services.gpx…``.
-_RIDE_FILE_RE = re.compile(r"(?<!app\.services)\.(?:gpx|fit|tcx|kml|zip)(?:\.gz)?(?![a-z0-9])", re.IGNORECASE)
+# ``.gz`` alone: ``safe_filename`` may cut the extension before it. Not the modules
+# ``app.services.gpx…``, ``app.api.gpx…`` and ``gpxpy.gpx``.
+_RIDE_FILE_RE = re.compile(
+    r"(?<!app\.services)(?<!app\.api)(?<!gpxpy)\.(?:gpx|fit|tcx|kml|zip|gz)(?:\.gz)?(?![a-z0-9])", re.IGNORECASE
+)
 _FILE_NAME_MAX = 300
 # "DETAIL:  Failing row contains (…)", "LINE 1: …VALUES ('Tour from home', …": the
 # title of a ride, the start of its trace. A description in the row has line breaks.

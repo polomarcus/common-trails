@@ -23,6 +23,7 @@ from sqlalchemy.exc import DBAPIError
 from app.db.session import engine
 from app.sentry_scrub import before_send, hashed_bbox
 from app.services.email import mask_email
+from app.services.gpx_archive import safe_filename
 
 # ── hashed_bbox: stability ─────────────────────────────────────────────
 
@@ -261,7 +262,8 @@ def test_the_stack_trace_stays_readable(sentry_events: list[dict]) -> None:
     "took 12.5, 3.25 s ratio 0.75,1.5", "at 2026-12-30T21:00:00.123456Z", "version 6.15.0",
     "read 1234.56789 ms from 10.20.30.40", "colon 2.5", "Chrome/120.0.0.0 Safari/537.36",
     "3f2504e0-4f89-11d3-9a0c-0305e82c3301", 'File "app/api/routes.py", line 1307',
-    "app.services.gpx", "app.services.gpx_archive.safe_filename", 'if name.endswith(".gpx"):', "/routes/{route_id}/gpx",
+    "app.services.gpx", "app.services.gpx_archive.safe_filename", "app.api.gpx_upload", "gpxpy.gpx",
+    'if name.endswith(".gpx"):', "/routes/{route_id}/gpx",
 ])
 def test_what_helps_to_understand_is_left_alone(kept: str) -> None:
     assert before_send({"message": kept}, {})["message"] == kept
@@ -330,6 +332,8 @@ def test_the_masked_address_of_the_logs_goes_too() -> None:
     ("Bad CRC-32 for file 'activities/Tour from Zoe home.fit.gz'", "Bad CRC-32 for file '[file].fit.gz'"),
     ("There is no item named 'Tour from Zoe home.tcx' in the archive", "There is no item named '[file].tcx' in the archive"),
     ('nested "Zoe\'s rides.zip" unreadable', 'nested "[file].zip" unreadable'),
+    (f"member {safe_filename('x' * 60 + '/zoe.invented_example.org_1234567890123.fit.gz', allow_path=True)} failed",
+     "member [file].gz failed"),
     ("GET https://x.test/share/12/zoe-home.gpx?v=1", "GET https://x.test/share/12/[file].gpx?v=1"),
 ])
 def test_the_name_of_a_file_is_hidden(text_: str, kept: str) -> None:

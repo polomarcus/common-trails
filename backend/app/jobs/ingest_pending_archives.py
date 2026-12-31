@@ -977,6 +977,7 @@ def drain_pending_archives(
                 connect_index = garmin_connect.build_index(zf)
                 first = True
                 ingested = 0
+                reported: set[type[Exception]] = set()
                 last_work_s: float | None = None
                 for name, raw, csv_sport in archive_intake.iter_zip_members(zf):
                     # Deferred rebuild ping of a PREVIOUS archive: fire it as
@@ -1037,12 +1038,13 @@ def drain_pending_archives(
                             counts["skipped_no_sport"] = counts.get("skipped_no_sport", 0) + 1
                     except Exception as exc:  # noqa: BLE001 — one bad member ≠ fail the archive
                         counts["failed"] += 1
-                        # Sentry (an ERROR line goes there too): the first one only.
+                        # Sentry (an ERROR line goes there too): the first of each kind.
                         # A broken archive holds thousands, and the site shares the quota.
-                        first_failure = counts["failed"] == 1
-                        if first_failure:
+                        new_kind = type(exc) not in reported
+                        reported.add(type(exc))
+                        if new_kind:
                             sentry_sdk.capture_exception(exc)
-                        log.log(logging.ERROR if first_failure else logging.WARNING,
+                        log.log(logging.ERROR if new_kind else logging.WARNING,
                                 "archive %s member %s failed", arch["id"],
                                 safe_filename(name, allow_path=True), exc_info=True)
                     finally:

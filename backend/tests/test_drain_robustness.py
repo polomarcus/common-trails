@@ -334,7 +334,7 @@ class TestStorageConfigError:
         assert row["last_error"] is None
 
 
-def test_a_broken_archive_reports_once_and_names_no_file(sentry_events, caplog) -> None:
+def test_a_broken_archive_reports_each_kind_once_and_names_no_file(sentry_events, caplog) -> None:
     """One error per ride would use up the quota the site shares, and Garmin puts the
     rider's address in the name of each file."""
     from app.db.models import PendingArchive
@@ -344,19 +344,21 @@ def test_a_broken_archive_reports_once_and_names_no_file(sentry_events, caplog) 
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        for i in range(3):
+        for i in range(4):
             zf.writestr(f"DI_CONNECT/zoe.invented@example.org_{i}.gpx", _gpx_xml())
     archive_id = _mk_archive("uploaded", attempts=0)
     db = SessionLocal()
     archive_intake.store_archive_local(db.get(PendingArchive, archive_id).bucket_key, buf.getvalue())
     db.close()
 
-    failures = [RuntimeError(f"broken {i}") for i in range(3)]  # Sentry itself drops a repeated one
+    # Four exceptions of their own: Sentry itself drops one raised twice.
+    failures = [RuntimeError("a"), RuntimeError("b"), KeyError("another bug"), RuntimeError("c")]
     with patch.object(job, "_ingest_member_bytes", side_effect=failures):
         job.drain_pending_archives(limit=1, pace_seconds=0.0, skip_heat_computation=True)
     sentry_sdk.flush()
-    assert caplog.text.count("zoe.invented_example.org") == 3, "the logs still say which files"
-    assert len([e for e in sentry_events if e.get("level") == "error"]) == 1
+    assert caplog.text.count("zoe.invented_example.org") == 4, "the logs still say which files"
+    errors = [e["exception"]["values"][-1]["type"] for e in sentry_events if e.get("level") == "error"]
+    assert errors == ["RuntimeError", "KeyError"]
 
     sentry_sdk.capture_message("a later error")  # it carries the log lines before it
     sentry_sdk.flush()
