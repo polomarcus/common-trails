@@ -30,6 +30,7 @@ import time
 from sqlalchemy import text as sa_text
 
 from app.jobs.build_trace_network import NETWORK_FILE_NAME, network_enabled, try_build_network_file
+from app.sentry_scrub import init_sentry_from_env
 
 log = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -991,10 +992,9 @@ def _upload_geojsonl_to_export_bucket(geojsonl_path: str) -> None:
 
     WHY: the community-EXPORT endpoints (``/export/heatmap.{gpx,geojson,kml}``)
     under raw mode used to re-run the FULL raw aggregation
-    (``aggregate_raw_for_export`` — two streaming passes over every bbox-scoped
-    activity) PER REQUEST on the weak 512 Mi web instance → ~54 s → Cloud Run
-    503. That is the SAME expensive work THIS job already did once to build the
-    PMTiles. Publishing the intermediate geojsonl lets the export endpoints
+    (two streaming passes over every bbox-scoped activity) PER REQUEST on the
+    weak 512 Mi web instance → ~54 s → Cloud Run 503. That is the SAME expensive
+    work THIS job already did once to build the PMTiles. Publishing the intermediate geojsonl lets the export endpoints
     STREAM + bbox-clip a pre-built artifact instead.
 
     Stored WITHOUT ``content_encoding=gzip`` (opaque gzipped object,
@@ -1365,6 +1365,7 @@ def publish_stats_json(db, output_dir: str, min_uc: int,
 
 
 if __name__ == "__main__":
+    init_sentry_from_env()
     parser = argparse.ArgumentParser(description="Build the community heatmap PMTiles")
     parser.add_argument("--output-dir", default="/tmp")
     parser.add_argument("--min-zoom", type=int, default=6)

@@ -1223,7 +1223,7 @@ def _strip_interpolated(pts: list) -> list:
         return pts
 
 
-def _stream_activities(db, *, bbox=None, since_days=None):
+def _stream_activities(db, *, bbox=None):
     """STREAM community-eligible, heatmap-consented activities one row at a time.
 
     Server-side cursor (``yield_per``) — psycopg2 keeps only
@@ -1243,13 +1243,9 @@ def _stream_activities(db, *, bbox=None, since_days=None):
     contribution at ingest (``ingest.py`` → ``heat_edges``). Without this, raw
     mode would publish personal Strava-API + unknown-provenance traces.
 
-    Optional ``bbox`` (``(min_lon, min_lat, max_lon, max_lat)``) and
-    ``since_days`` scope the stream at the SQL layer — used by the raw
-    COMMUNITY-EXPORT path (``aggregate_raw_for_export``) so a bbox-clipped
-    export never streams the whole national corpus. Both use existing indexes
-    (``ix_activities_geometry`` GiST bbox, ``activities_user_date_idx`` on
-    ``activity_date``). The whole-world raw-PMTiles build passes neither, so its
-    behaviour is byte-identical to before.
+    Optional ``bbox`` (``(min_lon, min_lat, max_lon, max_lat)``) scopes the
+    stream at the SQL layer. The build never passes it; the tests do, to read
+    only the rows they inserted.
     """
     from app.services.provenance import community_eligible_conditions
 
@@ -1263,11 +1259,6 @@ def _stream_activities(db, *, bbox=None, since_days=None):
             "min_lon": bbox[0], "min_lat": bbox[1],
             "max_lon": bbox[2], "max_lat": bbox[3],
         })
-    if since_days is not None and since_days > 0:
-        conditions.append(
-            "activity_date >= NOW() - MAKE_INTERVAL(days => :since_days)"
-        )
-        params["since_days"] = int(since_days)
 
     where = " AND ".join(conditions)
     # Ship EITHER the compact display_coords blob OR the JSON, never both: the
@@ -1293,7 +1284,7 @@ def _stream_activities(db, *, bbox=None, since_days=None):
         yield r[0], r[1], r[2], r[3], r[4]
 
 
-def iter_masked_runs(db, *, bbox=None, sport=None, since_days=None):
+def iter_masked_runs(db, *, bbox=None):
     """Yield ``(activity_id, user_id, sport, run)`` for every masked run of every
     consented activity. ``run`` is a precise ``[[lon, lat, ...], ...]`` polyline.
 
@@ -1301,24 +1292,15 @@ def iter_masked_runs(db, *, bbox=None, sport=None, since_days=None):
     never reach the density / user lattices, so a rider's home never counts
     toward either popularity or the ``HEATMAP_MIN_USERS`` privacy gate.
 
-    ``bbox`` / ``since_days`` scope the underlying activity stream (SQL) and
-    ``sport`` filters on the NORMALISED heat-edge sport (Python — activities
-    store the raw/classifier sport, which ``expand_sport`` maps the same way the
-    matched export does). All three are used by the raw community-EXPORT path;
-    the whole-world PMTiles build passes none of them, so it is unchanged.
+    ``bbox`` scopes the underlying activity stream (see ``_stream_activities``).
     """
-    from app.config import expand_sport
     from app.services.ingest import _normalize_heat_edge_sport
 
-    sport_filter = set(expand_sport(sport)) if sport else None
     m = mask_meters()
     max_span = max_span_km()
     bbox_clip = plausible_bbox()
-    for aid, user_id, raw_sport, geojson_str, dc_blob in _stream_activities(
-            db, bbox=bbox, since_days=since_days):
+    for aid, user_id, raw_sport, geojson_str, dc_blob in _stream_activities(db, bbox=bbox):
         norm_sport = _normalize_heat_edge_sport(raw_sport)
-        if sport_filter is not None and norm_sport not in sport_filter:
-            continue
         coords = prepared_coords(geojson_str, dc_blob, max_span, bbox_clip)
         if coords is None:
             continue
@@ -1430,8 +1412,7 @@ def gate_run(run: list, sport: str, users_by_cell: dict, deg: float,
     return out
 
 
-def _accumulate_lattice(db, deg: float, *, bbox=None, sport=None,
-                        since_days=None) -> tuple[dict, dict, dict, dict]:
+def _accumulate_lattice(db, deg: float) -> tuple[dict, dict, dict, dict, dict, dict]:
     """PASS 1 — stream the masked runs and fold them into the BOUNDED lattice.
 
     Returns ``(pass_by_cell, users_by_cell, dir_vec, dir_wt, fwd_by_cell,
@@ -1491,22 +1472,10 @@ def _accumulate_lattice(db, deg: float, *, bbox=None, sport=None,
     fwd_by_cell: dict[int, int] = {}
     bwd_by_cell: dict[int, int] = {}
 
-    # Forward the scoping filters ONLY when set, so the whole-world PMTiles
-    # build calls ``iter_masked_runs(db)`` with the exact same (single-arg)
-    # signature it always has (the streaming tests spy that shape). The raw
-    # EXPORT path passes bbox/sport/since_days.
-    scope: dict = {}
-    if bbox is not None:
-        scope["bbox"] = bbox
-    if sport is not None:
-        scope["sport"] = sport
-    if since_days is not None:
-        scope["since_days"] = since_days
-
     current_aid = None
     seen: set[int] = set()
     dir_seen: dict[int, int] = {}
-    for aid, user_id, run_sport, run in iter_masked_runs(db, **scope):
+    for aid, user_id, run_sport, run in iter_masked_runs(db):
         if aid != current_aid:
             current_aid = aid
             seen = set()  # bounded by ONE activity's cells; freed each activity
@@ -1757,75 +1726,3 @@ def export_raw_geojson(db, path: str, points_path: str | None = None,
              norm_pctl, max_eff, cap, smooth_m, min_piece_m, mask_meters(), deg,
              stride_m, min_u, suppressed)
     return written
-
-
-def aggregate_raw_for_export(db, bbox, sport, min_uc: int,
-                             days: int | None) -> list[dict]:
-    """Raw-mode community-EXPORT aggregation — the RAW analogue of
-    ``export._query_aggregated_heat_edges``.
-
-    WHY: after the raw-trace cutover the OSM substrate (``osm_ways`` /
-    ``osm_road_edges``) is DROPPED, so the matched aggregation
-    (``build_heat_aggregation_sql`` — ``LEFT JOIN osm_ways`` + ``LEFT JOIN
-    LATERAL osm_road_edges``) 500s. Under raw the community EXPORT must reflect
-    the SAME masked ``manual_upload`` traces the raw PMTiles render from — NOT
-    the stale ``heat_edges_agg`` — so this reads ``activities`` through the
-    IDENTICAL pipeline as ``export_raw_geojson`` (provenance gate + endpoint
-    masking + glitch guards + the ``HEATMAP_MIN_USERS`` per-cell gate), scoped
-    to the export's ``bbox`` / ``sport`` / ``days`` window, and returns feature
-    dicts shaped exactly like the matched builder's rows so every serializer
-    (GeoJSON / KML / GPX / MBTiles vector+raster) consumes them unchanged.
-
-    Privacy: the per-cell distinct-user gate floor is ``max(min_uc,
-    HEATMAP_MIN_USERS)`` — an export never leaks below either the export's
-    K-anonymity floor or the raw map's own gate. Endpoint masking is always on.
-    Geometry is the precise masked polyline (a ``LineString`` per surviving
-    sub-run, split into local pieces exactly like the map); ``pass_count`` /
-    ``user_count`` are the piece's TYPICAL counts and ``heat_score`` its
-    effective (per-contributor-capped) popularity on the map's scale;
-    ``forward_count`` / ``backward_count`` are the per-direction
-    distinct-activity counts of the piece's representative cell (mtb/gravel
-    ONLY; 0 for every other sport — see ``_run_direction_counts``).
-    Directionality is ALSO surfaced as ``oneway_score`` (circular concentration
-    R∈[0,1], mtb/gravel only) — see ``_run_oneway_score``. ``days`` filters on
-    ``activities.activity_date``.
-
-    Bounded memory: reuses the two-pass streaming lattice, scoped by bbox +
-    date at the SQL layer, so a 50 km export never materialises the national
-    corpus (the #3 OOM class the read paths were guilty of).
-    """
-    deg = lattice_deg()
-    gate = max(int(min_uc), min_users())
-    since = days if (days and days > 0) else None
-    cap = passes_per_user_cap()
-    smooth_m = pass_smooth_m()
-    min_piece_m = pass_piece_min_m()
-
-    # PASS 1 — bounded lattice over the SCOPED corpus (popularity + user gate
-    # + mtb/gravel directional accumulator).
-    pass_by_cell, users_by_cell, dir_vec, dir_wt, fwd_by_cell, bwd_by_cell = \
-        _accumulate_lattice(db, deg, bbox=bbox, sport=sport, since_days=since)
-    # Same effective-popularity scale as the PMTiles build (export_raw_geojson).
-    log_norm = math.log1p(_heat_normaliser(
-        _eff_histogram(pass_by_cell, users_by_cell, cap), heat_norm_pctl()))
-
-    # PASS 2 — re-stream the SAME masked runs (identical ORDER BY id) and build
-    # one feature per surviving (gated) sub-run. Only one run is ever in flight.
-    features: list[dict] = []
-    for _aid, _uid, run_sport, run in iter_masked_runs(
-            db, bbox=bbox, sport=sport, since_days=since):
-        sid = _sport_id(run_sport)
-        for sub in gate_run(run, run_sport, users_by_cell, deg, gate):
-            # SAME local-count split as the PMTiles build (map + export must not
-            # diverge): each piece carries its own typical pass/user + heat.
-            for oriented, props in _iter_local_pieces(
-                    sub, sid, run_sport, deg, pass_by_cell, users_by_cell,
-                    dir_vec, dir_wt, fwd_by_cell, bwd_by_cell, log_norm,
-                    cap=cap, smooth_m=smooth_m, min_piece_m=min_piece_m):
-                props["geometry"] = {
-                    "type": "LineString",
-                    "coordinates": [[round(p[0], 6), round(p[1], 6)]
-                                    for p in _strip_interpolated(oriented)],
-                }
-                features.append(props)
-    return features

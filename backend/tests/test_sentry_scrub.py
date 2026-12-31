@@ -25,6 +25,7 @@ from app.sentry_scrub import (
     hashed_bbox,
     init_sentry,
 )
+from app.services.email import mask_email
 
 # ── hashed_bbox: stability ─────────────────────────────────────────────
 
@@ -330,6 +331,12 @@ def test_numbers_and_keys_are_scrubbed_too() -> None:
 def test_an_email_is_found_whatever_comes_before(text_: str) -> None:
     out = before_send({"message": text_}, {})["message"]
     assert "zoe.invented" not in out.lower() and "[email]" in out
+
+
+def test_the_masked_address_of_the_logs_goes_too() -> None:
+    """A domain of one's own names its owner."""
+    sent = before_send({"message": f"mail refused for {mask_email(EMAIL)}"}, {})
+    assert sent["message"] == "mail refused for [email]"
 
 
 def test_the_login_link_is_dropped_from_the_referer() -> None:

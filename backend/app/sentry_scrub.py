@@ -15,11 +15,14 @@ A coordinate to 4 decimals is an 11 m square, often somebody's home.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from typing import Any
 
 import sentry_sdk
 from sentry_sdk.transport import Transport
+
+from app.config import APP_VERSION
 
 # Every pattern below is bounded: this runs on the event loop, on text a visitor
 # can make as long as they like.
@@ -44,7 +47,9 @@ _PLACE_KEY_RE = re.compile(r"lat|lon|lng", re.IGNORECASE)
 # ``%2540`` = the same encoded twice.
 _AT_DOMAIN_RE = re.compile(r"(?:@|%(?:25)?40)(?:[\w-]{1,63}\.){1,8}[a-z]{2,24}", re.IGNORECASE)
 _LOCAL_PART_MAX = 64
-_LOCAL_PART_PUNCTUATION = frozenset("._%+-")
+# ``*``: the logs write ``j***@example.org`` (``email.mask_email``), and a domain
+# of one's own is a name too.
+_LOCAL_PART_PUNCTUATION = frozenset("._%+-*")
 
 # Shared "Ma heatmap" links: /s/{token}/… — the token IS the credential.
 _SHARE_TOKEN_RE = re.compile(r"/s/[A-Za-z0-9_-]{16,}")
@@ -138,3 +143,16 @@ def init_sentry(
         before_send_transaction=before_send,
         transport=transport,
     )
+
+
+def init_sentry_from_env() -> None:
+    """Start Sentry when ``SENTRY_DSN`` is set. For every process: the web app, the
+    worker and each job of ``app/jobs`` (its ``__main__`` block)."""
+    dsn = os.environ.get("SENTRY_DSN", "")
+    if dsn:
+        init_sentry(
+            dsn,
+            release=APP_VERSION,
+            environment=os.environ.get("ENV", "production"),
+            traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.1")),
+        )

@@ -75,6 +75,7 @@ export default defineConfig({
       'lib/__tests__/planner-surface.test.ts',
       'lib/__tests__/send-to-device-help.test.tsx',
       'lib/__tests__/verify-page.test.tsx',
+      'lib/__tests__/sitemap.test.ts',
     ],
     environment: 'node',
     globals: false,

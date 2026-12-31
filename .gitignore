@@ -64,6 +64,9 @@ venv/
 .env.local
 **/.env.local
 
+# Compose loads it by itself: one committed by mistake emptied everybody's ports.
+docker-compose.override.yml
+
 # Personal / test trace corpus — a user's own Strava export is PRIVATE location
 # data and must never be published. Provide your own locally for golden runs.
 data/strava-export/

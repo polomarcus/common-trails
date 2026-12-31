@@ -34,6 +34,7 @@ import time
 
 from sqlalchemy import text as sa_text
 
+from app.sentry_scrub import init_sentry_from_env
 from app.services import archive_intake, garmin_connect, trace_files
 from app.services import email as email_service
 from app.services import gpx as gpx_service
@@ -1138,4 +1139,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    init_sentry_from_env()
     main()

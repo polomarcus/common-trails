@@ -525,6 +525,9 @@ class TestRouteAnnotations:
         # Ordered by dist_m
         assert anns[0]["dist_m"] == 100
         assert anns[1]["dist_m"] == 500
+        # Readable by anyone who has the link: it must not say whose route it is.
+        owner_id = client.get("/auth/me", headers=auth_headers).json()["user_id"]
+        assert owner_id not in resp.text
 
     def test_delete_annotation(self, client, auth_headers):
         route_id = self._create_route(client, auth_headers)

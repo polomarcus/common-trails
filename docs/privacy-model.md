@@ -21,9 +21,9 @@ K-anonymity.
 |---|---|---|
 | **GPS traces** (GPX / FIT / TCX, or a Strava / Garmin / Komoot export archive) | the user's personal map + the community popularity map | the stored trace is private; the masked geometry of eligible traces is published (see §3) |
 | **Activity metadata** (name, sport, date, distance, elevation, moving time) | personal stats + sport classification | private (the sport is published with the masked trace) |
-| **Saved itineraries** (`routes`: the drawn line, its name, its sport) | "Mes itinéraires" | private until the owner shares the link. The line is stored and shared **in full, start and finish included**: endpoint masking (§4) does not apply. Whoever has the link sees the line and can download the GPX, and the share panel says so. The API hides the owner's id, except on annotations (`GET /routes/{id}/annotations` returns `author_id`; no page creates any) |
+| **Saved itineraries** (`routes`: the drawn line, its name, its sport) | "Mes itinéraires" | private until the owner shares the link. The line is stored and shared **in full, start and finish included**: endpoint masking (§4) does not apply. Whoever has the link sees the line and can download the GPX, and the share panel says so. The API hides the owner's id, except on the notes of a shared collection (`GET /collections/{id}` returns `author_id`; no page reads it) |
 | **Email address** | passwordless magic-link login, import recaps, and three reminders (the archive one the user asks for, one if they never uploaded, one a year to re-export). The unsubscribe link is in the reminders and stops those three only; login links and import recaps still go out | private, never published, never sold |
-| **Login requests** (`magic_link_tokens`: email + IP address) | login and its rate limits | private; **no code purges them**, they stay until the account is deleted |
+| **Login requests** (`magic_link_tokens`: email + IP address) | login and its rate limits | private. The daily job deletes them a day after they expire (15 minutes), except the first one used per account and address, kept without its IP address until the account is deleted: it proves the address was confirmed (`backend/app/services/retention.py`) |
 | **Technical logs** (IP, user-agent) | server operation / abuse defence | server logs, retained 30 days |
 
 A drawing in progress is kept in the browser only (`localStorage`), and cleared
@@ -209,8 +209,9 @@ Caveat (§5): deletion cannot recall ODbL copies third parties already downloade
   deploy script asserts it, so check it on the bucket itself. The derived
   `activities` rows persist for as long as the account is active (or until
   per-activity/account deletion).
-- **Login requests** (email + IP) and **deleted itineraries**: until account
-  deletion, for want of a purge (§1, §7).
+- **Login requests** (email + IP): a day after they expire; the first one used per
+  account and address stays, without its IP (§1).
+- **Deleted itineraries**: until account deletion, for want of a purge (§7).
 - **Technical logs**: 30 days.
 - **Account data**: retained while the account is active; erased on account
   deletion.
