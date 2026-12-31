@@ -63,10 +63,49 @@ test('a GPX dropped on the map is imported; another drag shows nothing', async (
   await expect(overlay).toBeVisible();
   await zone.dispatchEvent('drop', { dataTransfer: ride });
   await expect(overlay).toHaveCount(0);
+  // Importing is agreeing to publish: the text is there before the button is used.
+  await expect(page.getByTestId('gpx-drop-consent')).toContainText('ODbL');
   await page.getByTestId('gpx-drop-sport-road').click();
   const answer = page.waitForResponse((r) => r.url().endsWith('/gpx/upload'));
   await page.getByTestId('gpx-drop-import').click();
   expect((await answer).status()).toBe(202);
   // The file says "mountain biking": it wins over the sport picked.
   expect(await sportsOf(page, auth)).toEqual(['mtb']);
+});
+
+test('a trace is deleted from the map, for good', async ({ page }) => {
+  const { auth } = await signIn(page);
+  const sent = await page.request.post(`${API_URL}/gpx/upload`, {
+    headers: auth,
+    multipart: {
+      file: { name: 'sortie.gpx', mimeType: 'application/gpx+xml', buffer: readFileSync(gpxFixture('gravel_garrigue.gpx')) },
+      sport: 'gravel',
+    },
+  });
+  expect(sent.status()).toBe(202);
+
+  // The ride starts here: its line is under the centre of the map. (Read while no card
+  // is open: an open card hides the other lines.)
+  await page.goto('/map?lat=43.69&lon=3.85&zoom=13');
+  const drawn = () => page.evaluate(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const map = (window as any).__mapInstance;
+    return map?.getLayer('user-activities-line') ? map.queryRenderedFeatures({ layers: ['user-activities-line'] }).length : 0;
+  });
+  await expect.poll(drawn, { message: 'the trace is on the map', timeout: 20_000 }).toBeGreaterThan(0);
+  await page.locator('.maplibregl-canvas').click();
+
+  // « Annuler » deletes nothing.
+  await page.getByTestId('activity-delete').click();
+  await expect(page.getByTestId('activity-delete-confirm')).toContainText('définitif');
+  await page.getByTestId('activity-delete-no').click();
+  await expect(page.getByTestId('activity-delete-confirm')).toHaveCount(0);
+  expect(await sportsOf(page, auth)).toEqual(['gravel']);
+
+  await page.getByTestId('activity-delete').click();
+  await page.getByTestId('activity-delete-yes').click();
+  await expect(page.getByTestId('activity-deleted')).toBeVisible();
+  await expect(page.getByTestId('activity-delete')).toHaveCount(0);
+  await expect.poll(drawn, { message: 'the trace is off the map without a reload' }).toBe(0);
+  expect(await sportsOf(page, auth)).toEqual([]);
 });

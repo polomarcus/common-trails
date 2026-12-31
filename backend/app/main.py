@@ -18,30 +18,11 @@ from app import config as _app_config
 from app.frontend_static import html_response, register_frontend
 from app.logging_config import setup_logging
 from app.rate_limit import limiter
+from app.sentry_scrub import init_sentry_from_env
 
 setup_logging()
 
-_sentry_dsn = os.environ.get("SENTRY_DSN", "")
-# Read version from pyproject.toml (set by release-please)
-try:
-    import importlib.metadata as _meta
-    _APP_VERSION = _meta.version("common-trails-backend")
-except Exception:
-    try:
-        import tomllib
-        _pyproject = Path(os.path.dirname(__file__)).parent / "pyproject.toml"
-        _APP_VERSION = tomllib.loads(_pyproject.read_text()).get("project", {}).get("version", "dev") if _pyproject.exists() else "dev"
-    except Exception:
-        _APP_VERSION = "dev"
-
-if _sentry_dsn:
-    from app.sentry_scrub import init_sentry
-    init_sentry(
-        _sentry_dsn,
-        release=_APP_VERSION,
-        environment=os.environ.get("ENV", "production"),
-        traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.1")),
-    )
+init_sentry_from_env()
 
 logger = logging.getLogger(__name__)
 

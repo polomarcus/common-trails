@@ -99,6 +99,7 @@ export default function PrivacyPage() {
               <Li>{t('privacy.deleteAccount')}</Li>
             </Ul>
             <P>{t('privacy.heatmapRecalc')}</P>
+            <P>{t('privacy.deleteArchive')}</P>
           </Section>
 
           <Section title={t('privacy.cookiesTitle')}>

@@ -21,9 +21,9 @@ K-anonymity.
 |---|---|---|
 | **GPS traces** (GPX / FIT / TCX, or a Strava / Garmin / Komoot export archive) | the user's personal map + the community popularity map | the stored trace is private; the masked geometry of eligible traces is published (see §3) |
 | **Activity metadata** (name, sport, date, distance, elevation, moving time) | personal stats + sport classification | private (the sport is published with the masked trace) |
-| **Saved itineraries** (`routes`: the drawn line, its name, its sport) | "Mes itinéraires" | private until the owner shares the link. The line is stored and shared **in full, start and finish included**: endpoint masking (§4) does not apply. Whoever has the link sees the line and can download the GPX, and the share panel says so. The API hides the owner's id, except on annotations (`GET /routes/{id}/annotations` returns `author_id`; no page creates any) |
+| **Saved itineraries** (`routes`: the drawn line, its name, its sport) | "Mes itinéraires" | private until the owner shares the link. The line is stored and shared **in full, start and finish included**: endpoint masking (§4) does not apply. Whoever has the link sees the line and can download the GPX, and the share panel says so. `/routes` hides the owner's id |
 | **Email address** | passwordless magic-link login, import recaps, and three reminders (the archive one the user asks for, one if they never uploaded, one a year to re-export). The unsubscribe link is in the reminders and stops those three only; login links and import recaps still go out | private, never published, never sold |
-| **Login requests** (`magic_link_tokens`: email + IP address) | login and its rate limits | private; **no code purges them**, they stay until the account is deleted |
+| **Login requests** (`magic_link_tokens`: email + IP address) | login and its rate limits | private. The daily job deletes them a day after they expire (15 minutes), except the first one used per account and address, kept without its IP address until the account is deleted: it proves the address was confirmed (`backend/app/services/retention.py`) |
 | **Technical logs** (IP, user-agent) | server operation / abuse defence | server logs, retained 30 days |
 
 A drawing in progress is kept in the browser only (`localStorage`), and cleared
@@ -33,10 +33,11 @@ We do **not** run advertising, behavioural profiling, third-party analytics
 cookies, or data resale. The only cookie is the auth JWT.
 
 **Outside services.** Emails go through Resend; backend errors go to Sentry, with
-email addresses and coordinates stripped (`backend/app/sentry_scrub.py`). The browser itself calls the
-map services listed on the privacy page. Two of them receive more than the area on
-screen: IGN gets the positions of the drawn itinerary and of the proposed ways, to
-return the altitudes, and Photon gets what is typed in the place search.
+email addresses, coordinates, file names and database values stripped
+(`backend/app/sentry_scrub.py`). The browser itself calls the map services listed on
+the privacy page. Two of them receive more than the area on screen: IGN gets the
+positions of the drawn itinerary and of the proposed ways, to return the altitudes,
+and Photon gets what is typed in the place search.
 
 ## 2. Legal basis
 
@@ -50,9 +51,11 @@ return the altitudes, and Photon gets what is typed in the place search.
   offers no way to import a trace for oneself only. v5 also carries the
   non-exclusive grant allowing the project to offer contributions under a
   commercial licence alongside ODbL; v1–v4 were ODbL-only.
-  - **Known gap:** a GPX dropped *on the map* (`frontend/app/map/page.tsx`)
-    records that same text **without showing it**. For those uploads the record
-    does not prove what the user read.
+  - A GPX dropped *on the map* (`frontend/app/map/page.tsx`) shows that same text
+    above its button, and records exactly what it shows. **Before that fix (end of
+    December 2026) it recorded the text without showing it**: for those older uploads
+    the record does not prove what the user read, and nothing in the row tells them
+    apart from the others.
 - **Contract / legitimate interest** for running the account itself (login,
   showing the user their own traces).
 - The published community dataset is released under the **ODbL 1.0** open
@@ -182,10 +185,24 @@ single env var (`HEATMAP_MIN_USERS`) + a PMTiles rebuild.
 
 ## 7. User rights
 
-- **Per-activity deletion** — `DELETE /me/activities/{id}`
-  (`backend/app/api/me_activities.py`). Removes the activity and asks for a map
-  rebuild right away. **No button calls it**: on request, the operator runs it. It
-  leaves the raw file in the uploads bucket (§8), to delete by hand.
+- **Per-activity deletion** — by the user, on `/map`: click the trace in "Ma heatmap",
+  then « Supprimer cette trace », with a confirmation (`DELETE /me/activities/{id}`,
+  `backend/app/services/activity_deletion.py`). Removes the activity and the raw file
+  it was read from, and asks for a map rebuild; deletions made in the same 5-minute
+  window share one rebuild.
+  - **What stays:** an upload that held several rides (`.zip`, export folder, large
+    batch) is kept whole, since the others need it. The privacy page says so. Erased by
+    hand on request.
+  - **It can come back:** nothing remembers what was deleted, so importing again an
+    archive that holds the trace re-creates it. The user may upload it again; the drain
+    also re-reads from the start an archive whose import was cut short, or that an
+    operator requeues.
+  - **Copies that live a little longer:** the previous version of the user's own
+    private map file, readable by them alone, until the next change to their traces
+    ([`ma-heatmap-fichier-prive.md`](ma-heatmap-fichier-prive.md) §3); and, if the
+    uploads bucket has soft delete on (the Cloud Storage default, 7 days; no deploy
+    script sets it), the raw file, recoverable by an operator only.
+  - A raw file that storage refuses to delete is logged as an error with its path.
 - **Itineraries** — the owner deletes them from "Mes itinéraires": the shared link
   stops at once, and the row can be restored for 30 days. After that it is no
   longer reachable, but **no code erases it** before the account is deleted.
@@ -205,12 +222,13 @@ Caveat (§5): deletion cannot recall ODbL copies third parties already downloade
 ## 8. Retention
 
 - **Raw files** (archives and loose GPX/FIT/TCX, uploads bucket): kept after the
-  import. The intended limit is **730 days**, by a lifecycle rule of the bucket; no
-  deploy script asserts it, so check it on the bucket itself. The derived
-  `activities` rows persist for as long as the account is active (or until
-  per-activity/account deletion).
-- **Login requests** (email + IP) and **deleted itineraries**: until account
-  deletion, for want of a purge (§1, §7).
+  import; a loose file goes with its activity (§7), an archive stays. The intended
+  limit is **730 days**, by a lifecycle rule of the bucket; no deploy script asserts
+  it, so check it on the bucket itself. The derived `activities` rows persist for as
+  long as the account is active (or until per-activity/account deletion).
+- **Login requests** (email + IP): a day after they expire; the first one used per
+  account and address stays, without its IP (§1).
+- **Deleted itineraries**: until account deletion, for want of a purge (§7).
 - **Technical logs**: 30 days.
 - **Account data**: retained while the account is active; erased on account
   deletion.

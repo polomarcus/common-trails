@@ -181,7 +181,7 @@ IMAGE="${REPO}/api:${IMAGE_TAG}"
 JOBS=(
   "common-trails-build-pmtiles-${ENV}"          # heatmap-display.pmtiles from RAW activities (raw-trace pivot)
   "common-trails-ingest-pending-archives-${ENV}" # drain uploaded archives (signed-URL flow) → manual_upload activities
-  "common-trails-resync-reminder-${ENV}"        # daily: the reminder emails that are due (archive, first upload, yearly re-sync)
+  "common-trails-resync-reminder-${ENV}"        # daily: the reminder emails that are due (archive, first upload, yearly re-sync), then the expired login links
 )
 
 # ── The COMPLETE, authoritative non-secret env set ───────────────────────────
@@ -706,15 +706,15 @@ job_timeout_for() {
 job_secrets_for() {
   case "$1" in
     "common-trails-ingest-pending-archives-${ENV}")
-      # RESEND for the "traces on the map" email. SENTRY_DSN is not used yet: no
-      # job calls init_sentry, so its errors are only in the logs.
+      # RESEND for the "traces on the map" email. SENTRY_DSN: every job reports
+      # its crash and its ERROR lines (init_sentry_from_env).
       echo "RESEND_API_KEY=RESEND_API_KEY:latest,SENTRY_DSN=SENTRY_DSN:latest" ;;
     "common-trails-build-pmtiles-${ENV}")
       echo "SENTRY_DSN=SENTRY_DSN:latest" ;;
     # The re-sync reminder emailer sends via Resend → needs the key (else every
     # send logs "RESEND_API_KEY unset" and no mail goes out, like the drain bug).
     "common-trails-resync-reminder-${ENV}")
-      echo "RESEND_API_KEY=RESEND_API_KEY:latest" ;;
+      echo "RESEND_API_KEY=RESEND_API_KEY:latest,SENTRY_DSN=SENTRY_DSN:latest" ;;
     *)
       echo "" ;;
   esac

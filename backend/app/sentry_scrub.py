@@ -8,18 +8,26 @@ Everything else goes through one rule, whatever the field (:func:`_redact`):
 - an email address becomes ``[email]``;
 - two coordinates side by side become a hash of their region (0.1°, 11 km), still
   good for grouping ("this region always fails"); one alone becomes ``[coord]``;
-- a share or login token becomes ``[token]``.
+- a share or login token becomes ``[token]``;
+- the name of a ride's file becomes ``[file]``: Garmin puts the address in it,
+  people a place or a name;
+- the values PostgreSQL quotes in its errors become ``[row]``.
 
 A coordinate to 4 decimals is an 11 m square, often somebody's home.
 """
 from __future__ import annotations
 
 import hashlib
+import os
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import sentry_sdk
 from sentry_sdk.transport import Transport
+
+from app.config import APP_VERSION
 
 # Every pattern below is bounded: this runs on the event loop, on text a visitor
 # can make as long as they like.
@@ -44,7 +52,22 @@ _PLACE_KEY_RE = re.compile(r"lat|lon|lng", re.IGNORECASE)
 # ``%2540`` = the same encoded twice.
 _AT_DOMAIN_RE = re.compile(r"(?:@|%(?:25)?40)(?:[\w-]{1,63}\.){1,8}[a-z]{2,24}", re.IGNORECASE)
 _LOCAL_PART_MAX = 64
-_LOCAL_PART_PUNCTUATION = frozenset("._%+-")
+# ``*``: the logs write ``j***@example.org`` (``email.mask_email``), and a domain
+# of one's own is a name too.
+_LOCAL_PART_PUNCTUATION = frozenset("._%+-*")
+
+# The end of a ride's file name; its beginning is read backwards, like an address.
+# ``.gz`` alone: ``safe_filename`` may cut the extension before it. Not the modules
+# ``app.services.gpx…``, ``app.api.gpx…`` and ``gpxpy.gpx``.
+_RIDE_FILE_RE = re.compile(
+    r"(?<!app\.services)(?<!app\.api)(?<!gpxpy)\.(?:gpx|fit|tcx|kml|zip|gz)(?:\.gz)?(?![a-z0-9])", re.IGNORECASE
+)
+_FILE_NAME_MAX = 300
+# "DETAIL:  Failing row contains (…)", "LINE 1: …VALUES ('Tour from home', …": the
+# title of a ride, the start of its trace. A description in the row has line breaks.
+_SQL_VALUES_RE = re.compile(
+    r"\b(DETAIL|CONTEXT):.*?(?=\n(?:HINT|CONTEXT|\[SQL|\(Background)|\Z)|\b(LINE \d{1,6}):[^\n]*", re.DOTALL
+)
 
 # Shared "Ma heatmap" links: /s/{token}/… — the token IS the credential.
 _SHARE_TOKEN_RE = re.compile(r"/s/[A-Za-z0-9_-]{16,}")
@@ -82,10 +105,32 @@ def _drop_emails(s: str) -> str:
     return "".join([*kept, s[done:]])
 
 
+def _drop_file_names(s: str) -> str:
+    kept, done, seen = [], 0, 0
+    for m in _RIDE_FILE_RE.finditer(s):
+        # A quoted name may hold spaces.
+        ends = s[m.end():m.end() + 1]
+        stops = ends if ends and ends in "'\"" else " \t\n'\""
+        start, limit = m.start(), max(seen, m.start() - _FILE_NAME_MAX)
+        seen = m.end()
+        while start > limit and s[start - 1] not in stops:
+            start -= 1
+        name = s[start:m.start()]
+        if name.startswith("/") or "://" in name:
+            start += name.rfind("/") + 1  # an address of the site: keep the page
+        if start < m.start():
+            kept += [s[done:start], "[file]", m.group()]
+            done = m.end()
+    return "".join([*kept, s[done:]])
+
+
 def _redact_text(s: str) -> str:
+    if "DETAIL:" in s or "CONTEXT:" in s or "LINE " in s:
+        s = _SQL_VALUES_RE.sub(r"\1\2: [row]", s)
     if "@" in s or "40" in s:
         s = _drop_emails(s)
     if "." in s:
+        s = _drop_file_names(s)
         s = _NAMED_COORD_RE.sub(r"\1[coord]", s)
         s = _COORD_PAIR_RE.sub(_hash_pair, s)
         s = _CLOCK_OR_COORD_RE.sub(lambda m: m.group(0) if ":" in m.group(0) else "[coord]", s)
@@ -138,3 +183,29 @@ def init_sentry(
         before_send_transaction=before_send,
         transport=transport,
     )
+
+
+def init_sentry_from_env() -> None:
+    """Start Sentry when ``SENTRY_DSN`` is set. For every process: the web app, the
+    worker and each job of ``app/jobs`` (its ``__main__`` block)."""
+    dsn = os.environ.get("SENTRY_DSN", "")
+    if dsn:
+        init_sentry(
+            dsn,
+            release=APP_VERSION,
+            environment=os.environ.get("ENV", "production"),
+            traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.1")),
+        )
+
+
+@contextmanager
+def child_process_errors() -> Iterator[None]:
+    """For the body of a ``multiprocessing`` child: it starts without Sentry, and
+    ends without sending what is pending. Its parent only sees an exit code."""
+    init_sentry_from_env()
+    try:
+        yield
+    except Exception as exc:
+        sentry_sdk.capture_exception(exc)
+        sentry_sdk.flush()
+        raise

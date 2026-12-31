@@ -6,12 +6,10 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.config import APP_VERSION
 from app.db.session import get_db
 
 router = APIRouter(tags=["health"])
-
-# Import version from main (single source of truth, shared with Sentry)
-from app.main import _APP_VERSION as APP_VERSION
 
 
 class HealthResponse(BaseModel):

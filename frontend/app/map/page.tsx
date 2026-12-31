@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic';
 import { API_URL } from '@/lib/api-client';
 import { getToken } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
+import { hideUserTraces } from '@/lib/activity-delete';
 import { buildFilesConsentFields } from '@/lib/strava-archive-consent';
 import { addMapSourcesAndLayers, wireMapEventHandlers } from '@/lib/init-map-layers';
 import { trace as perfTrace } from '@/lib/perf-trace';
@@ -16,6 +17,7 @@ import ExportHeatmapModal from '@/components/ExportHeatmapModal';
 import { sportLabel } from '@/lib/sport-label';
 import MapToolbar from '@/components/map/MapToolbar';
 import MapLegend from '@/components/map/MapLegend';
+import MapNote from '@/components/map/MapNote';
 import SelectedActivityCard from '@/components/map/SelectedActivityCard';
 import SharedRouteCard from '@/components/map/SharedRouteCard';
 import MapActivitiesNotice, { MAP_ACTIVITIES_LIMIT } from '@/components/map/MapActivitiesNotice';
@@ -76,6 +78,8 @@ function opensOnAPlace(search: string): boolean {
 
 export default function MapPage() {
   const { t, locale } = useI18n();
+  // Shown above « Importer » and recorded as the consent: one value for both.
+  const dropConsentText = t('strava.archive.consentLabel');
   const dateLocale = locale === 'en' ? 'en-GB' : 'fr-FR';
   const router = useRouter();
 
@@ -177,9 +181,8 @@ export default function MapPage() {
   // Sport of the dropped trace — REQUIRED, no preselection (a silent "VTT"
   // default mislabelled road rides in the common heatmap).
   const [gpxSport, setGpxSport] = useState<string | null>(null);
-  // "N file(s) ignored" — the drop previews ONE .gpx; say so instead of
-  // silently dropping the rest / a non-.gpx file.
-  const [gpxDropNote, setGpxDropNote] = useState<string | null>(null);
+  // The message at the top of the map — one at a time, the latest wins.
+  const [mapNote, setMapNote] = useState<{ testId: string; text: string; id?: string } | null>(null);
 
   const layersReady = useRef(false);
   const traceMarkersRef = useRef<any[]>([]);
@@ -367,6 +370,29 @@ export default function MapPage() {
   const [defaultSportRefresh, setDefaultSportRefresh] = useState(0);
   const handleActivitySportSaved = useCallback(() => setDefaultSportRefresh((n) => n + 1), []);
 
+  // ── Deletion from the selected-activity card ─────────────────────────────
+  // Kept for the whole visit: a list or a tile file read just before a deletion
+  // still holds the trace, and must not bring it back (see loadActivities).
+  const deletedIdsRef = useRef<string[]>([]);
+  const handleActivityDeleted = useCallback((activityId: string) => {
+    deletedIdsRef.current = [...deletedIdsRef.current, activityId];
+    hideUserTraces(mapInstanceRef.current, deletedIdsRef.current);
+    const gone = activitiesRef.current.find((a) => a.id === activityId);
+    setActivities((prev) => prev.filter((a) => a.id !== activityId));
+    // At the cap, older traces are still missing: keep « 5000 most recent shown ».
+    setActivitiesReturned((n) => (n === null || n === MAP_ACTIVITIES_LIMIT ? n : Math.max(0, n - 1)));
+    setSelectedActivity((prev) => (prev?.id === activityId ? null : prev));
+    setTracePopup(null);
+    setDefaultSportRefresh((n) => n + 1);
+    setMapNote({
+      id: activityId,
+      testId: 'activity-deleted',
+      text: t(gone?.undated ? 'map.activity.deletedPrivate' : 'map.activity.deleted', {
+        name: gone?.name ?? t('map.activityDefaultName'),
+      }),
+    });
+  }, [t]);
+
   // ── Bulk re-classification from the default-sport panel ──────────────────
   const handleDefaultSportChanged = useCallback((change: DefaultSportChange) => {
     setActivities((prev) => applyDefaultSportChange(prev, change));
@@ -422,6 +448,7 @@ export default function MapPage() {
     if (!token) return;
     const m = map as any;
     setActivitiesLoading(true);
+    const notDeleted = (a: ActivityItem) => !deletedIdsRef.current.includes(a.id);
     try {
       // ① Per-user private PMTiles file, when the backend has a FRESH one
       //    (docs/ma-heatmap-fichier-prive.md): only the visible tiles are
@@ -433,10 +460,11 @@ export default function MapPage() {
         setActivitiesError(false);
         setActivitiesFromFile(true);
         setActivitiesReturned(file.summary.total);
-        const items = summaryToActivityItems(file.summary, t('map.activityDefaultName'));
-        setActivities(items);
+        const items = summaryToActivityItems(file.summary, t('map.activityDefaultName')).filter(notDeleted);
         userActivitiesGeojsonRef.current = null;
         setUserActivitiesSource(m, getHeatmapAppearance().myColor, file.tilesSourceUrl);
+        setActivities(items);
+        hideUserTraces(m, deletedIdsRef.current);
         const actParam = new URLSearchParams(window.location.search).get('activity');
         if (actParam) {
           const target = items.find((a) => a.id === actParam);
@@ -498,8 +526,9 @@ export default function MapPage() {
           undated: f.properties.undated === true,
           sport_is_default: f.properties.sport_is_default === true,
         };
-      });
+      }).filter(notDeleted);
       setActivities(items);
+      hideUserTraces(m, deletedIdsRef.current);
 
       // If ?activity=<id> is in the URL, select and fly to that activity
       const actParam = new URLSearchParams(window.location.search).get('activity');
@@ -762,7 +791,10 @@ export default function MapPage() {
           const dropped = Array.from(e.dataTransfer.files);
           const file = dropped.find((f) => f.name.toLowerCase().endsWith('.gpx'));
           const ignoredCount = dropped.length - (file ? 1 : 0);
-          setGpxDropNote(ignoredCount > 0 ? t('map.dropIgnored', { count: ignoredCount }) : null);
+          // The drop previews ONE .gpx: say so instead of silently dropping the
+          // rest / a non-.gpx file.
+          setMapNote(ignoredCount > 0
+            ? { testId: 'gpx-drop-ignored', text: t('map.dropIgnored', { count: ignoredCount }) } : null);
           if (!file) return;
           const reader = new FileReader();
           reader.onload = () => {
@@ -909,6 +941,10 @@ export default function MapPage() {
                   ))}
                 </div>
               </div>
+              {/* What importing agrees to — same text as the dropzone of /strava. */}
+              <p data-testid="gpx-drop-consent" style={{ color: '#6b7280', fontSize: 11, lineHeight: 1.45, margin: '10px 0 0' }}>
+                {dropConsentText}
+              </p>
               <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                 <button
                   data-testid="gpx-drop-import"
@@ -930,12 +966,10 @@ export default function MapPage() {
                     form.append('file', file);
                     form.append('sport', gpxSport);
                     form.append('contribute_heatmap', 'true');
-                    // ODbL consent: importing IS the consent act — send the standard
-                    // wording so the backend records the audit row and actually
-                    // publishes (no consent ⇒ ingested personal-only).
-                    const consentFields = buildFilesConsentFields(
-                      t('strava.archive.consentLabel'), locale, null,
-                    );
+                    // ODbL consent: importing IS the consent act. The backend records
+                    // the wording shown above the button (no consent ⇒ ingested
+                    // personal-only): send that one, never another.
+                    const consentFields = buildFilesConsentFields(dropConsentText, locale, null);
                     for (const [k, v] of Object.entries(consentFields)) form.append(k, v);
                     try {
                       const res = await fetch(`${API_URL}/gpx/upload`, {
@@ -992,28 +1026,15 @@ export default function MapPage() {
           </div>
         )}
 
-        {/* Ignored-files note for the drop-on-map (only one .gpx is previewed) */}
-        {gpxDropNote && (
-          <div
-            data-testid="gpx-drop-ignored"
-            role="status"
-            style={{
-              position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)',
-              zIndex: 51, background: '#fffbeb', color: '#92400e', border: '1px solid #fcd34d',
-              borderRadius: 8, padding: '6px 10px', fontSize: 12, maxWidth: 'calc(100vw - 32px)',
-              display: 'flex', alignItems: 'center', gap: 8,
-            }}
-          >
-            <span>{gpxDropNote}</span>
-            <button
-              type="button"
-              onClick={() => setGpxDropNote(null)}
-              aria-label={t('common.close')}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#92400e', fontSize: 14, padding: 0 }}
-            >
-              ×
-            </button>
-          </div>
+        {mapNote && (
+          <MapNote
+            key={mapNote.id}
+            testId={mapNote.testId}
+            text={mapNote.text}
+            // A deletion closes the card that had the focus: take it here.
+            takeFocus={mapNote.id !== undefined}
+            onClose={() => setMapNote(null)}
+          />
         )}
 
         {/* Trace hover popup — cliquable, reste visible quand la souris s'y déplace */}
@@ -1263,6 +1284,8 @@ export default function MapPage() {
             onClose={() => setSelectedActivity(null)}
             onSportChange={handleActivitySportChange}
             onSportSaved={handleActivitySportSaved}
+            // Drawing a route: a click on the map belongs to the drawing.
+            onDeleted={tracer === null ? handleActivityDeleted : undefined}
           />
         )}
       </div>

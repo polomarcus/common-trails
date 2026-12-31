@@ -36,6 +36,8 @@ engine = create_engine(
     max_overflow=_MAX_OVERFLOW,
     pool_recycle=_POOL_RECYCLE,
     pool_timeout=_POOL_TIMEOUT,
+    # Errors go to the logs and to Sentry: not with the title of a ride or its trace.
+    hide_parameters=True,
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
