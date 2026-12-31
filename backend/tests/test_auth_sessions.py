@@ -20,8 +20,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import jwt
 import pytest
-from jose import jwt
 from sqlalchemy import inspect as sa_inspect
 
 from app.db.models import User

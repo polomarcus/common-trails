@@ -3,7 +3,7 @@ import os
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from jose import jwt
+import jwt
 
 JWT_SECRET = os.environ.get("JWT_SECRET", "test-secret-do-not-use-in-prod")
 JWT_ALGORITHM = "HS256"

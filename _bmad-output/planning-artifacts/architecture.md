@@ -205,7 +205,7 @@ This is a brownfield project. All technology decisions are locked:
 - **Frontend:** Next.js 16.1.6 (static export) + TypeScript 5.5.2 (strict) + MapLibre GL 4.3.2
 - **Backend:** FastAPI + Python 3.13-slim + SQLAlchemy 2.0 + GeoAlchemy2
 - **Database:** PostgreSQL 17 + PostGIS 3.6
-- **Auth:** bcrypt + JWT (python-jose)
+- **Auth:** bcrypt + JWT (PyJWT)
 - **Testing:** pytest + Playwright 1.51.1 + tsx unit tests
 - **Monitoring:** Sentry (React + FastAPI SDKs)
 - **Infrastructure:** Docker Compose (dev) + GCP Terraform (prod)
