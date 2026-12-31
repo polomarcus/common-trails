@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { test, expect, request, type Page } from '@playwright/test';
-import { distance, invent, onScreen, openTracer } from '../support/planner';
+import { distance, invent, onScreen, openTracer, styled } from '../support/planner';
 import { API_URL, BASE_URL, signIn } from '../support/session';
 
 async function tap(page: Page, column: number, row: number) {
@@ -79,6 +79,7 @@ test('a drawn route is saved, changed and opened again', async ({ page }) => {
   await expect(page.getByTestId('planner-saved')).toBeVisible({ timeout: 20_000 });
 
   await page.reload();
+  await styled(page);
   await expect(distance(page)).toHaveText(/^(9\.\d|10\.\d) km$/, { timeout: 20_000 });
   await expect(page.getByTestId('planner')).toContainText(`Sortie ${uid}`);
   await expect(page.getByTestId('planner-point')).toHaveCount(3, { timeout: 20_000 });
@@ -141,6 +142,7 @@ test('a route is shared by its link, adapted by a friend, then private again', a
   await expect(friend.getByTestId('planner-login')).toBeVisible();
   const { token } = await signIn(friend);
   await friend.reload();
+  await styled(friend);
   await expect(distance(friend)).toHaveText(/^(9|10)\.\d km$/, { timeout: 20_000 });
   await friend.getByTestId('planner-save').click();
   await friend.getByTestId('planner-save-confirm').click();
