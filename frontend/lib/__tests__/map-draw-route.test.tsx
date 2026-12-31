@@ -105,6 +105,8 @@ vi.mock('@/lib/planner/client', async () => {
 
 import MapPage from '@/app/map/page';
 import '@/components/planner/RoutePlanner'; // loaded on demand by the page: have it ready
+import PlannerPanel, { type PlannerPanelProps } from '@/components/planner/PlannerPanel';
+import { PlannerSession } from '@/lib/planner/session';
 import { I18nProvider } from '@/lib/i18n';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -272,6 +274,64 @@ describe('drawing a route on /map', () => {
     await tap(1500, 0);
     expect($('planner-notice-unavailable')).not.toBeNull();
     expect($('planner-distance')!.textContent).toBe('1.5 km'); // drawing goes on
+  });
+
+  it('a long way round on the road: says so, and offers to try off-road', async () => {
+    net.files['https://tiles.test/network.bin'] = networkFile([
+      WAYS[0], { through: [[-2000, 0], [-2000, 2500], [2000, 2500], [2000, 0]], route: 9 }]);
+    await openMap('?tracer=1');
+    await click('planner-sport-route');
+    await tap(-2000, 0);
+    await tap(2000, 0);
+    expect($('planner-notice-long-way')).not.toBeNull();
+    expect($('planner-distance')!.textContent).toBe('8.9 km');
+    await click('planner-redo-offroad');
+    expect($('planner-distance')!.textContent).toBe('4.0 km');
+    expect($('planner-notice-long-way')).toBeNull();
+    expect($('planner-sport-offroad')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('planner-now-in')!.textContent).toContain('Gravel / VTT'); // the next points too
+    await tap(3000, 0);
+    expect($('planner-now-in')).toBeNull(); // said once
+    await click('planner-undo');
+    await click('planner-undo');
+    expect($('planner-distance')!.textContent).toBe('8.9 km');
+    expect($('planner-sport-route')!.getAttribute('aria-pressed')).toBe('true');
+    // Off-road, there is no wider sport to try.
+    await click('planner-clear');
+    await click('planner-sport-offroad');
+    await tap(0, 0);
+    await tap(0, 1800);
+    expect($('planner-notice-no-trace')).not.toBeNull();
+    expect($('planner-redo-offroad')).toBeNull();
+  });
+
+  it('nobody ran there, nor rode: says so, and the drawing stays a run', async () => {
+    await openMap('?tracer=1');
+    await click('planner-sport-running');
+    expect($('planner')!.textContent).toContain('course à pied sont encore rares'); // before the first tap
+    await tap(0, 2500);
+    await tap(3000, 2500);
+    const line = drawn();
+    await click('planner-redo-offroad');
+    expect($('planner-notice-neither')!.textContent).toContain('Gravel / VTT');
+    expect($('planner-now-in')).toBeNull();
+    expect($('planner-redo-offroad')).toBeNull();
+    expect($('planner-sport-running')!.getAttribute('aria-pressed')).toBe('true');
+    expect(drawn()).toEqual(line);
+  });
+
+  it('only offers to draw the last leg again: not after a point in the middle has moved', async () => {
+    net.files['https://tiles.test/network.bin'] = networkFile([{ through: [[-3000, 0], [3000, 0]], route: 9 }]);
+    await openMap('?tracer=1');
+    await click('planner-sport-route');
+    for (const east of [-3000, 0, 3000]) await tap(east, 0);
+    const middle = [...fake.markers].find((m: any) => m.element.classList.contains('planner-point-middle')) as any;
+    const [lng, lat] = at(0, 2500);
+    middle.setLngLat({ lng, lat });
+    await act(async () => { for (const end of middle.ends) end(); });
+    await settle(80);
+    expect($('planner-notice-no-trace')).not.toBeNull();
+    expect($('planner-redo-offroad')).toBeNull();
   });
 
   it('is not offered while the heatmap has no network to follow, but never disappears from a drawing', async () => {
@@ -869,4 +929,29 @@ describe('opening a saved route', () => {
     await openMap('?tracer=r-404');
     expect($('planner')!.textContent).toContain('n’existe plus');
   });
+});
+
+it('the share of tracks stands out for a road bike, also when it has just tried off-road', async () => {
+  const leg = { line: [at(0, 0), at(2000, 0)], straight: false, off: [] };
+  const surface = { pct: { paved: 59, unpaved: 27, trail: 14, unknown: 0 }, segments: [], structures: [] };
+  const blank = new PlannerSession(async () => ({ ok: false, failure: 'unavailable' }) as never).getState();
+  const plan = {
+    points: leg.line.map((place, id) => ({ id, at: place })), legs: [leg], nextId: 2, choice: { leg: 0, options: [leg, leg], picked: 0 } };
+  const weight = async (sport: 'route' | 'offroad', sportBefore: 'route' | 'running' | null) => {
+    const props = {
+      state: { ...blank, plan, sport, sportBefore }, facts: { whole: undefined, options: [{ relief: null, surface }, undefined] },
+      opening: 'ready', selected: -1, save: 'idle' } as unknown as PlannerPanelProps;
+    const box = document.body.appendChild(document.createElement('div'));
+    const panel = createRoot(box);
+    await act(async () => { panel.render(<I18nProvider><PlannerPanel {...props} /></I18nProvider>); });
+    const share = [...box.querySelectorAll<HTMLElement>('[data-testid="planner-option-0"] span')].find((el) => el.textContent!.includes('41'))!;
+    const { fontWeight } = share.style;
+    await act(async () => { panel.unmount(); });
+    box.remove();
+    return fontWeight;
+  };
+  expect(await weight('route', null)).toBe('700');
+  expect(await weight('offroad', 'route')).toBe('700');
+  expect(await weight('offroad', 'running')).toBe('');
+  expect(await weight('offroad', null)).toBe('');
 });

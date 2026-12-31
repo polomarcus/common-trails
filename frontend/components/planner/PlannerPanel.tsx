@@ -31,6 +31,8 @@ export interface PlannerPanelProps {
   onSport: (sport: PlannerSport) => void;
   onFollow: (follow: boolean) => void;
   onPick: (option: number) => void;
+  /** The last leg again, in another sport. */
+  onRedoIn: (sport: PlannerSport) => void;
   onUndo: () => void;
   onRedo: () => void;
   onBackToStart: () => void;
@@ -53,6 +55,8 @@ export interface PlannerPanelProps {
 }
 
 const SPORTS: PlannerSport[] = ['route', 'offroad', 'running'];
+/** Its riders go nearly everywhere the others do, and further. */
+const WIDEST: PlannerSport = 'offroad';
 
 /** Outlines, on a 24 × 24 grid. */
 const ICONS = {
@@ -216,7 +220,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
     : undefined;
 
   const hint = selected >= 0 ? null
-    : count === 0 ? t(follow ? 'planner.hint.start' : 'planner.hint.startStraight')
+    : count === 0 ? t(!follow ? 'planner.hint.startStraight' : sport === 'running' ? 'planner.hint.startRunning' : 'planner.hint.start')
     : count === 1 ? t('planner.hint.next')
     : t('planner.hint.edit');
 
@@ -249,11 +253,24 @@ export default function PlannerPanel(props: PlannerPanelProps) {
       )}
 
       <div aria-live="polite" className="planner-block">
+        {/* On a phone the sport is under "Details": it must not change without a word. */}
+        {state.sportBefore && (
+          <div className="planner-note" data-testid="planner-now-in" style={notice ? { marginBottom: 6 } : undefined}>
+            {t('planner.nowIn', { sport: t(`planner.sport.${sport}`) })}
+          </div>
+        )}
         {notice ? (
-          <div className="planner-note warn" data-testid={`planner-notice-${notice}`}>{t(`planner.notice.${notice}`)}</div>
+          <div className="planner-note warn" data-testid={`planner-notice-${notice}`}>
+            {t(`planner.notice.${notice}`, { sport: t(`planner.sport.${WIDEST}`) })}
+            {state.onLast && sport !== WIDEST && (notice === 'no-trace' || notice === 'long-way') && (
+              <button type="button" className="planner-link" data-testid="planner-redo-offroad" disabled={busy} onClick={() => props.onRedoIn(WIDEST)}>
+                {t('planner.redoIn', { sport: t(`planner.sport.${WIDEST}`) })}
+              </button>
+            )}
+          </div>
         ) : busy ? (
           <span data-testid="planner-busy" style={{ color: '#4b5563' }}>{t('planner.searching')}</span>
-        ) : !plan.choice && hint && !(restored && drawn && !state.canUndo) && <span style={{ color: '#4b5563' }}>{hint}</span>}
+        ) : !plan.choice && !state.sportBefore && hint && !(restored && drawn && !state.canUndo) && <span style={{ color: '#4b5563' }}>{hint}</span>}
       </div>
 
       {plan.choice && (
@@ -267,7 +284,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
               aria-pressed={plan.choice!.picked === option} onClick={() => props.onPick(option)}
             >
               <strong>{formatDist(lineMetres(leg.line))}</strong>
-              <OptionFacts facts={facts.options[option]} sport={sport} />
+              <OptionFacts facts={facts.options[option]} roadBike={sport === 'route' || state.sportBefore === 'route'} />
             </button>
           ))}
         </div>
@@ -395,7 +412,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 }
 
 /** What tells two proposals apart, besides the distance. */
-function OptionFacts({ facts, sport }: { facts: LineFacts | undefined; sport: PlannerSport }) {
+function OptionFacts({ facts, roadBike }: { facts: LineFacts | undefined; roadBike: boolean }) {
   const t = useT();
   const { relief = null, surface = null } = facts ?? {};
   const offRoad = surface && surface.pct.unknown < 50 ? surface.pct.unpaved + surface.pct.trail : null;
@@ -404,7 +421,7 @@ function OptionFacts({ facts, sport }: { facts: LineFacts | undefined; sport: Pl
     <>
       <span style={{ display: 'block' }}>{relief ? `↗ ${Math.round(relief.ascentM)} m` : '\u00a0'}</span>
       {/* On a road bike this decides between two ways. */}
-      <span style={{ display: 'block', ...(sport === 'route' && offRoad !== null && offRoad >= 15 ? { color: '#b45309', fontWeight: 700 } : {}) }}>
+      <span style={{ display: 'block', ...(roadBike && offRoad !== null && offRoad >= 15 ? { color: '#b45309', fontWeight: 700 } : {}) }}>
         {offRoad === null ? '\u00a0' : t('planner.facts.offRoad', { n: offRoad })}
       </span>
     </>

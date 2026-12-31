@@ -34,6 +34,7 @@ import time
 
 from sqlalchemy import text as sa_text
 
+from app.sentry_scrub import init_sentry_from_env
 from app.services import archive_intake, garmin_connect, trace_files
 from app.services import email as email_service
 from app.services import gpx as gpx_service
@@ -976,6 +977,7 @@ def drain_pending_archives(
                 connect_index = garmin_connect.build_index(zf)
                 first = True
                 ingested = 0
+                reported: set[type[Exception]] = set()
                 last_work_s: float | None = None
                 for name, raw, csv_sport in archive_intake.iter_zip_members(zf):
                     # Deferred rebuild ping of a PREVIOUS archive: fire it as
@@ -1036,9 +1038,15 @@ def drain_pending_archives(
                             counts["skipped_no_sport"] = counts.get("skipped_no_sport", 0) + 1
                     except Exception as exc:  # noqa: BLE001 — one bad member ≠ fail the archive
                         counts["failed"] += 1
-                        sentry_sdk.capture_exception(exc)
-                        log.error("archive %s member %s failed", arch["id"],
-                                  safe_filename(name, allow_path=True), exc_info=True)
+                        # Sentry (an ERROR line goes there too): the first of each kind.
+                        # A broken archive holds thousands, and the site shares the quota.
+                        new_kind = type(exc) not in reported
+                        reported.add(type(exc))
+                        if new_kind:
+                            sentry_sdk.capture_exception(exc)
+                        log.log(logging.ERROR if new_kind else logging.WARNING,
+                                "archive %s member %s failed", arch["id"],
+                                safe_filename(name, allow_path=True), exc_info=True)
                     finally:
                         last_work_s = time.monotonic() - _t0
                 if len(connect_index):
@@ -1138,4 +1146,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    init_sentry_from_env()
     main()

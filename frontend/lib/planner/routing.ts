@@ -15,6 +15,8 @@ const GAP_M = 30;
 /** Two proposals share less than this. */
 const MAX_SHARED = 0.7;
 const MAX_DETOUR = 1.5;
+/** Keeping off the paths of other bikes is worth this much longer, no more: they ride good roads too. */
+const MAX_AVOIDING = 1.2;
 const SAME_PATH_M = 60;
 /** Effort of a path already used by an earlier proposal… */
 const USED = 1.6;
@@ -108,18 +110,25 @@ export function proposeLegs(g: Graph, from: LngLat, to: LngLat, count: number, a
   };
   for (const line of avoid) penalise(nodesAlong(g, line.map(g.toXY), SAME_PATH_M), WAY_OUT);
 
+  const metresOf = (path: number[]) => lengthOf(nodeLine(g, path));
+  const best = findPath(g, sources, targets, avoid.length ? penalty : undefined);
+  const direct = best && findPath(g, sources, targets, penalty.map((factor, node) => factor / g.others[node]));
+  // The one that keeps off them is still offered, however long.
+  const ready = direct && metresOf(best) > MAX_AVOIDING * metresOf(direct) ? [direct, best] : [best];
+
   const found: { path: number[]; metres: number; along: Uint8Array }[] = [];
   for (let attempt = 0; attempt < count + 3 && found.length < count; attempt++) {
-    const path = findPath(g, sources, targets, attempt || avoid.length ? penalty : undefined);
+    const path = attempt < ready.length ? ready[attempt] : findPath(g, sources, targets, penalty);
     if (!path) break;
     const line = nodeLine(g, path);
     if (distance(a, line[0]) + distance(line[line.length - 1], b) > MAX_JOINS * crow) break;
     const metres = lengthOf(line);
-    if (found.length && metres > MAX_DETOUR * found[0].metres) break;
     const along = nodesAlong(g, line, SAME_PATH_M);
     const shared = Math.max(0, ...found.map((other) => (
       path.reduce((sum, node) => sum + other.along[node], 0) / path.length)));
-    if (shared < MAX_SHARED) found.push({ path, metres, along });
+    // Too long is no reason to stop: a quieter way may be shorter.
+    const tooLong = attempt >= ready.length && metres > MAX_DETOUR * found[0].metres;
+    if (!tooLong && shared < MAX_SHARED) found.push({ path, metres, along });
     penalise(along, USED);
   }
   return found.map(({ path }) => toLeg(g, from, path, to));

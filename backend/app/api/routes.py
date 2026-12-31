@@ -81,7 +81,7 @@ class RouteCreate(BaseModel):
     name: NameText
     description: DescriptionText | None = None
     sport: Sport = "road"
-    visibility: Visibility = "public"
+    visibility: Visibility = "private"  # shown to others only when asked for
     status: str = "published"  # "draft" | "published"
     geometry_geojson: GeometryText | None = None
     waypoints_json: WaypointsText | None = None  # JSON array [[lon,lat],…] — editor waypoints
@@ -161,7 +161,6 @@ class AnnotationCreate(BaseModel):
 class AnnotationOut(BaseModel):
     id: str
     route_id: str
-    author_id: str
     lon: float
     lat: float
     dist_m: float | None
@@ -816,7 +815,7 @@ async def update_route(
 
 
 def _apply_editor_save(db: Session, route: Route, body: RouteCreate) -> None:
-    # The schema's defaults are those of a creation (public, road).
+    # The schema's defaults are those of a creation (private, road).
     for field in body.model_fields_set & {"name", "description", "sport", "visibility"}:
         setattr(route, field, getattr(body, field))
     if "status" in body.model_fields_set and body.status in ("draft", "published"):
@@ -1304,7 +1303,6 @@ def _annotation_to_out(ann: RouteAnnotation) -> AnnotationOut:
     return AnnotationOut(
         id=str(ann.id),
         route_id=str(ann.route_id),
-        author_id=str(ann.author_id),
         lon=ann.lon,
         lat=ann.lat,
         dist_m=ann.dist_m,

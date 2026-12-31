@@ -1,7 +1,7 @@
 import type { Visibility } from '@/lib/my-routes';
 import type { AskPlanner } from '@/lib/planner/client';
 import {
-  EMPTY_PLAN, appendPoint, backToStart, insertPoint, movePoint, pickOption, removePoint, reversePlan,
+  EMPTY_PLAN, appendPoint, backToStart, insertPoint, movePoint, pickOption, redoLast, removePoint, reversePlan,
   type EditContext, type Edited, type Plan, type PlanNotice,
 } from '@/lib/planner/plan';
 import type { LngLat, PlannerSport } from '@/lib/planner/types';
@@ -14,6 +14,10 @@ export interface SessionState {
   /** A search is running. */
   busy: boolean;
   notice: PlanNotice;
+  /** The notice is about the last leg, which can be drawn again in another sport. */
+  onLast: boolean;
+  /** The last leg was just drawn again, and the sport was this one before: to be said. */
+  sportBefore: PlannerSport | null;
   canUndo: boolean;
   canRedo: boolean;
   name: string;
@@ -44,8 +48,8 @@ export const contentOf = ({ plan, sport, name, route, copiedFrom, dirty }: Sessi
 /** Whose drawing it is. "Clear" starts another one, "undo" comes back to the first. */
 type Identity = Pick<SessionState, 'name' | 'route' | 'copiedFrom' | 'dirty'>;
 const NOBODYS: Identity = { name: '', route: null, copiedFrom: null, dirty: false };
-/** One step of the history. `identity`: when the step changed it. */
-interface Step { plan: Plan; identity?: Identity }
+/** One step of the history. `identity` and `sport`: when the step changed them. */
+interface Step { plan: Plan; identity?: Identity; sport?: PlannerSport }
 interface WaitingEdit { dropped: boolean; drop: () => void }
 
 const HISTORY_LENGTH = 100;
@@ -70,7 +74,7 @@ export function readKey(key: string): { routeId: string; keys: string[] } {
  */
 export class PlannerSession {
   private state: SessionState = {
-    plan: EMPTY_PLAN, sport: 'offroad', follow: true, busy: false, notice: null,
+    plan: EMPTY_PLAN, sport: 'offroad', follow: true, busy: false, notice: null, onLast: false, sportBefore: null,
     canUndo: false, canRedo: false, name: '', route: null, copiedFrom: null, dirty: false,
   };
   private past: Step[] = [];
@@ -93,7 +97,8 @@ export class PlannerSession {
   };
 
   private set(patch: Partial<SessionState>): void {
-    this.state = { ...this.state, ...patch, canUndo: this.past.length > 0, canRedo: this.future.length > 0 };
+    const about = 'notice' in patch ? { onLast: false, sportBefore: null } : null; // they go with the notice
+    this.state = { ...this.state, ...about, ...patch, canUndo: this.past.length > 0, canRedo: this.future.length > 0 };
     for (const listener of this.listeners) listener();
   }
 
@@ -103,15 +108,19 @@ export class PlannerSession {
   }
 
   /** Records a new plan as one step that "undo" takes back. */
-  private commit(plan: Plan, notice: PlanNotice): void {
-    if (plan === this.state.plan) { this.set({ notice }); return; }
-    this.past = [...this.past, { plan: this.state.plan }].slice(-HISTORY_LENGTH);
+  private commit(plan: Plan, notice: PlanNotice, onLast: boolean, sport?: PlannerSport): void {
+    if (plan === this.state.plan) { this.set({ notice, onLast }); return; }
+    const sportBefore = sport ? this.state.sport : null;
+    this.past = [...this.past, { plan: this.state.plan, sport: sportBefore ?? undefined }].slice(-HISTORY_LENGTH);
     this.future = [];
-    this.set({ plan, notice, dirty: true });
+    this.set({ plan, notice, onLast, sportBefore, dirty: true, ...(sport && { sport }) });
   }
 
-  /** Runs an edit after the ones already waiting. */
-  private edit(reach: number, run: (plan: Plan, ctx: EditContext) => Promise<Edited> | Edited): Promise<void> {
+  /** Runs an edit after the ones already waiting. `onLast`: it draws the last leg. `sport`: it changes it. */
+  private edit(
+    reach: number, run: (plan: Plan, ctx: EditContext) => Promise<Edited> | Edited,
+    { onLast = false, sport: other }: { onLast?: boolean; sport?: PlannerSport } = {},
+  ): Promise<void> {
     let stop = () => {};
     const stopped = new Promise<null>((resolve) => { stop = () => resolve(null); });
     const edit: WaitingEdit = { dropped: false, drop: () => { edit.dropped = true; stop(); } };
@@ -119,13 +128,14 @@ export class PlannerSession {
     this.set({ busy: true });
     this.queue = this.queue.then(async () => {
       if (edit.dropped) return;
-      const { sport, follow, plan } = this.state;
+      const { follow, plan } = this.state;
+      const sport = other ?? this.state.sport;
       this.picked = [];
       // Dropped while it runs: the next one does not wait for an answer nobody wants.
       const edited = await Promise.race([run(plan, { ask: this.ask, sport, follow, reach }), stopped]);
       if (!edited || edit.dropped) return;
-      if (edited.plan === plan) this.set({ notice: edited.notice });
-      else this.commit(this.picked.reduce((done, [choice, option]) => pickOption(done, option, choice), edited.plan), edited.notice);
+      if (edited.plan === plan) this.set({ notice: edited.notice, onLast });
+      else this.commit(this.picked.reduce((done, [choice, option]) => pickOption(done, option, choice), edited.plan), edited.notice, onLast, other);
     }).catch((error) => {
       console.error('[planner] edit failed:', error);
     }).finally(() => {
@@ -144,7 +154,14 @@ export class PlannerSession {
     this.set({ busy: false });
   }
 
-  append(at: LngLat, reach: number) { return this.edit(reach, (plan, ctx) => appendPoint(plan, at, ctx)); }
+  append(at: LngLat, reach: number) {
+    return this.edit(reach, (plan, ctx) => appendPoint(plan, at, ctx), { onLast: true });
+  }
+
+  /** The last leg again, in another sport. One "undo" brings back the leg and the sport. */
+  redoLastIn(sport: PlannerSport) {
+    return this.edit(0, (plan, ctx) => (plan.legs.length ? redoLast(plan, ctx) : { plan, notice: null }), { onLast: true, sport });
+  }
 
   move(id: number, at: LngLat, reach: number) {
     return this.edit(reach, (plan, ctx) => {
@@ -177,7 +194,7 @@ export class PlannerSession {
   }
 
   backToStart() {
-    return this.edit(0, (plan, ctx) => (plan.points.length > 1 ? backToStart(plan, ctx) : { plan, notice: null }));
+    return this.edit(0, (plan, ctx) => (plan.points.length > 1 ? backToStart(plan, ctx) : { plan, notice: null }), { onLast: true });
   }
 
   reverse() { return this.edit(0, (plan) => ({ plan: reversePlan(plan), notice: null })); }
@@ -203,9 +220,10 @@ export class PlannerSession {
   private go(from: Step[], to: Step[]): void {
     const step = from.pop();
     if (!step) return;
-    to.push({ plan: this.state.plan, identity: step.identity && this.identity() });
+    const sportBefore = from === this.future ? this.state.sport : null; // done again: said again
+    to.push({ plan: this.state.plan, identity: step.identity && this.identity(), sport: step.sport && this.state.sport });
     if (step.identity) this.drawing++;
-    this.set({ plan: step.plan, notice: null, dirty: true, ...step.identity });
+    this.set({ plan: step.plan, notice: null, dirty: true, ...(step.sport && { sport: step.sport, sportBefore }), ...step.identity });
   }
 
   /** Starts another drawing. "Undo" brings this one back whole, with its route. */

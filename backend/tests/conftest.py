@@ -5,7 +5,9 @@ import tempfile
 from pathlib import Path
 
 import pytest
+import sentry_sdk
 from fastapi.testclient import TestClient
+from sentry_sdk.transport import Transport
 from sqlalchemy import create_engine
 from sqlalchemy import text as sa_text
 from sqlalchemy.engine import make_url
@@ -16,7 +18,7 @@ os.environ["DFCI_ENABLED"] = "false"  # no Overpass calls for DFCI in tests
 os.environ["DFCI_HERAULT_ENABLED"] = "false"  # no API calls for DFCI Hérault in tests
 os.environ["SKIP_BACKGROUND_LOAD"] = "true"  # skip entire _background_data_load in TestClient lifespan
 os.environ["RATELIMIT_ENABLED"] = "false"  # disable rate limiting in tests (test_security.py re-enables explicitly)
-os.environ.setdefault("JWT_SECRET", "test-secret-do-not-use-in-prod")
+os.environ.setdefault("JWT_SECRET", "test-secret-do-not-use-in-prod-32-bytes-or-more")
 os.environ.setdefault(
     "DATABASE_URL",
     "postgresql://postgres:postgres@db:5432/common_trails",
@@ -58,6 +60,7 @@ from app import scan_guard  # noqa: E402
 from app.db.session import engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.rate_limit import limiter  # noqa: E402
+from app.sentry_scrub import init_sentry  # noqa: E402
 
 # Force-disable rate limiting after import (module-level flag may differ from env var)
 limiter.enabled = False
@@ -99,3 +102,19 @@ def auth_headers(client: TestClient) -> dict[str, str]:
     assert resp.status_code == 201, resp.text
     token = resp.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def sentry_events():
+    """What the backend would really send to Sentry, after the filter."""
+    events: list[dict] = []
+
+    class Kept(Transport):
+        def capture_envelope(self, envelope) -> None:
+            events.append({"header": envelope.headers.get("trace")})
+            events.extend(i.payload.json for i in envelope.items if i.payload.json)
+
+    init_sentry("https://key@example.invalid/1", release="test", environment="test",
+                traces_sample_rate=1.0, transport=Kept)
+    yield events
+    sentry_sdk.get_global_scope().set_client(None)
