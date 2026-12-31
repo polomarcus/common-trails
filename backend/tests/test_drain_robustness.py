@@ -15,6 +15,7 @@ All tests drive the REAL functions/endpoints (no inline mirrors) and fail
 on the pre-fix code.
 """
 import io
+import json
 import uuid
 import zipfile
 from unittest.mock import MagicMock, patch
@@ -22,6 +23,7 @@ from unittest.mock import MagicMock, patch
 import gpxpy
 import gpxpy.gpx
 import pytest
+import sentry_sdk
 from sqlalchemy import text as sa_text
 
 
@@ -330,3 +332,33 @@ class TestStorageConfigError:
         row = _row(rid)
         assert row["status"] == "uploaded"  # FAILS on old code ('failed')
         assert row["last_error"] is None
+
+
+def test_a_broken_archive_reports_once_and_names_no_file(sentry_events, caplog) -> None:
+    """One error per ride would use up the quota the site shares, and Garmin puts the
+    rider's address in the name of each file."""
+    from app.db.models import PendingArchive
+    from app.db.session import SessionLocal
+    from app.jobs import ingest_pending_archives as job
+    from app.services import archive_intake
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for i in range(3):
+            zf.writestr(f"DI_CONNECT/zoe.invented@example.org_{i}.gpx", _gpx_xml())
+    archive_id = _mk_archive("uploaded", attempts=0)
+    db = SessionLocal()
+    archive_intake.store_archive_local(db.get(PendingArchive, archive_id).bucket_key, buf.getvalue())
+    db.close()
+
+    failures = [RuntimeError(f"broken {i}") for i in range(3)]  # Sentry itself drops a repeated one
+    with patch.object(job, "_ingest_member_bytes", side_effect=failures):
+        job.drain_pending_archives(limit=1, pace_seconds=0.0, skip_heat_computation=True)
+    sentry_sdk.flush()
+    assert caplog.text.count("zoe.invented_example.org") == 3, "the logs still say which files"
+    assert len([e for e in sentry_events if e.get("level") == "error"]) == 1
+
+    sentry_sdk.capture_message("a later error")  # it carries the log lines before it
+    sentry_sdk.flush()
+    assert "[file].gpx" in json.dumps(sentry_events)
+    assert "zoe.invented" not in json.dumps(sentry_events)

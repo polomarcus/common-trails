@@ -707,7 +707,7 @@ job_secrets_for() {
   case "$1" in
     "common-trails-ingest-pending-archives-${ENV}")
       # RESEND for the "traces on the map" email. SENTRY_DSN: every job reports
-      # its errors (init_sentry_from_env).
+      # its crash and its ERROR lines (init_sentry_from_env).
       echo "RESEND_API_KEY=RESEND_API_KEY:latest,SENTRY_DSN=SENTRY_DSN:latest" ;;
     "common-trails-build-pmtiles-${ENV}")
       echo "SENTRY_DSN=SENTRY_DSN:latest" ;;

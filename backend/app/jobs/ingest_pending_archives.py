@@ -1037,9 +1037,14 @@ def drain_pending_archives(
                             counts["skipped_no_sport"] = counts.get("skipped_no_sport", 0) + 1
                     except Exception as exc:  # noqa: BLE001 — one bad member ≠ fail the archive
                         counts["failed"] += 1
-                        sentry_sdk.capture_exception(exc)
-                        log.error("archive %s member %s failed", arch["id"],
-                                  safe_filename(name, allow_path=True), exc_info=True)
+                        # Sentry (an ERROR line goes there too): the first one only.
+                        # A broken archive holds thousands, and the site shares the quota.
+                        first_failure = counts["failed"] == 1
+                        if first_failure:
+                            sentry_sdk.capture_exception(exc)
+                        log.log(logging.ERROR if first_failure else logging.WARNING,
+                                "archive %s member %s failed", arch["id"],
+                                safe_filename(name, allow_path=True), exc_info=True)
                     finally:
                         last_work_s = time.monotonic() - _t0
                 if len(connect_index):
