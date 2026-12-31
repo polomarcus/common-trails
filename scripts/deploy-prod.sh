@@ -181,7 +181,7 @@ IMAGE="${REPO}/api:${IMAGE_TAG}"
 JOBS=(
   "common-trails-build-pmtiles-${ENV}"          # heatmap-display.pmtiles from RAW activities (raw-trace pivot)
   "common-trails-ingest-pending-archives-${ENV}" # drain uploaded archives (signed-URL flow) → manual_upload activities
-  "common-trails-resync-reminder-${ENV}"        # daily: the reminder emails that are due (archive, first upload, yearly re-sync), then the expired login links
+  "common-trails-resync-reminder-${ENV}"        # daily: the reminder emails that are due (archive, first upload, yearly re-sync), then the erasure of expired login links and of routes deleted over 30 days ago
 )
 
 # ── The COMPLETE, authoritative non-secret env set ───────────────────────────
