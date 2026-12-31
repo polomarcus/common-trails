@@ -135,7 +135,7 @@ const en: Translations = {
   // ── Home page ────────────────────────────────────────────────────────────────
   // Tagline = the value prop, visible on EVERY viewport (the subtitle is hidden
   // on mobile and short viewports) — it must carry the whole pitch on its own.
-  'home.hero.tagline': 'The community cycling heatmap: the more a trail is ridden, the brighter it glows. Everything you need to build real routes.',
+  'home.hero.tagline': 'The community cycling heatmap: the more a trail is ridden, the brighter it glows. Set a start and a finish, and it suggests a route.',
   // {thesis} = common.thesis — the project's motto, quoted here and on /methode
   // from ONE key so the two pages can't drift apart (they already had: the old
   // methode key said "travel them" while the hero said "ride them").
@@ -172,14 +172,14 @@ const en: Translations = {
   'home.section.howItWorks': 'How it works',
   'home.section.howItWorksSub': 'From the community heatmap to your own traces, in three steps.',
   'home.step1.title': 'Enjoy a heatmap',
-  'home.step1.desc': 'Explore the paths the community actually rides — the real routes, not the lines drawn by an algorithm.',
+  'home.step1.desc': 'Explore the paths the community actually rides.',
   'home.step2.title': 'Export your data',
   // {strava} / {garmin} are placeholders → rendered as real links in app/page.tsx.
   'home.step2.desc': 'From {strava}, {garmin} or your own GPX files — every shared trace enriches the common map, under the ODbL licence.',
   'home.step2.strava': 'Strava',
   'home.step2.garmin': 'Garmin',
   'home.step3.title': 'Build real routes',
-  'home.step3.desc': "Never built a route before? {draw}: tap your start and your finish, and the map suggests paths already taken. Got a tool you like? Add the heatmap to it as an overlay.",
+  'home.step3.desc': "Never built a route before? {draw}: tap your start and your finish, and the map suggests up to 3 routes on paths already ridden, with the climbing and the type of ground. Download the GPX without an account, or save your route and share it with a link. Got a tool you like? Add the heatmap to it as an overlay.",
   'home.step3.descLayer': "Never built a route before? Show the heatmap as an overlay in gpx.studio or VisuGPX, follow the brightest trails and draw your route on top.",
   'home.step3.draw': 'Draw it here',
   "home.calque.title": "🗺️ Use the heatmap as an overlay",
