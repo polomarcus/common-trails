@@ -198,6 +198,27 @@ class TestShareOgImage:
         resp = client.get(f"/share/{route_id}")
         assert f"/share/{route_id}/og-image" in resp.text
 
+    def test_preview_image_address_is_https_behind_the_proxy(self, client, auth_headers, monkeypatch):
+        """Cloud Run ends TLS before the app, which then sees http: the address of the
+        preview image said http too, and some messaging apps refuse such an image."""
+        monkeypatch.delenv("MY_HEATMAP_SHARE_BASE_URL", raising=False)
+        route_id = client.post(
+            "/routes",
+            json={"name": "OG https", "sport": "gravel", "visibility": "unlisted"},
+            headers=auth_headers,
+        ).json()["id"]
+        activity_id = _create_owned_activity(client, auth_headers)
+        proxied = {"X-Forwarded-Proto": "https", "Host": "chemins-communs.fr"}
+        for path, headers in (
+            (f"/share/{route_id}", proxied),
+            (f"/share/activity/{activity_id}", {**auth_headers, **proxied}),
+        ):
+            page = client.get(path, headers=headers)
+            assert page.status_code == 200
+            image = f"https://chemins-communs.fr{path}/og-image"
+            assert f'<meta property="og:image" content="{image}" />' in page.text
+            assert f'<meta name="twitter:image" content="{image}" />' in page.text
+
 
 class TestShareActivityVisibility:
     """Activities are PRIVATE data (no per-activity visibility column). The

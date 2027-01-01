@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import AuthenticatedUser, get_current_user
+from app.api.me_heatmap import public_base_url
 from app.api.routes import route_gpx_response
 from app.config import FRONTEND_URL
 from app.db.models import Activity, Route
@@ -138,7 +139,7 @@ async def share_route_html(
     description = _attr(" · ".join(parts))
 
     og_title = f"{emoji} {name}"
-    base_url = str(request.base_url).rstrip("/")
+    base_url = public_base_url(request)
     # The stored id, not the raw path segment, goes into the page.
     og_image = _attr(f"{base_url}/share/{route.id}/og-image")
     frontend_url_raw = f"{FRONTEND_URL.rstrip('/')}/map?route={route.id}"
@@ -227,7 +228,7 @@ async def share_activity_html(
     description = _attr(" · ".join(parts))
 
     og_title = f"{emoji} {name}"
-    base_url = str(request.base_url).rstrip("/")
+    base_url = public_base_url(request)
     og_image = _attr(f"{base_url}/share/activity/{activity.id}/og-image")
     frontend_url_raw = f"{FRONTEND_URL.rstrip('/')}/activities?id={activity.id}"
     frontend_url = _attr(frontend_url_raw)
