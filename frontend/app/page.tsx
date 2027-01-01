@@ -13,6 +13,7 @@ import { useTraceNetwork } from '@/hooks/useTraceNetwork';
 import { useI18n } from '@/lib/i18n';
 import { calqueStyleUrl } from '@/lib/calque';
 import { INSTAGRAM_URL } from '@/lib/constants';
+import { garminExportUrl } from '@/lib/strava-archive-consent';
 import { fetchCommunityStats, getPmtilesUrl } from '@/lib/cdn-cache';
 import { type CommunityStats, formatStatValue } from '@/lib/community-stats';
 import {
@@ -52,13 +53,9 @@ const SPORT_PILLS: { key: string; icon: string; labelKey: string }[] = [
 
 // ── Data-export links (step 2) ────────────────────────────────────────────────
 // Where a rider grabs their raw archive to contribute. Strava = its official
-// bulk-export help page (Settings → Download Request); Garmin = the Manage-your-
-// Data export page (locale-aware). GPX needs no link — users already have theirs.
+// bulk-export help page; Garmin = its "Export Your Data" page (locale-aware).
+// GPX needs no link — users already have theirs.
 const STRAVA_EXPORT_URL = 'https://support.strava.com/hc/en-us/articles/216918437-Exporting-your-Data-and-Bulk-Export';
-const garminExportUrl = (locale: string) =>
-  locale === 'fr'
-    ? 'https://www.garmin.com/fr-FR/account/datamanagement/exportdata'
-    : 'https://www.garmin.com/en-US/account/datamanagement/exportdata';
 
 // Render the step-2 description, substituting the {strava}/{garmin} placeholders
 // (kept in the translation string so word order stays translatable) with real

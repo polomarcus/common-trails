@@ -89,7 +89,6 @@ describe('Strava import wizard — every routed string exists in both locales', 
     'strava.archive.dropOnHero',
     // The ONE ODbL consent + upload progress labels back the hero dropzone.
     'strava.archive.consentLabel',
-    'strava.archive.consentRequired',
     'strava.archive.preparing',
     'strava.archive.uploadingPct',
     'strava.archive.finalizing',

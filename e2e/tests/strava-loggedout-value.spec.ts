@@ -22,7 +22,7 @@ test('/strava signed out: one sign-in form, one drop zone, and the Strava help',
   await expect(page.getByTestId('archive-why')).toBeVisible();
   const steps = page.getByTestId('archive-steps');
   await expect(steps.locator('li')).toHaveCount(4);
-  await expect(steps.locator('a[href="https://www.strava.com/athlete/delete_your_account"]')).toBeVisible();
+  await expect(steps.locator('a[href="https://www.strava.com/account"]')).toBeVisible();
   await expect(page.getByTestId('archive-help-link')).toHaveAttribute('href', /^https:\/\/support\.strava\.com\//);
   await expect(page.getByTestId('archive-export-link')).toHaveAttribute('href', /^https:\/\/www\.strava\.com\//);
   await expect(help.locator('input')).toHaveCount(0);
