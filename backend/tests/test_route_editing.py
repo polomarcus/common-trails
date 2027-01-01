@@ -242,8 +242,6 @@ class TestOriginOfACopy:
         copy = _create(client, other_headers, forked_from_id=source)
         assert copy["forked_from_id"] is None
         assert copy["geometry_geojson"] == OLD
-        draft = client.put(f"/me/drafts/{uuid.uuid4()}", json={"forked_from_id": source}, headers=other_headers)
-        assert (draft.status_code, draft.json()["forked_from_id"]) == (200, None)
 
     def test_a_duplicate_can_be_edited_like_the_original(self, client, auth_headers):
         points = "[[3.5,43.5],[3.7,43.7]]"

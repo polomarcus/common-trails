@@ -22,6 +22,7 @@ Usage:
     exists = await gpx_exists(user_id="abc", file_hash="sha256...")
 """
 
+import contextlib
 import logging
 import os
 from pathlib import Path
@@ -62,7 +63,7 @@ def _local_dir() -> Path | None:
     return Path(b)
 
 
-def _key(user_id: str, file_hash: str) -> str:
+def backup_key(user_id: str, file_hash: str) -> str:
     return f"{user_id}/{file_hash}.gpx"
 
 
@@ -71,7 +72,7 @@ async def backup_gpx(user_id: str, file_hash: str, content: bytes) -> bool:
     if not _bucket():
         return False
 
-    key = _key(user_id, file_hash)
+    key = backup_key(user_id, file_hash)
 
     if _is_gcs():
         return await _gcs_upload(key, content)
@@ -84,12 +85,32 @@ async def gpx_exists(user_id: str, file_hash: str) -> bool:
     if not _bucket():
         return False
 
-    key = _key(user_id, file_hash)
+    key = backup_key(user_id, file_hash)
 
     if _is_gcs():
         return await _gcs_exists(key)
     else:
         return _local_exists(key)
+
+
+def delete_backup(user_id: str, file_hash: str) -> None:
+    """Delete one backed-up file (its activity was deleted by its owner).
+
+    Already absent = fine (most activities never had a backup). Raises when
+    storage refuses — the caller must know that a personal file is still there.
+    Synchronous: call it from a thread.
+    """
+    if not _bucket():
+        return
+    key = backup_key(user_id, file_hash)
+    if not _is_gcs():
+        (Path(_bucket()) / key).unlink(missing_ok=True)
+        return
+    from google.api_core.exceptions import NotFound
+    from google.cloud import storage  # type: ignore[import-untyped]
+
+    with contextlib.suppress(NotFound):
+        storage.Client().bucket(_gcs_bucket_name()).blob(key).delete()
 
 
 async def list_user_backups(user_id: str) -> list[str]:

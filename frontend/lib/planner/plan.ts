@@ -28,8 +28,12 @@ export interface Plan {
 
 export const EMPTY_PLAN: Plan = { points: [], legs: [], choice: null, nextId: 1 };
 
-/** `no-trace`: nobody went that way in this sport, (part of) the leg is a straight line. */
-export type PlanNotice = 'no-trace' | 'other-sport' | PlannerFailure | null;
+/**
+ * `no-trace`: nobody went that way in this sport, (part of) the leg is a straight line.
+ * `long-way`: every way proposed is a long detour.
+ * `neither`: nor in the sport just tried, the drawing has not changed.
+ */
+export type PlanNotice = 'no-trace' | 'long-way' | 'neither' | 'other-sport' | PlannerFailure | null;
 
 export interface Edited { plan: Plan; notice: PlanNotice }
 
@@ -47,6 +51,8 @@ const CHOICE_FROM_M = 1500;
 const PROPOSALS = 3;
 /** A straight join to the traces longer than this is worth a word. */
 const LONG_JOIN_M = 300;
+/** So many times the crow's way is worth a word: one trip out of eight on a road bike. */
+const LONG_WAY = 1.7;
 
 /**
  * An edit redraws at most this much of the way on each side of the point, plus
@@ -88,7 +94,21 @@ export async function appendPoint(plan: Plan, at: LngLat, ctx: EditContext, avoi
     ...next,
     legs: [...plan.legs, options[0]],
     choice: options.length > 1 ? { leg: plan.legs.length, options, picked: 0 } : null,
-  }, noticeOf(options));
+  }, noticeOf(options) ?? (count > 1 && isLongWay(options) ? 'long-way' : null));
+}
+
+const isLongWay = (options: Leg[]) => options.every(({ line }) => (
+  lineMetres(line) > LONG_WAY * metresBetween(line[0], line[line.length - 1])));
+
+/** Draws the last leg again: `ctx` has another sport. Nothing changes when its traces do not lead there. */
+export async function redoLast(plan: Plan, ctx: EditContext): Promise<Edited> {
+  const end = lastPoint(plan)!;
+  const before = { ...plan, points: plan.points.slice(0, -1), legs: plan.legs.slice(0, -1), choice: null };
+  const { plan: drawn, notice } = await (isLoop(plan) ? backToStart(before, ctx) : appendPoint(before, end.at, ctx));
+  if (notice === 'too-far' || notice === 'unavailable') return done(plan, notice);
+  if (drawn.legs[drawn.legs.length - 1].straight) return done(plan, 'neither');
+  // Still the same point: it may be selected.
+  return done({ ...drawn, points: drawn.points.map((p, i) => (i === before.points.length ? { ...p, id: end.id } : p)) }, notice);
 }
 
 /** Closes the loop, by another way when there is one. */

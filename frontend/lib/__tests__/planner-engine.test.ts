@@ -11,7 +11,7 @@ import { answerRequest } from '@/lib/planner/service';
 import type { NetworkStore } from '@/lib/planner/network-store';
 import {
   appendPoint, backToStart, EMPTY_PLAN, insertPoint, isLoop, lineMetres, movePoint, offTraceMetres,
-  pickOption, planFromLine, planLine, planPieces, removePoint, reversePlan, type EditContext, type Plan,
+  pickOption, planFromLine, planLine, planPieces, redoLast, removePoint, reversePlan, type EditContext, type Plan,
 } from '@/lib/planner/plan';
 import type { AskPlanner } from '@/lib/planner/client';
 import type { LngLat, PlannerSport } from '@/lib/planner/types';
@@ -84,6 +84,39 @@ describe('proposals', () => {
     expect(proposeLegs(graph(linked, 'offroad'), at(-3000, 0), at(2000, 600), 1)).toHaveLength(1);
   });
 
+  // As many road rides on both; the direct one is loved by gravel bikes too: likely a track.
+  const TRACK: Way = { ...DIRECT, route: 5, offroad: 9 };
+  const roadAt = (north: number): Way => ({ through: [[-2000, 0], [-2000, north], [2000, north], [2000, 0]], route: 5 });
+
+  it('keep a road bike off a path that is mostly ridden off-road, unless it is the only one', () => {
+    const [way] = proposeLegs(graph([TRACK, roadAt(300)], 'route'), at(-2000, 0), at(2000, 0), 1);
+    expect(northOf(way.line)[1]).toBeGreaterThan(280);
+    expect(proposeLegs(graph([TRACK], 'route'), at(-2000, 0), at(2000, 0), 1)).toHaveLength(1);
+  });
+
+  it('a busy way that is too long does not hide a quiet shorter one', () => {
+    const busy: Way = { ...roadAt(1700), route: 15 };
+    const quiet: Way = { ...roadAt(-900), route: 1 };
+    const ways = proposeLegs(graph([{ ...DIRECT, route: 9, offroad: 0 }, busy, quiet], 'route'), at(-2000, 0), at(2000, 0), 3);
+    expect(ways.map((way) => Math.round(northOf(way.line)[way === ways[0] ? 1 : 0] / 100))).toEqual([0, -9]);
+  });
+
+  it('but not at any price: gravel bikes ride good roads too', () => {
+    // 30 % longer: the direct way comes first, the other one is still offered.
+    const ways = proposeLegs(graph([TRACK, roadAt(600)], 'route'), at(-2000, 0), at(2000, 0), 3);
+    expect(ways.map((way) => Math.round(northOf(way.line)[1] / 100))).toEqual([0, 6]);
+    // Also when it is over 1.5 times as long, which rules out any other way: tracks cost up to 2 times more.
+    const far = proposeLegs(graph([TRACK, roadAt(1500)], 'route'), at(-2000, 0), at(2000, 0), 3);
+    expect(far.map((way) => Math.round(northOf(way.line)[1] / 100))).toEqual([0, 15]);
+  });
+
+  it('take off-road riders along the path rather than the road beside it', () => {
+    const road: Way = { ...DIRECT, offroad: 5, route: 9 };
+    const path: Way = { through: [[-2000, 0], [-2000, 250], [2000, 250], [2000, 0]], offroad: 5 };
+    const [way] = proposeLegs(graph([road, path]), at(-2000, 0), at(2000, 0), 1);
+    expect(northOf(way.line)[1]).toBeGreaterThan(230);
+  });
+
   it('mark the join when the click is away from the traces', () => {
     const [leg] = proposeLegs(graph([DIRECT]), at(-2000, 250), at(2000, 0), 1);
     expect(leg.off).toEqual([0]);
@@ -150,6 +183,64 @@ describe('edits', () => {
     expect(near).toMatchObject({ notice: 'no-trace', plan: { legs: [{ straight: true }] } });
     // A short join (a car park beside the path) needs no warning.
     expect((await appendPoint(start.plan, at(2500, 200), ctx)).notice).toBeNull();
+  });
+
+  // Off-road goes straight there; the road goes all the way round.
+  const ROUND: Way[] = [
+    { ...DIRECT }, { through: [[-2000, 0], [-2000, 2500], [2000, 2500], [2000, 0]], route: 9 }];
+
+  it('a long way round is said, and drawing the last leg in another sport shortens it', async () => {
+    const start = [[-2000, 0], [2000, 0]] as const;
+    const road = editing(ROUND, 'route');
+    const from = (await appendPoint(EMPTY_PLAN, at(...start[0]), road)).plan;
+    const long = await appendPoint(from, at(...start[1]), road);
+    expect(long.notice).toBe('long-way');
+    expect(lineMetres(planLine(long.plan))).toBeGreaterThan(8500);
+    const again = await redoLast(long.plan, editing(ROUND));
+    expect(again.notice).toBeNull();
+    expect(lineMetres(planLine(again.plan))).toBeLessThan(4100);
+    expect(again.plan.points).toEqual(long.plan.points); // the same points: one may be selected
+  });
+
+  it('a long way is only said when every way proposed is long, on a leg worth a choice', async () => {
+    const between = async (ways: Way[], half = 2000) => {
+      const ctx = editing(ways, 'route');
+      return appendPoint((await appendPoint(EMPTY_PLAN, at(-half, 0), ctx)).plan, at(half, 0), ctx);
+    };
+    const round = (north: number, route: number, half = 2000): Way => (
+      { through: [[-half, 0], [-half, north], [half, north], [half, 0]], route });
+    expect((await between([round(1100, 9)])).notice).toBeNull(); // 1.55 times the crow's way
+    expect((await between([round(1700, 9)])).notice).toBe('long-way'); // 1.85
+    // The busiest first, but a quiet one is much shorter: the rider sees it, nothing to say.
+    const both = await between([round(1700, 13), { ...round(-1100, 1) }]);
+    expect(both.plan.choice!.options.map((leg) => Math.round(lineMetres(leg.line) / 100))).toEqual([74, 62]);
+    expect(both.notice).toBeNull();
+    // 1 km apart: going round a block is no news.
+    expect((await between([round(700, 9, 500)], 500)).notice).toBeNull();
+  });
+
+  it('a loop drawn again stays a loop, and does not come back by the way out', async () => {
+    const ways: Way[] = [{ ...DIRECT, running: 9 }, NORTH];
+    const run = editing(ways, 'running');
+    const loop = (await backToStart(await draw(run, [-3000, 0], [0, 0], [3000, 0]), run)).plan;
+    expect(northOf(loop.legs[2].line)[1]).toBeLessThan(30);
+    const again = (await redoLast(loop, editing(ways))).plan;
+    expect(isLoop(again)).toBe(true);
+    expect(again.legs.slice(0, 2)).toEqual(loop.legs.slice(0, 2));
+    expect(northOf(again.legs[2].line)[1]).toBeGreaterThan(580);
+  });
+
+  it('nobody there in the other sport either: nothing changes', async () => {
+    const plan = await draw(editing(ROUND, 'running'), [-2000, 5000], [2000, 5000]);
+    const again = await redoLast(plan, editing(ROUND));
+    expect(again.notice).toBe('neither');
+    expect(again.plan).toBe(plan);
+  });
+
+  it('when the traces do not answer, the last leg stays as it was', async () => {
+    const plan = await draw(editing(ROUND, 'route'), [-2000, 0], [2000, 0]);
+    const down = { ...editing(ROUND), ask: (async () => ({ ok: false, failure: 'unavailable' })) as unknown as AskPlanner };
+    expect(await redoLast(plan, down)).toEqual({ plan, notice: 'unavailable' });
   });
 
   it('moving a point where nobody went says so, and keeps the drawing joined', async () => {

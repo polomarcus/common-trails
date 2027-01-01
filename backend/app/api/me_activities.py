@@ -9,7 +9,7 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
@@ -17,9 +17,10 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import AfterValidator, BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
+from starlette.types import Receive, Scope, Send
 
 from app.api.auth import AuthenticatedUser, get_current_user
-from app.db.session import get_db
+from app.db.session import get_db, stream_slots, take_slot
 from app.services.activity_deletion import delete_user_activity
 from app.services.activity_sport import (
     change_activities_sport,
@@ -177,6 +178,24 @@ EXPORT_MAX_ACTIVITIES = 200_000
 EXPORT_FILENAME = "ma-heatmap-chemins-communs.geojson"
 
 
+class _RowsResponse(StreamingResponse):
+    """Reads the rows while the client downloads: the connection is held across
+    awaits, so it needs a slot, taken before the 200 is sent. Starlette leaves the
+    body of an interrupted download open: close it here, or the connection stays
+    out until the garbage collector runs."""
+
+    def __init__(self, rows: Generator[bytes], *, media_type: str, headers: dict[str, str]) -> None:
+        super().__init__(rows, media_type=media_type, headers=headers)
+        self._rows = rows
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async with take_slot(stream_slots):
+            try:
+                await super().__call__(scope, receive, send)
+            finally:
+                self._rows.close()
+
+
 @router.get("/me/activities")
 async def me_activities(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
@@ -261,7 +280,7 @@ async def me_activities(
         )
         return Response(status_code=304, headers=cache_headers)
 
-    def _iter_body() -> Iterator[bytes]:
+    def _iter_body() -> Generator[bytes]:
         rows = fallbacks = skipped = sent = 0
         complete = False
         buf = [f'{{"type":"FeatureCollection","total":{total},"features":[']
@@ -297,7 +316,7 @@ async def me_activities(
                 (time.perf_counter() - started) * 1000, complete,
             )
 
-    return StreamingResponse(
+    return _RowsResponse(
         _iter_body(),
         media_type="application/geo+json" if download else "application/json",
         headers=cache_headers,
@@ -313,7 +332,7 @@ class ContributionStatus(BaseModel):
 @router.get("/me/contribution-status", response_model=ContributionStatus)
 async def me_contribution_status(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> ContributionStatus:
     """Whether THIS user has already contributed to the community heatmap.
 
@@ -358,7 +377,7 @@ class DefaultSportStatus(BaseModel):
 @router.get("/me/activities/default-sport", response_model=DefaultSportStatus)
 def me_activities_default_sport(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     limit: int = Query(50, ge=0, le=500),
 ) -> DefaultSportStatus:
     """The user's activities whose sport is only a generic default.
@@ -461,7 +480,7 @@ def _valid_uuids(ids: list[str]) -> list[str]:
 def bulk_update_me_activities_sport(
     body: BulkSportUpdate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> BulkSportResult:
     """Change the sport of several of the user's activities at once (≤500 ids).
 
@@ -496,7 +515,7 @@ def update_me_activity_sport(
     activity_id: str,
     body: SportUpdate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> dict:
     """Correct the sport of one of the user's activities.
 
@@ -514,17 +533,18 @@ def update_me_activity_sport(
 
 
 @router.delete("/me/activities/{activity_id}", status_code=204)
-async def delete_me_activity(
+def delete_me_activity(
     activity_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> Response:
-    """Delete one of the user's activities (GDPR) — the row and its private
-    ``activity_cells``; see
+    """Delete one of the user's activities (GDPR) — the row, its private
+    ``activity_cells`` and its raw file; see
     ``app.services.activity_deletion.delete_user_activity``.
 
     The deletion also requests the community PMTiles rebuild, so the trace
-    leaves the public map.
+    leaves the public map. ``def``, not ``async``: the service talks to Cloud
+    Storage synchronously, which would block the event loop.
 
     Returns 404 when the activity doesn't exist OR belongs to another
     user — same opacity as the ``/me/activities/{id}`` GET.

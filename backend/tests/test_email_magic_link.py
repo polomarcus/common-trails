@@ -12,8 +12,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
+import jwt
 import pytest
-from jose import jwt
 
 from app.db.models import MagicLinkToken, User
 from app.db.session import SessionLocal

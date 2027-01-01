@@ -20,11 +20,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from app.api.auth import AuthenticatedUser, get_current_user
+from app.api.auth import AuthenticatedUser, get_uploading_user
 from app.config import VALID_SPORTS
 from app.rate_limit import limiter, user_or_ip_key
 from app.services import gpx as gpx_service
 from app.services import ingest as ingest_service
+from app.services.activity_deletion import delete_raw_files_if_activity_gone
 from app.services.cloud_tasks import request_community_rebuild
 from app.services.gpx import _sanitize_track_type
 from app.services.gpx_archive import archive_gpx
@@ -71,7 +72,7 @@ class GpxUploadResult(BaseModel):
 @limiter.limit(_upload_rate_limit, key_func=user_or_ip_key)
 async def gpx_upload(
     request: Request,
-    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    current_user: Annotated[AuthenticatedUser, Depends(get_uploading_user)],
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     # The user's explicit sport. No default: a GPX whose <trk><type> can't
@@ -242,6 +243,9 @@ async def gpx_upload(
                 archive_gpx, current_user.user_id, result["activity_id"],
                 file.filename or "upload.gpx", content,
             )
+            background_tasks.add_task(
+                delete_raw_files_if_activity_gone, current_user.user_id, result["activity_id"],
+            )
         return GpxUploadResult(
             activity_id=result["activity_id"],
             status=result["status"],
@@ -278,6 +282,11 @@ async def gpx_upload(
         from app.services.gpx_backup import backup_gpx
         background_tasks.add_task(
             backup_gpx, current_user.user_id, parsed["file_hash"], content,
+        )
+    if result["status"] in ("created", "promoted"):
+        background_tasks.add_task(
+            delete_raw_files_if_activity_gone,
+            current_user.user_id, result["activity_id"], parsed.get("file_hash"),
         )
 
     # Ask for the community map (static PMTiles) to be rebuilt with the new

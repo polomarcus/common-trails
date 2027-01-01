@@ -32,6 +32,13 @@ export async function invent(page: Page) {
 /** Shown in the panel, or in its header on a phone. */
 export const distance = (page: Page) => page.locator('[data-testid="planner-distance"]:visible');
 
+/**
+ * After a reload. Safari applies the panel's own style once every stylesheet of the page
+ * has loaded: until then the figures show twice, in the panel and in its header, and
+ * `toHaveText` fails at once on two elements instead of waiting.
+ */
+export const styled = (page: Page) => expect(distance(page)).toHaveCount(1, { timeout: 20_000 });
+
 export async function openTracer(page: Page, routeId = '1', view = 'lat=42.94&lon=4.02&zoom=11') {
   await invent(page);
   await page.goto(`${BASE_URL}/map?tracer=${routeId}&${view}`);

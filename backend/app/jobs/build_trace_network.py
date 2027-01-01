@@ -16,6 +16,7 @@ import multiprocessing
 import os
 import time
 
+from app.sentry_scrub import child_process_errors
 from app.services.raw_trace_display import min_users, passes_per_user_cap
 from app.services.trace_network import TraceNetwork, read_runs
 from app.services.trace_network_file import NetworkFileStats, write_network
@@ -90,7 +91,8 @@ def _build_in_child(runs_path: str, output_path: str) -> None:
 def _child(runs_path: str, output_path: str) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     _limit_memory()
-    build_network_file(runs_path, output_path)
+    with child_process_errors():
+        build_network_file(runs_path, output_path)
 
 
 def _limit_memory() -> None:

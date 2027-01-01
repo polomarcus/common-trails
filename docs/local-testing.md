@@ -61,6 +61,5 @@ cd frontend && npx tsc --noEmit                     # TypeScript
 | 2 | **PMTiles is a static binary** (bind-mounted by inode) | heatmap changes invisible after a data/code change, or after `docker compose cp` | rebuild it (§3) and write the host file in place (`cat … >`); the binary is NOT auto-refreshed |
 | 3 | **PostGIS volume upgrade** | weird PG init errors | `docker compose down -v` to drop the old PG data volume |
 | 4 | **`heatmap-display.pmtiles` is gitignored but bind-mounted** | on a fresh clone Docker creates a *directory* of that name; no heatmap, `make pmtiles` can't write | `docker compose down`, `rmdir` it, `touch frontend/public/heatmap-display.pmtiles`, then start again |
-| 5 | **`docker-compose.override.yml`** (loaded automatically) empties every `ports:` list | containers are up but `localhost:8787` / `3787` / `5487` don't answer | `docker compose -f docker-compose.yml up --build -d` |
 
 See also: [`development.md`](development.md), [`configuration.md`](configuration.md), [`ci.md`](ci.md) and [`CONTRIBUTING.md`](../CONTRIBUTING.md).

@@ -17,14 +17,13 @@ import sentry_sdk
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from sentry_sdk.transport import Transport
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
 
-from app.sentry_scrub import (
-    before_send,
-    hashed_bbox,
-    init_sentry,
-)
+from app.db.session import engine
+from app.sentry_scrub import before_send, hashed_bbox
+from app.services.email import mask_email
+from app.services.gpx_archive import safe_filename
 
 # ── hashed_bbox: stability ─────────────────────────────────────────────
 
@@ -205,25 +204,11 @@ def test_before_send_does_not_touch_short_decimal_pairs(benign: str) -> None:
 EMAIL = "zoe.invented@example.org"
 PLACES = [[43.612345, 3.876543], [43.612999, 3.876999]]
 PLACE = "43.612345, 3.876543"
+RIDE = {"title": "Sunday at Zoe", "note": "Leaves from\nthe home of Zoe", "json": '{"Zoe": home}'}
 
 
 class _Login(BaseModel):
     email: str
-
-
-@pytest.fixture
-def sentry_events():
-    events: list[dict] = []
-
-    class Kept(Transport):
-        def capture_envelope(self, envelope) -> None:
-            events.append({"header": envelope.headers.get("trace")})
-            events.extend(i.payload.json for i in envelope.items if i.payload.json)
-
-    init_sentry("https://key@example.invalid/1", release="test", environment="test",
-                traces_sample_rate=1.0, transport=Kept)
-    yield events
-    sentry_sdk.get_global_scope().set_client(None)
 
 
 def _failing_app() -> FastAPI:
@@ -277,6 +262,8 @@ def test_the_stack_trace_stays_readable(sentry_events: list[dict]) -> None:
     "took 12.5, 3.25 s ratio 0.75,1.5", "at 2026-12-30T21:00:00.123456Z", "version 6.15.0",
     "read 1234.56789 ms from 10.20.30.40", "colon 2.5", "Chrome/120.0.0.0 Safari/537.36",
     "3f2504e0-4f89-11d3-9a0c-0305e82c3301", 'File "app/api/routes.py", line 1307',
+    "app.services.gpx", "app.services.gpx_archive.safe_filename", "app.api.gpx_upload", "gpxpy.gpx",
+    'if name.endswith(".gpx"):', "/routes/{route_id}/gpx",
 ])
 def test_what_helps_to_understand_is_left_alone(kept: str) -> None:
     assert before_send({"message": kept}, {})["message"] == kept
@@ -332,6 +319,47 @@ def test_an_email_is_found_whatever_comes_before(text_: str) -> None:
     assert "zoe.invented" not in out.lower() and "[email]" in out
 
 
+def test_the_masked_address_of_the_logs_goes_too() -> None:
+    """A domain of one's own names its owner."""
+    sent = before_send({"message": f"mail refused for {mask_email(EMAIL)}"}, {})
+    assert sent["message"] == "mail refused for [email]"
+
+
+@pytest.mark.parametrize(("text_", "kept"), [
+    # Garmin names its files after the address; ``safe_filename`` writes @ as _.
+    ("member DI_CONNECT/UploadedFiles_0.zip!zoe.invented_example.org_101.fit failed", "member [file].zip[file].fit failed"),
+    ("archived gpx-archive/u1/a1/Zoe_s_home.GPX (12 bytes)", "archived [file].GPX (12 bytes)"),
+    ("Bad CRC-32 for file 'activities/Tour from Zoe home.fit.gz'", "Bad CRC-32 for file '[file].fit.gz'"),
+    ("There is no item named 'Tour from Zoe home.tcx' in the archive", "There is no item named '[file].tcx' in the archive"),
+    ('nested "Zoe\'s rides.zip" unreadable', 'nested "[file].zip" unreadable'),
+    (f"member {safe_filename('x' * 60 + '/zoe.invented_example.org_1234567890123.fit.gz', allow_path=True)} failed",
+     "member [file].gz failed"),
+    ("GET https://x.test/share/12/zoe-home.gpx?v=1", "GET https://x.test/share/12/[file].gpx?v=1"),
+])
+def test_the_name_of_a_file_is_hidden(text_: str, kept: str) -> None:
+    sent = before_send({"breadcrumbs": {"values": [{"message": text_}]}}, {})
+    assert sent["breadcrumbs"]["values"][0]["message"] == kept
+
+
+@pytest.mark.parametrize("sql", [
+    "INSERT INTO rides VALUES (:title, :note, NULL)",  # DETAIL: Failing row contains (…)
+    "SELECT :title, :note, nope",  # LINE 1: SELECT '…
+    "SELECT CAST(:json AS json)",  # CONTEXT: JSON data, line 1: …
+])
+def test_a_database_error_does_not_quote_the_ride(sentry_events: list[dict], sql: str) -> None:
+    with engine.connect() as conn:
+        conn.execute(text("CREATE TEMP TABLE rides (title text, note text, km int NOT NULL)"))
+        try:
+            conn.execute(text(sql), {k: v for k, v in RIDE.items() if f":{k}" in sql})
+        except DBAPIError as exc:
+            sentry_sdk.capture_exception(exc)
+    sentry_sdk.flush()
+    sent = json.dumps(sentry_events)
+    assert "[row]" in sent
+    assert "[SQL: " in sent, "the query itself says what broke"
+    assert "Zoe" not in sent
+
+
 def test_the_login_link_is_dropped_from_the_referer() -> None:
     event = {"request": {"headers": {"Referer": "https://chemins-communs.fr/auth/verify?token=eyJ.abc-DEF_1&next=/map"}}}
     referer = before_send(event, {})["request"]["headers"]["Referer"]
@@ -354,7 +382,8 @@ def test_sentry_keeps_its_own_ids(sentry_events: list[dict]) -> None:
 @pytest.mark.parametrize("text_", [
     "a" * 1_000_000 + "%40b", "0f" * 500_000 + EMAIL, "x@" + "a." * 500_000, "@" * 1_000_000,
     "1" * 1_000_000 + ".", "43.61," * 170_000, "lat" * 330_000 + ".", "token=" * 170_000, "%" * 1_000_000 + "@.",
-], ids=["letters", "hex", "domain", "ats", "digits", "pairs", "lat", "tokens", "percents"])
+    "/.gpx" * 200_000, "a" * 1_000_000 + ".fit", "DETAIL:" * 140_000,
+], ids=["letters", "hex", "domain", "ats", "digits", "pairs", "lat", "tokens", "percents", "files", "file", "rows"])
 def test_a_long_text_does_not_block_the_server(text_: str) -> None:
     start = time.perf_counter()
     before_send({"message": text_}, {})

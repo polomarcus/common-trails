@@ -13,12 +13,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from app.api.auth import AuthenticatedUser, get_current_user
+from app.api.auth import AuthenticatedUser, get_current_user, get_uploading_user
 from app.config import VALID_SPORTS
 from app.rate_limit import limiter, user_or_ip_key
 from app.services import gpx as gpx_service
 from app.services import ingest as ingest_service
 from app.services import trace_files
+from app.services.activity_deletion import delete_raw_files_if_activity_gone
 from app.services.archive_intake import MAX_CONSENT_TEXT_CHARS, MAX_LOCALE_CHARS
 from app.services.gpx_archive import archive_bundle, archive_gpx
 from app.services.provenance import COMMUNITY_SOURCE
@@ -142,7 +143,7 @@ _ARCHIVE_IN_FLIGHT = frozenset({"uploaded", "processing", "done"})
 @limiter.limit(_upload_rate_limit, key_func=user_or_ip_key)
 async def import_files(
     request: Request,
-    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    current_user: Annotated[AuthenticatedUser, Depends(get_uploading_user)],
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     # The user's EXPLICIT sport for a loose file (optional: most FIT files
@@ -452,6 +453,9 @@ async def import_files(
             background_tasks.add_task(
                 archive_gpx, current_user.user_id, activity_ids[0],
                 raw_name, content,
+            )
+            background_tasks.add_task(
+                delete_raw_files_if_activity_gone, current_user.user_id, activity_ids[0],
             )
 
     # ONE community rebuild per batch: the batch-end trigger below. No

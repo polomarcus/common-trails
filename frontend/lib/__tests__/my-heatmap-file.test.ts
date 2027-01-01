@@ -3,11 +3,14 @@
  * (docs/ma-heatmap-fichier-prive.md) — client side:
  *   - the tiles are range-fetched WITH credentials (auth cookie) — the stock
  *     pmtiles FetchSource omits them;
+ *   - a file replaced under an open map (the old one is erased at once) is
+ *     followed to the current version;
  *   - anything but a `ready` manifest, or a failing file, yields null → the
  *     caller falls back to GET /me/activities;
  *   - the source swap keeps the three layer ids, their stack position,
  *     visibility and (dimmed) opacity, and adds the vector `source-layer`.
  */
+import { PMTiles } from 'pmtiles';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   CredentialedRangeSource, loadMyHeatmapFile, setUserActivitiesSource, summaryToActivityItems,
@@ -41,10 +44,9 @@ describe('CredentialedRangeSource', () => {
   it('sends the Range and the auth cookie', async () => {
     const fetchMock = vi.fn(async () => okRange(10));
     g.fetch = fetchMock;
-    const src = new CredentialedRangeSource('http://api/me/heatmap/r1-x.pmtiles');
+    const src = new CredentialedRangeSource('http://api/me/heatmap/r1-x.pmtiles', 'http://api');
     const res = await src.getBytes(100, 10);
     expect(res.data.byteLength).toBe(10);
-    expect(res.etag).toBe('"r1-x"');
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(init.credentials).toBe('include');
     expect((init.headers as Record<string, string>).Range).toBe('bytes=100-109');
@@ -52,7 +54,82 @@ describe('CredentialedRangeSource', () => {
 
   it('throws on 404 (version gone) so the map does not silently draw nothing', async () => {
     g.fetch = vi.fn(async () => new Response('nope', { status: 404 }));
-    await expect(new CredentialedRangeSource('u').getBytes(0, 10)).rejects.toThrow(/404/);
+    await expect(new CredentialedRangeSource('u', 'http://api').getBytes(0, 10)).rejects.toThrow(/404/);
+  });
+});
+
+/** A one-tile PMTiles v3 archive, nothing compressed. `pad` moves the tile. */
+function archive(tile: string, pad: number): Uint8Array {
+  const dir = [1, 0, 1, tile.length, pad + 1]; // entries, id, run, length, offset + 1
+  const meta = '{}';
+  const out = new Uint8Array(127 + dir.length + meta.length + pad + tile.length);
+  const v = new DataView(out.buffer);
+  const ascii = (s: string, at: number) => out.set(new TextEncoder().encode(s), at);
+  ascii('PMTiles', 0);
+  out[7] = 3;
+  const metaAt = 127 + dir.length;
+  const tilesAt = metaAt + meta.length;
+  [127, dir.length, metaAt, meta.length, tilesAt, 0, tilesAt, pad + tile.length]
+    .forEach((n, i) => v.setUint32(8 + i * 8, n, true));
+  out[97] = 1; // directories
+  out[98] = 1; // tiles
+  out.set(dir, 127);
+  ascii(meta, metaAt);
+  ascii(tile, tilesAt + pad);
+  return out;
+}
+
+describe('a file replaced under an open map', () => {
+  const V1 = 'http://api/me/heatmap/r1-x.pmtiles';
+  const V2 = 'http://api/me/heatmap/r2-y.pmtiles';
+  let stored: Record<string, Uint8Array>;
+  let manifest: object;
+  let manifestReads: number;
+  const open = () => {
+    manifestReads = 0;
+    g.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/me/heatmap/manifest')) { manifestReads += 1; return new Response(JSON.stringify(manifest)); }
+      if (!stored[url]) return new Response('', { status: 404 });
+      const [, a, b] = /bytes=(\d+)-(\d+)/.exec((init!.headers as Record<string, string>).Range)!;
+      return new Response(stored[url].slice(+a, +b + 1).buffer as ArrayBuffer, { status: 206 });
+    });
+    return new PMTiles(new CredentialedRangeSource(V1, 'http://api'));
+  };
+  const read = async (map: PMTiles) => new TextDecoder().decode((await map.getZxy(0, 0, 0))!.data);
+
+  it.each(['ready', 'stale'])('reads the current version, from its own offsets (%s)', async (status) => {
+    stored = { [V1]: archive('with the deleted ride', 0) };
+    manifest = { status, version: 'r2-y', tiles_url: '/me/heatmap/r2-y.pmtiles' };
+    const map = open();
+    expect(await read(map)).toBe('with the deleted ride');
+
+    stored = { [V2]: archive('without it', 40) }; // rebuilt: the old file is erased
+    expect(await Promise.all([read(map), read(map), read(map)])).toEqual(Array(3).fill('without it'));
+    expect(manifestReads).toBe(1);
+    expect(map.source.getKey()).toBe(V1); // the map still finds it under its name
+  });
+
+  it('tries again on the next tile when the new file could not be read once', async () => {
+    stored = { [V1]: archive('a', 0) };
+    manifest = { status: 'ready', version: 'r2-y', tiles_url: '/me/heatmap/r2-y.pmtiles' };
+    const map = open();
+    await read(map);
+    stored = {}; // gone, and the new one does not answer yet
+    await expect(read(map)).rejects.toThrow(/404/);
+    stored = { [V2]: archive('b', 7) };
+    expect(await read(map)).toBe('b');
+  });
+
+  it.each([
+    ['no file', { status: 'missing' }],
+    ['every ride deleted', { status: 'ready', version: 'r2-y', tiles_url: null }],
+  ])('fails like before when there is nothing newer: %s', async (_, answer) => {
+    stored = { [V1]: archive('a', 0) };
+    manifest = answer;
+    const map = open();
+    await read(map);
+    stored = {};
+    await expect(read(map)).rejects.toThrow(/404/);
   });
 });
 

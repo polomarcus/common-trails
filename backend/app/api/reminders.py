@@ -39,7 +39,7 @@ class ArchiveReminder(BaseModel):
 @router.get("/me/archive-reminder")
 def get_archive_reminder(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> ArchiveReminder:
     due = db.query(User.archive_reminder_due_at).filter(User.id == current_user.user_id).scalar()
     return ArchiveReminder(due_at=due)
@@ -50,7 +50,7 @@ def get_archive_reminder(
 def ask_archive_reminder(
     request: Request,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> ArchiveReminder:
     if (current_user.email or "").endswith("@strava.local"):
         raise HTTPException(status_code=409, detail="This account has no email address.")
@@ -62,7 +62,7 @@ def ask_archive_reminder(
 @router.delete("/me/archive-reminder")
 def cancel_archive_reminder(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> ArchiveReminder:
     reminders.set_archive_reminder(db, current_user.user_id, None)
     return ArchiveReminder(due_at=None)
@@ -116,7 +116,7 @@ def _page(request: Request, enabled: bool | None) -> HTMLResponse:
 @router.get("/email/unsubscribe")
 @limiter.limit("60/minute")
 def unsubscribe_page(
-    request: Request, db: Annotated[Session, Depends(get_db)], token: Annotated[str, Query(max_length=64)] = "",
+    request: Request, db: Annotated[Session, Depends(get_db, scope="function")], token: Annotated[str, Query(max_length=64)] = "",
 ) -> HTMLResponse:
     return _page(request, reminders.reminders_enabled(db, token))
 
@@ -125,7 +125,7 @@ def unsubscribe_page(
 @limiter.limit("60/minute")
 def unsubscribe(
     request: Request,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     token: Annotated[str, Query(max_length=64)] = "",
     reminders_: Annotated[Literal["on", "off"], Query(alias="reminders")] = "off",
 ) -> HTMLResponse:
