@@ -12,6 +12,7 @@ import { isAuthenticated, leaveAccount } from '@/lib/auth';
 import { useTraceNetwork } from '@/hooks/useTraceNetwork';
 import { useI18n } from '@/lib/i18n';
 import { calqueStyleUrl } from '@/lib/calque';
+import { INSTAGRAM_URL } from '@/lib/constants';
 import { fetchCommunityStats, getPmtilesUrl } from '@/lib/cdn-cache';
 import { type CommunityStats, formatStatValue } from '@/lib/community-stats';
 import {
@@ -821,6 +822,13 @@ export default function HomePage() {
               border: '1px solid rgba(255,255,255,0.2)',
             }}>
               GitHub
+            </a>
+            <a href={INSTAGRAM_URL} data-testid="instagram-link" target="_blank" rel="noopener noreferrer" style={{
+              padding: '12px 20px', background: 'rgba(255,255,255,0.1)', color: '#fff',
+              borderRadius: 8, textDecoration: 'none', fontSize: 13, fontWeight: 600,
+              border: '1px solid rgba(255,255,255,0.2)',
+            }}>
+              Instagram
             </a>
           </div>
           <div style={{

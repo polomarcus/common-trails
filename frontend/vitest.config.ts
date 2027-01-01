@@ -65,6 +65,7 @@ export default defineConfig({
       'lib/__tests__/heatmap-appearance.test.tsx',
       'lib/__tests__/topnav-account-link.test.tsx',
       'lib/__tests__/calque-page.test.tsx',
+      'lib/__tests__/instagram-link.test.tsx',
       'lib/__tests__/planner-engine.test.ts',
       'lib/__tests__/planner-network-file.test.ts',
       'lib/__tests__/planner-session.test.ts',
