@@ -113,7 +113,7 @@ def _dead_link_page(request: Request) -> HTMLResponse:
 async def share_route_html(
     link: str,
     request: Request,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Return HTML with Open Graph meta tags for social sharing previews."""
     try:
@@ -184,7 +184,7 @@ async def share_route_html(
 
 @router.get("/share/{route_id}/route.gpx")
 @limiter.limit("60/minute")
-def share_route_gpx(route_id: str, request: Request, db: Annotated[Session, Depends(get_db)]) -> Response:
+def share_route_gpx(route_id: str, request: Request, db: Annotated[Session, Depends(get_db, scope="function")]) -> Response:
     """GPX of a shared route, for tools that fetch it from their own page
     (``https://gpx.studio/app?files=[…]``): CORS ``*``, and never any credentials
     (``SharedHeatmapCORSMiddleware`` strips them) — so a private route is a 404
@@ -200,7 +200,7 @@ def share_route_gpx(route_id: str, request: Request, db: Annotated[Session, Depe
 async def share_activity_html(
     activity_id: str,
     request: Request,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
 ) -> HTMLResponse:
     """Return HTML with Open Graph meta tags for activity sharing previews.
@@ -436,7 +436,7 @@ def _og_card_svg(title: str, sport: str, dist: str, elev: str) -> str:
 async def share_route_og_image(
     request: Request,
     route_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> Response:
     """Dynamic PNG Open Graph card for a route (1200\u00d7630).
 
@@ -469,7 +469,7 @@ async def share_route_og_image(
 async def share_activity_og_image(
     request: Request,
     activity_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
 ) -> Response:
     """Dynamic PNG Open Graph card for an activity (1200\u00d7630).

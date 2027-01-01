@@ -51,7 +51,7 @@ const fr: Translations = {
   'support.contactTitle': 'Nous contacter',
   'support.contactText': "Une question, un retour, une demande liée à tes données ou à ton compte ? Écris-nous par email, on répond généralement sous quelques jours.",
   'support.dataTitle': 'Tes données',
-  'support.dataText': "Tes traces, tes activités et tes itinéraires t'appartiennent. Tu peux les supprimer à tout moment depuis ton compte. Aucun compte tiers (Strava, Garmin…) n'est connecté au site : nous ne recevons que les fichiers que tu déposes et les itinéraires que tu enregistres.",
+  'support.dataText': "Tes traces, tes activités et tes itinéraires t'appartiennent. Tu peux les supprimer à tout moment : une trace depuis la carte, un itinéraire depuis « Mes itinéraires ». Aucun compte tiers (Strava, Garmin…) n'est connecté au site : nous ne recevons que les fichiers que tu déposes et les itinéraires que tu enregistres.",
   'support.dataLink': 'Lire la politique de confidentialité',
   'support.backToMap': '← Retour à la carte',
   'strava.viewOn': 'Voir sur Strava',
@@ -136,7 +136,7 @@ const fr: Translations = {
   // Tagline = the value prop, visible on EVERY viewport (the subtitle is hidden
   // on mobile and short viewports) — it must carry the whole pitch on its own
   // (Paul, 2026-09-05: heatmap power at a glance).
-  'home.hero.tagline': 'La heatmap communautaire du vélo : plus un chemin est roulé, plus il brille. De quoi tracer de vrais parcours.',
+  'home.hero.tagline': 'La heatmap communautaire du vélo : plus un chemin est roulé, plus il brille. Pose un départ et une arrivée, elle te propose un parcours.',
   // {thesis} = common.thesis — the project's motto, quoted here and on /methode
   // from ONE key so the two pages can't drift apart.
   'home.hero.subtitle': '« {thesis} » Route, gravel, VTT — carte ouverte et gratuite, bâtie par les traces que tu partages, libre sous licence ODbL.',
@@ -172,14 +172,14 @@ const fr: Translations = {
   'home.section.howItWorks': 'Comment ça marche',
   'home.section.howItWorksSub': 'De la heatmap communautaire à tes propres traces, en trois étapes.',
   'home.step1.title': "Profite d'une heatmap",
-  'home.step1.desc': 'Explore les chemins réellement roulés par la communauté — les vrais itinéraires, pas les lignes dessinées par un algorithme.',
+  'home.step1.desc': 'Explore les chemins réellement roulés par la communauté.',
   'home.step2.title': 'Exporte tes données',
   // {strava} / {garmin} are placeholders → rendered as real links in app/page.tsx.
   'home.step2.desc': 'Depuis {strava}, {garmin} ou tes fichiers GPX — chaque trace partagée enrichit la carte commune, sous licence ODbL.',
   'home.step2.strava': 'Strava',
   'home.step2.garmin': 'Garmin',
   'home.step3.title': 'Trace de vrais parcours',
-  'home.step3.desc': "Jamais tracé de parcours ? {draw} : pose ton départ et ton arrivée, la carte te propose des chemins déjà parcourus. Tu as déjà ton outil ? Ajoute-lui la heatmap en calque.",
+  'home.step3.desc': "Jamais tracé de parcours ? {draw} : pose ton départ et ton arrivée, la carte te propose jusqu'à 3 parcours sur des chemins déjà roulés, avec le dénivelé et le type de sol. Télécharge le GPX sans compte, ou enregistre ton itinéraire et partage-le par un lien. Tu as déjà ton outil ? Ajoute-lui la heatmap en calque.",
   'home.step3.descLayer': "Jamais tracé de parcours ? Affiche la heatmap en calque dans gpx.studio ou VisuGPX, suis les chemins les plus lumineux et trace ton itinéraire par-dessus.",
   'home.step3.draw': 'Trace-le ici',
   "home.calque.title": "🗺️ Utilise la heatmap comme calque",
@@ -322,9 +322,6 @@ const fr: Translations = {
   'stats.noImportedTracesSub': 'Dépose ton archive Strava ou tes fichiers GPX pour retrouver tes sorties ici.',
   'stats.importCta': 'Importer mes traces',
   'stats.noTraceMatch': 'Aucune trace trouvée.',
-  'stats.deleteTrace': 'Supprimer cette trace',
-  'stats.deleteTraceConfirm': 'Supprimer « {name} » ? Cette trace sera retirée de tes statistiques et sa contribution à la heatmap communautaire sera supprimée. Cette action est irréversible.',
-  'stats.deleteTraceError': 'La suppression a échoué. Réessaie.',
   'stats.heatmapContrib': 'Données communautaires (ODbL) — {contributors} contributeur{s}, {edges} segments GPS',
 
   // ── Strava page ──────────────────────────────────────────────────────────────
@@ -629,8 +626,9 @@ const fr: Translations = {
   'privacy.thirdPartyTitle': "5. Services extérieurs",
   'privacy.retentionTitle': '7. Conservation et suppression',
   'privacy.youCan': 'Tu peux à tout moment :',
-  'privacy.deleteActivity': 'Supprimer une activité individuelle depuis la page Statistiques (section « Mes traces »)',
-  'privacy.heatmapRecalc': "La suppression d'une activité retire immédiatement sa contribution des données de la heatmap communautaire ; le fond de carte affiché est mis à jour lors de la prochaine régénération.",
+  'privacy.deleteActivity': 'Supprimer une de tes traces toi-même : sur la carte, clique dessus dans « Ma heatmap », puis sur « Supprimer cette trace »',
+  'privacy.heatmapRecalc': "Quand tu supprimes une trace, nous effaçons aussi le fichier d'origine que tu avais déposé. Si elle était sur la carte commune, elle en sort à la prochaine reconstruction, en général dans l'heure. Les copies de la carte que d'autres ont déjà téléchargées (licence ODbL) ne peuvent pas être rappelées.",
+  'privacy.deleteArchive': "Une exception : les traces déposées ensemble dans une archive .zip, un dossier d'export ou un gros lot de fichiers. L'envoi d'origine reste stocké, car il contient aussi tes autres sorties. Pour le faire effacer, écris-nous. Et si une archive qui contient une trace supprimée est importée de nouveau, la trace revient.",
   'privacy.cookiesTitle': '8. Cookies',
   'privacy.cookiesText': "Nous utilisons uniquement un cookie d'authentification (JWT) nécessaire au fonctionnement du service. Pas de cookie publicitaire, pas de cookie tiers, pas de tracking analytics.",
   'privacy.gdprTitle': '9. Tes droits (RGPD)',
@@ -1205,6 +1203,15 @@ const fr: Translations = {
   'map.activity.undated': 'Sans date — non publiée sur la heatmap publique',
   'map.activity.viewDetails': 'Voir les détails',
   'map.activity.similar': 'Similaires',
+  'map.activity.delete': 'Supprimer cette trace',
+  'map.activity.deleteTitle': 'Supprimer « {name} » ?',
+  'map.activity.deleteText': "C'est définitif. La trace disparaît tout de suite de ta carte. Si elle est sur la carte commune, elle en sort à la prochaine reconstruction, en général dans l'heure.",
+  'map.activity.deleteTextPrivate': "C'est définitif. La trace disparaît tout de suite de ta carte.",
+  'map.activity.deleteYes': 'Supprimer',
+  'map.activity.deleting': 'Suppression…',
+  'map.activity.deleteError': 'La suppression a échoué. Réessaie.',
+  'map.activity.deleted': "Trace « {name} » supprimée. Si elle était sur la carte commune, elle en sort à la prochaine reconstruction, en général dans l'heure.",
+  'map.activity.deletedPrivate': 'Trace « {name} » supprimée.',
   'map.activity.sport': 'Sport',
   'map.activity.sportChange': 'Changer le sport de cette sortie',
   'map.activity.sportHint': 'Mauvais sport à l\'import ? Corrige-le : la heatmap communautaire sera mise à jour.',

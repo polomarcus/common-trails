@@ -6,12 +6,10 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.config import APP_VERSION
 from app.db.session import get_db
 
 router = APIRouter(tags=["health"])
-
-# Import version from main (single source of truth, shared with Sentry)
-from app.main import _APP_VERSION as APP_VERSION
 
 
 class HealthResponse(BaseModel):
@@ -44,7 +42,7 @@ async def healthz() -> HealthResponse:
 
 
 @router.get("/readyz", response_model=ReadyResponse)
-def readyz(db: Session = Depends(get_db)) -> ReadyResponse:
+def readyz(db: Session = Depends(get_db, scope="function")) -> ReadyResponse:
     """Readiness probe — the DB answers and the startup data load has finished.
 
     * DB unreachable / stalled → **503** (the only failure mode).

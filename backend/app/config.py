@@ -1,5 +1,24 @@
 """Centralized configuration constants."""
+import importlib.metadata
 import os
+import tomllib
+from pathlib import Path
+
+
+def _app_version() -> str:
+    """The version release-please writes in pyproject.toml."""
+    try:
+        return importlib.metadata.version("common-trails-backend")
+    except importlib.metadata.PackageNotFoundError:
+        pass
+    try:
+        pyproject = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())
+        return pyproject["project"]["version"]
+    except (OSError, KeyError, ValueError):
+        return "dev"
+
+
+APP_VERSION = _app_version()
 
 TEST_MODE = os.environ.get("TEST_MODE", "false").lower() == "true"
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3787")

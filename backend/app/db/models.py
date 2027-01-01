@@ -91,9 +91,9 @@ class MagicLinkToken(Base):
     can rate-limit (≤N per email / per IP per window) from a simple COUNT over
     ``created_at``.
 
-    Rows are cheap and self-expiring in meaning (``expires_at``); a periodic
-    cleanup can prune consumed/expired rows, but correctness never depends on
-    it (verify always re-checks ``consumed_at`` + ``expires_at``).
+    The daily job deletes the expired rows, except the first one used per account
+    and address: it proves the address was confirmed (``services/retention.py``).
+    Verification never depends on it (it re-checks ``consumed_at`` + ``expires_at``).
     """
     __tablename__ = "magic_link_tokens"
 

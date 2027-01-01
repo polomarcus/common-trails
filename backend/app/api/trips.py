@@ -551,7 +551,7 @@ async def _merged_gpx(stages: list[_ExportStage]) -> AsyncIterator[str]:
 async def create_trip(
     body: TripCreate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> TripOut:
     if body.sport not in VALID_SPORTS:
         raise HTTPException(status_code=422, detail=f"Invalid sport: {body.sport}")
@@ -586,7 +586,7 @@ async def create_trip(
 @router.get("/trips")
 async def list_trips(
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     visibility: str | None = None,
     sport: str | None = None,
     status: str | None = None,
@@ -626,7 +626,7 @@ async def list_trips(
 async def get_trip(
     trip_id: str,
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> TripOut:
     trip = _get_trip_or_404(db, trip_id)
     user_id = current_user.user_id if current_user else None
@@ -643,7 +643,7 @@ async def update_trip(
     trip_id: str,
     body: TripUpdate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> TripOut:
     trip = _get_trip_or_404(db, trip_id)
     _require_trip_owner(trip, current_user.user_id)
@@ -681,7 +681,7 @@ async def update_trip(
 async def delete_trip(
     trip_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> None:
     trip = _get_trip_or_404(db, trip_id)
     _require_trip_owner(trip, current_user.user_id)
@@ -698,7 +698,7 @@ async def delete_trip(
 async def fork_trip(
     trip_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> TripOut:
     trip = _get_trip_or_404(db, trip_id)
     user_id = current_user.user_id
@@ -774,7 +774,7 @@ async def add_stage(
     trip_id: str,
     body: StageCreate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> StageOut:
     trip = _get_trip_or_404(db, trip_id)
     _require_trip_owner(trip, current_user.user_id)
@@ -812,7 +812,7 @@ async def reorder_stages(
     trip_id: str,
     body: StageReorder,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> list[StageOut]:
     trip = _get_trip_or_404(db, trip_id)
     _require_trip_owner(trip, current_user.user_id)
@@ -836,7 +836,7 @@ async def update_stage(
     stage_id: str,
     body: StageUpdate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> StageOut:
     trip = _get_trip_or_404(db, trip_id)
     _require_trip_owner(trip, current_user.user_id)
@@ -869,7 +869,7 @@ async def remove_stage(
     trip_id: str,
     stage_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> None:
     trip = _get_trip_or_404(db, trip_id)
     _require_trip_owner(trip, current_user.user_id)
@@ -890,7 +890,7 @@ async def add_poi(
     trip_id: str,
     body: POICreate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> POIOut:
     trip = _get_trip_or_404(db, trip_id)
     _require_trip_owner(trip, current_user.user_id)
@@ -924,7 +924,7 @@ async def update_poi(
     poi_id: str,
     body: POIUpdate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> POIOut:
     trip = _get_trip_or_404(db, trip_id)
     _require_trip_owner(trip, current_user.user_id)
@@ -951,7 +951,7 @@ async def remove_poi(
     trip_id: str,
     poi_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> None:
     trip = _get_trip_or_404(db, trip_id)
     _require_trip_owner(trip, current_user.user_id)
@@ -970,7 +970,7 @@ async def remove_poi(
 async def stage_gpx(
     trip_id: str,
     stage_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
 ) -> Response:
     """Download a single stage as GPX."""
@@ -1005,7 +1005,7 @@ async def stage_gpx(
 @router.get("/trips/{trip_id}/gpx")
 async def trip_gpx(
     trip_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
 ) -> Response:
     """Merged GPX — one <trk> per stage."""
@@ -1025,7 +1025,7 @@ async def trip_gpx(
 @router.get("/trips/{trip_id}/gpx/zip")
 async def trip_gpx_zip(
     trip_id: str,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)] = None,
 ) -> Response:
     """ZIP archive with one GPX per stage."""

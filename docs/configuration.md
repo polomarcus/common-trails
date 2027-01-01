@@ -22,13 +22,13 @@ ne reflète pas ces défauts (il met `TEST_MODE=false`) — ne pas s'y fier.
 | `FRONTEND_URL` | `http://localhost:3787` | `http://localhost:3787` | `https://chemins-communs.fr` | Origine utilisateur (liens des emails et des partages, CORS) |
 | `CORS_ORIGINS` | déduit de `FRONTEND_URL` | — | — | Origines autorisées, séparées par des virgules (`backend/app/main.py`) |
 | `SEED_DEMO_DATA` | vide | `true` | — | Itinéraires et voyages de démonstration en dev (le compte `admin@admin`, lui, vient de `TEST_MODE`) |
-| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `20` / `10` | — | `5` / `3` | Pool SQLAlchemy par instance (db-f1-micro ≈ 22 connexions) |
+| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `20` / `10` | — | `5` / `3` | Pool SQLAlchemy par instance (db-f1-micro ≈ 22 connexions). `DB_POOL_SIZE` = aussi le nombre de requêtes qui tiennent une session en même temps, les autres attendent leur tour ; garder `DB_MAX_OVERFLOW` ≥ 2 (`DB_MAX_OVERFLOW` − 1 = téléchargements de `/me/activities` simultanés) |
 | `RATELIMIT_ENABLED` | `true` | `false` | — → `true` | Rate limiting (slowapi) |
 | `UPLOAD_RATE_LIMIT` | `200/hour` | — | — | Limite `/imports/files` et `/gpx/upload` (un compteur chacun) |
 | `ARCHIVE_COMPLETE_RATE_LIMIT` | `20/hour` | — | — | Limite par utilisateur de `/imports/strava-archive/complete` |
 | `OG_IMAGE_RATE_LIMIT` | `30/minute` | — | — | Limite par IP des cartes PNG `/share/…/og-image` |
 | `GEOCODE_RATE_LIMIT` | `30/minute` | — | — | Limite du nom de lieu (relais Nominatim, `backend/app/api/geocode.py`) |
-| `SENTRY_DSN` | vide | vide | secret | Erreurs du backend (le service web et le worker ; les jobs ne démarrent pas Sentry) |
+| `SENTRY_DSN` | vide | vide | secret | Erreurs du backend : le service web, le worker et les jobs (`init_sentry_from_env`) |
 | `BETA_INVITE_CODE` | vide | — | — | Non vide : demandé à l'inscription par mot de passe (`auth.py`) |
 | `READYZ_STATEMENT_TIMEOUT_MS` | `2000` | — | — | Délai maximal de la requête de `/readyz` (`health.py`) |
 
@@ -125,7 +125,7 @@ seulement les variables qui leur sont nécessaires (`job_env_for`) :
 `HEATMAP_TRACE_NETWORK` + `HEATMAP_PUBLIC_BASE_URL` + `HEATMAP_GCS_BUCKET` ;
 `ingest-pending-archives` reçoit le jeu raw + uploads, `GCP_PROJECT` / `GCP_REGION`,
 `MAX_ARCHIVE_BYTES`, `BUILD_PMTILES_JOB_NAME`, `EMAIL_FROM`, `HEATMAP_PUBLIC_BASE_URL`
-et le câblage « Ma heatmap » ; `resync-reminder` reçoit `EMAIL_FROM` et
-`FIRST_UPLOAD_REMINDER`. Les secrets sont fusionnés aussi (`job_secrets_for`). Mémoire
+et le câblage « Ma heatmap » ; `resync-reminder` reçoit `EMAIL_FROM`,
+`FIRST_UPLOAD_REMINDER` et ce même câblage. Les secrets sont fusionnés aussi (`job_secrets_for`). Mémoire
 assertée : 8Gi pour les deux premiers, 512Mi pour `resync-reminder` (`job_memory_for`).
 Durée maximale assertée : 90 min pour `build-pmtiles` (`job_timeout_for`).

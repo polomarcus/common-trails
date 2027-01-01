@@ -30,6 +30,7 @@ import time
 from sqlalchemy import text as sa_text
 
 from app.jobs.build_trace_network import NETWORK_FILE_NAME, network_enabled, try_build_network_file
+from app.sentry_scrub import child_process_errors, init_sentry_from_env
 
 log = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -61,8 +62,7 @@ def _raw_export_child(geojson_path: str, points_path: str, stats_path: str,
     and hands the scalar results back through a tiny JSON file."""
     from app.db.session import SessionLocal
     from app.services.raw_trace_display import export_raw_geojson
-    db = SessionLocal()
-    try:
+    with child_process_errors(), SessionLocal() as db:
         stats: dict = {}
         written = export_raw_geojson(db, geojson_path, points_path=points_path,
                                      stats_out=stats, network_runs_path=network_runs_path)
@@ -70,8 +70,6 @@ def _raw_export_child(geojson_path: str, points_path: str, stats_path: str,
             json.dump({"written": written,
                        "network_m": stats.get("network_m"),
                        "occupied_cells": stats.get("occupied_cells")}, f)
-    finally:
-        db.close()
 
 
 def _run_raw_export(db, geojson_path: str, points_path: str,
@@ -991,10 +989,9 @@ def _upload_geojsonl_to_export_bucket(geojsonl_path: str) -> None:
 
     WHY: the community-EXPORT endpoints (``/export/heatmap.{gpx,geojson,kml}``)
     under raw mode used to re-run the FULL raw aggregation
-    (``aggregate_raw_for_export`` — two streaming passes over every bbox-scoped
-    activity) PER REQUEST on the weak 512 Mi web instance → ~54 s → Cloud Run
-    503. That is the SAME expensive work THIS job already did once to build the
-    PMTiles. Publishing the intermediate geojsonl lets the export endpoints
+    (two streaming passes over every bbox-scoped activity) PER REQUEST on the
+    weak 512 Mi web instance → ~54 s → Cloud Run 503. That is the SAME expensive
+    work THIS job already did once to build the PMTiles. Publishing the intermediate geojsonl lets the export endpoints
     STREAM + bbox-clip a pre-built artifact instead.
 
     Stored WITHOUT ``content_encoding=gzip`` (opaque gzipped object,
@@ -1365,6 +1362,7 @@ def publish_stats_json(db, output_dir: str, min_uc: int,
 
 
 if __name__ == "__main__":
+    init_sentry_from_env()
     parser = argparse.ArgumentParser(description="Build the community heatmap PMTiles")
     parser.add_argument("--output-dir", default="/tmp")
     parser.add_argument("--min-zoom", type=int, default=6)

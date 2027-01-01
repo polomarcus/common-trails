@@ -7,8 +7,12 @@ GCS lifecycle policy).
 Path convention:
     gpx-archive/{user_id}/{activity_id}/{safe_filename(original_filename)}
 
+Deleting an activity deletes its folder (``delete_activity_files``); a bundle
+stays, it holds other activities too.
+
 In dev/test mode (no UPLOADS_BUCKET set): logs a skip message, never blocks.
 """
+import contextlib
 import logging
 import os
 import re
@@ -50,6 +54,11 @@ def safe_filename(
     return base[: max_len - len(ext) - 1] + "." + ext if keep_ext else clean[:max_len]
 
 
+def activity_prefix(user_id: str, activity_id: str) -> str:
+    """Folder of the raw file(s) one activity was read from."""
+    return f"gpx-archive/{user_id}/{activity_id}/"
+
+
 def archive_gpx(
     user_id: str,
     activity_id: str,
@@ -64,7 +73,7 @@ def archive_gpx(
         log.debug("GPX archive skipped (UPLOADS_BUCKET not set)")
         return
 
-    path = f"gpx-archive/{user_id}/{activity_id}/{safe_filename(filename)}"
+    path = activity_prefix(user_id, activity_id) + safe_filename(filename)
     try:
         client = _get_client()
         bucket = client.bucket(UPLOADS_BUCKET)
@@ -108,6 +117,25 @@ def archive_bundle(
         log.warning(
             "Bundle archive failed for %s (non-critical)", path, exc_info=True,
         )
+
+
+def delete_activity_files(user_id: str, activity_id: str) -> None:
+    """Delete every raw file archived for ``activity_id`` (its owner deleted it).
+
+    By folder, not by name: the file name is not stored, and a re-upload of the
+    same ride lands in the same folder. Already absent = fine: the deletion and
+    the end of an upload may both clean the same folder. Raises when storage
+    refuses — the caller must know that a personal file is still there. No-op
+    without a bucket.
+    """
+    if not UPLOADS_BUCKET:
+        return
+    from google.api_core.exceptions import NotFound
+
+    bucket = _get_client().bucket(UPLOADS_BUCKET)
+    for blob in list(bucket.list_blobs(prefix=activity_prefix(user_id, activity_id))):
+        with contextlib.suppress(NotFound):
+            blob.delete()
 
 
 # ── Lazy GCS client (shared with cache_writer pattern) ──────────────────────

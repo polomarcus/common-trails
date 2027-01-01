@@ -225,33 +225,20 @@ class TestDrafts:
         drafts = resp.json()
         assert any(d["name"] == "My Draft" for d in drafts)
 
-    def test_sync_draft_upsert(self, client, auth_headers):
-        """PUT /me/drafts/{id} creates or updates a draft."""
-        import uuid
-        draft_id = str(uuid.uuid4())
-
-        # Create
+    def test_update_draft(self, client, auth_headers):
+        """PUT /me/drafts/{id} turns a route into a private draft."""
+        route = client.post(
+            "/routes", json={"name": "R", "sport": "road", "visibility": "public"}, headers=auth_headers,
+        ).json()
         resp = client.put(
-            f"/me/drafts/{draft_id}",
-            json={"name": "New Draft", "sport": "road"},
+            f"/me/drafts/{route['id']}",
+            json={"name": "Updated Draft", "sport": "mtb"},
             headers=auth_headers,
         )
         assert resp.status_code == 200
         data = resp.json()
-        assert data["id"] == draft_id
-        assert data["status"] == "draft"
-        assert data["visibility"] == "private"
-
-        # Update
-        resp2 = client.put(
-            f"/me/drafts/{draft_id}",
-            json={"name": "Updated Draft", "sport": "mtb"},
-            headers=auth_headers,
-        )
-        assert resp2.status_code == 200
-        data2 = resp2.json()
-        assert data2["name"] == "Updated Draft"
-        assert data2["sport"] == "mtb"
+        assert (data["id"], data["name"], data["sport"]) == (route["id"], "Updated Draft", "mtb")
+        assert (data["status"], data["visibility"]) == ("draft", "private")
 
     def test_update_route_geometry(self, client, auth_headers):
         """PUT /routes/{id} can update geometry and status."""
@@ -525,6 +512,9 @@ class TestRouteAnnotations:
         # Ordered by dist_m
         assert anns[0]["dist_m"] == 100
         assert anns[1]["dist_m"] == 500
+        # Readable by anyone who has the link: it must not say whose route it is.
+        owner_id = client.get("/auth/me", headers=auth_headers).json()["user_id"]
+        assert owner_id not in resp.text
 
     def test_delete_annotation(self, client, auth_headers):
         route_id = self._create_route(client, auth_headers)

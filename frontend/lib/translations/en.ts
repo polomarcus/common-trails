@@ -51,7 +51,7 @@ const en: Translations = {
   'support.contactTitle': 'Contact us',
   'support.contactText': 'A question, feedback, or a request about your data or account? Email us — we usually reply within a few days.',
   'support.dataTitle': 'Your data',
-  'support.dataText': "Your tracks, activities and routes belong to you. You can delete them at any time from your account. No third-party account (Strava, Garmin…) is connected to the site: we only receive the files you upload and the routes you save.",
+  'support.dataText': "Your tracks, activities and routes belong to you. You can delete them at any time: a trace from the map, a route from “My routes”. No third-party account (Strava, Garmin…) is connected to the site: we only receive the files you upload and the routes you save.",
   'support.dataLink': 'Read the privacy policy',
   'support.backToMap': '← Back to map',
   'strava.viewOn': 'View on Strava',
@@ -135,7 +135,7 @@ const en: Translations = {
   // ── Home page ────────────────────────────────────────────────────────────────
   // Tagline = the value prop, visible on EVERY viewport (the subtitle is hidden
   // on mobile and short viewports) — it must carry the whole pitch on its own.
-  'home.hero.tagline': 'The community cycling heatmap: the more a trail is ridden, the brighter it glows. Everything you need to build real routes.',
+  'home.hero.tagline': 'The community cycling heatmap: the more a trail is ridden, the brighter it glows. Set a start and a finish, and it suggests a route.',
   // {thesis} = common.thesis — the project's motto, quoted here and on /methode
   // from ONE key so the two pages can't drift apart (they already had: the old
   // methode key said "travel them" while the hero said "ride them").
@@ -172,14 +172,14 @@ const en: Translations = {
   'home.section.howItWorks': 'How it works',
   'home.section.howItWorksSub': 'From the community heatmap to your own traces, in three steps.',
   'home.step1.title': 'Enjoy a heatmap',
-  'home.step1.desc': 'Explore the paths the community actually rides — the real routes, not the lines drawn by an algorithm.',
+  'home.step1.desc': 'Explore the paths the community actually rides.',
   'home.step2.title': 'Export your data',
   // {strava} / {garmin} are placeholders → rendered as real links in app/page.tsx.
   'home.step2.desc': 'From {strava}, {garmin} or your own GPX files — every shared trace enriches the common map, under the ODbL licence.',
   'home.step2.strava': 'Strava',
   'home.step2.garmin': 'Garmin',
   'home.step3.title': 'Build real routes',
-  'home.step3.desc': "Never built a route before? {draw}: tap your start and your finish, and the map suggests paths already taken. Got a tool you like? Add the heatmap to it as an overlay.",
+  'home.step3.desc': "Never built a route before? {draw}: tap your start and your finish, and the map suggests up to 3 routes on paths already ridden, with the climbing and the type of ground. Download the GPX without an account, or save your route and share it with a link. Got a tool you like? Add the heatmap to it as an overlay.",
   'home.step3.descLayer': "Never built a route before? Show the heatmap as an overlay in gpx.studio or VisuGPX, follow the brightest trails and draw your route on top.",
   'home.step3.draw': 'Draw it here',
   "home.calque.title": "🗺️ Use the heatmap as an overlay",
@@ -322,9 +322,6 @@ const en: Translations = {
   'stats.noImportedTracesSub': 'Upload your Strava archive or GPX files to find your rides here.',
   'stats.importCta': 'Import my traces',
   'stats.noTraceMatch': 'No trace found.',
-  'stats.deleteTrace': 'Delete this trace',
-  'stats.deleteTraceConfirm': 'Delete "{name}"? This trace will be removed from your statistics and its contribution to the community heatmap will be deleted. This action is irreversible.',
-  'stats.deleteTraceError': 'Deletion failed. Please try again.',
   'stats.heatmapContrib': 'Community data (ODbL) — {contributors} contributor{s}, {edges} GPS segments',
 
   // ── Strava page ──────────────────────────────────────────────────────────────
@@ -628,8 +625,9 @@ const en: Translations = {
   'privacy.thirdPartyTitle': "5. Outside services",
   'privacy.retentionTitle': '7. Retention and deletion',
   'privacy.youCan': 'You can at any time:',
-  'privacy.deleteActivity': 'Delete an individual activity from the Statistics page ("My traces" section)',
-  'privacy.heatmapRecalc': 'Deleting an activity immediately removes its contribution from the community heatmap data; the rendered map background is updated at the next regeneration.',
+  'privacy.deleteActivity': 'Delete one of your traces yourself: on the map, click it in “My heatmap”, then click “Delete this trace”',
+  'privacy.heatmapRecalc': 'When you delete a trace, we also erase the original file you uploaded. If it was on the community map, it goes at the next rebuild, usually within the hour. Copies of the map that others have already downloaded (ODbL licence) cannot be recalled.',
+  'privacy.deleteArchive': 'One exception: traces uploaded together in a .zip archive, an export folder or a large batch of files. The original upload stays stored, because it also holds your other rides. To have it erased, write to us. And if an archive that contains a deleted trace is imported again, the trace comes back.',
   'privacy.cookiesTitle': '8. Cookies',
   'privacy.cookiesText': 'We only use an authentication cookie (JWT) necessary for the service. No advertising cookie, no third-party cookie, no analytics tracking.',
   'privacy.gdprTitle': '9. Your rights (GDPR)',
@@ -1204,6 +1202,15 @@ const en: Translations = {
   'map.activity.undated': 'No date — not published on the public heatmap',
   'map.activity.viewDetails': 'View details',
   'map.activity.similar': 'Similar',
+  'map.activity.delete': 'Delete this trace',
+  'map.activity.deleteTitle': 'Delete “{name}”?',
+  'map.activity.deleteText': 'This is permanent. The trace leaves your own map right away. If it is on the community map, it goes at the next rebuild, usually within the hour.',
+  'map.activity.deleteTextPrivate': 'This is permanent. The trace leaves your own map right away.',
+  'map.activity.deleteYes': 'Delete',
+  'map.activity.deleting': 'Deleting…',
+  'map.activity.deleteError': 'The trace could not be deleted. Please try again.',
+  'map.activity.deleted': 'Trace “{name}” deleted. If it was on the community map, it goes at the next rebuild, usually within the hour.',
+  'map.activity.deletedPrivate': 'Trace “{name}” deleted.',
   'map.activity.sport': 'Sport',
   'map.activity.sportChange': 'Change this activity\'s sport',
   'map.activity.sportHint': 'Wrong sport at import? Fix it: the community heatmap will be updated.',

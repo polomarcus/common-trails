@@ -241,7 +241,10 @@ CDN), served by the authenticated range proxy `/me/heatmap/*`
 (`api/me_heatmap.py`, `services/my_heatmap_files.py`), rebuilt via Cloud Tasks →
 worker `/internal/my-heatmap/rebuild`; fallback `GET /me/activities`. Share links
 `/s/…` (`shared_heatmap.py`, masked). On for every account since 2026-11-11
-(`MY_HEATMAP_FILES_ENABLED`). Design: `docs/ma-heatmap-fichier-prive.md`.
+(`MY_HEATMAP_FILES_ENABLED`). One version stored per user: the replaced one may draw
+a deleted ride, so it is erased at once, and an open map follows to the current one.
+The daily `resync-reminder` job asks again for files left out of date. Design:
+`docs/ma-heatmap-fichier-prive.md`.
 
 ## Off-road backfill (one-shot, done 2026-11-17: 1,025 rides)
 
@@ -363,9 +366,6 @@ resources may still exist (Cloud Tasks queue `common-trails-heat-compute-prod`, 
   pyramids and `stats.json` are last-writer-wins until the next build.
 - `GET /export/heatmap`: `generated_at` is the time of the request in prod (no local file);
   use `version` / `captured_at`. `edge_count` is still read there but no build writes it.
-- `aggregate_raw_for_export` has no caller left (exports are static artifacts).
-- `cloud_tasks.enqueue_export_build` has no caller and imports a
-  `process_export_build` that no longer exists (dead since the async export went).
 - The build emits z15 but the frontend source spec says `maxzoom: 14` (overzoom). z15 is
   what the calques' on-request raster tiles (z15–20) are drawn from.
 
