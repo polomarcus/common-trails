@@ -54,7 +54,7 @@ ne reflète pas ces défauts (il met `TEST_MODE=false`) — ne pas s'y fier.
 | `MY_HEATMAP_LOCAL_DIR` | vide | à définir pour tester | — | Stockage disque (dev/tests uniquement) |
 | `MY_HEATMAP_DEBOUNCE_S` | `60` | — | — → `60` | Fenêtre de débounce des rebuilds par utilisateur |
 | `INTERNAL_MY_HEATMAP_HANDLER_URL` | vide | — | `<worker>/internal/my-heatmap/rebuild` | Cible Cloud Tasks (file `CLOUD_TASKS_ARTEFACT_QUEUE`) |
-| `MY_HEATMAP_SHARE_BASE_URL` | vide (= `X-Forwarded-Proto` + `Host`) | — | — | Origine absolue des liens « Partager ma heatmap » (`/s/{jeton}/…`, [doc §10](ma-heatmap-fichier-prive.md)) |
+| `MY_HEATMAP_SHARE_BASE_URL` | vide (= `X-Forwarded-Proto` + `Host`) | — | — | Origine absolue des liens « Partager ma heatmap » (`/s/{jeton}/…`, [doc §10](ma-heatmap-fichier-prive.md)) et de l'image d'aperçu des liens `/share/…` |
 
 Réglages fins du rendu (`HEATMAP_RAW_*`, `HEATMAP_PASS*`, `HEATMAP_RASTER_*`) : défauts
 dans le code, liste dans le [skill `heatmap`](../.claude/skills/heatmap/SKILL.md).
