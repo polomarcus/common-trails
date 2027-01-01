@@ -88,8 +88,9 @@ is due (`app/services/reminders.py`). The one to accounts without any ride goes
 once to each, at most 50 a day (the login links share the mail provider's daily
 quota). To stop it: `FIRST_UPLOAD_REMINDER=false` in `job_env_for`, then deploy.
 The same run then erases the expired login links and the itineraries deleted more
-than 30 days ago (`app/services/retention.py`). To see how many of each are due,
-without sending or deleting anything:
+than 30 days ago (`app/services/retention.py`), and asks the worker again for the
+private "Ma heatmap" files left out of date (`my_heatmap_files.schedule_overdue`).
+To see how many of each are due, without sending or deleting anything:
 
 ```bash
 gcloud run jobs execute common-trails-resync-reminder-prod --region=europe-west1 \

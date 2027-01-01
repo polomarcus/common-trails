@@ -61,20 +61,56 @@ export interface MyHeatmapSummary {
  * PMTiles Source that range-fetches through the backend's authenticated proxy:
  * same-origin in prod, `credentials: 'include'` so the httpOnly auth cookie is
  * sent cross-origin in dev too (the stock FetchSource omits it).
+ *
+ * The file is erased as soon as a new version replaces it (a deleted ride must not
+ * stay stored), even under an open map: on a 404 the source moves to the current
+ * version, and PMTiles reads it from the start (EtagMismatch).
  */
 export class CredentialedRangeSource implements Source {
-  constructor(private readonly url: string) {}
+  private readonly key: string;
+  private moving: Promise<boolean> | null = null;
 
-  getKey(): string {
-    return this.url;
+  constructor(private url: string, private readonly apiUrl: string) {
+    this.key = url;
   }
 
-  async getBytes(offset: number, length: number, signal?: AbortSignal): Promise<RangeResponse> {
-    const resp = await fetch(this.url, {
+  /** What the map calls this source: it does not follow the version. */
+  getKey(): string {
+    return this.key;
+  }
+
+  private fetchRange(offset: number, length: number, signal?: AbortSignal): Promise<Response> {
+    return fetch(this.url, {
       credentials: 'include',
       signal,
       headers: { Range: `bytes=${offset}-${offset + length - 1}` },
     });
+  }
+
+  /** True when there is another version to read. Tiles are asked for several at a
+   *  time: they share one look at the manifest. */
+  private moveToCurrentVersion(gone: string): Promise<boolean> {
+    if (this.url !== gone) return Promise.resolve(true);
+    this.moving ??= fetchMyHeatmapManifest(this.apiUrl).then((manifest) => {
+      // Also when `stale`: it is the newest file there is.
+      if (manifest?.tiles_url) this.url = absolute(this.apiUrl, manifest.tiles_url);
+      return this.url !== gone;
+    }).finally(() => { this.moving = null; });
+    return this.moving;
+  }
+
+  /** `etag`: the version the caller took its offsets from. */
+  async getBytes(offset: number, length: number, signal?: AbortSignal, etag?: string): Promise<RangeResponse> {
+    let url = this.url;
+    let resp = etag && etag !== url ? null : await this.fetchRange(offset, length, signal);
+    if (resp?.status === 404 && await this.moveToCurrentVersion(url)) {
+      url = this.url;
+      resp = etag ? null : await this.fetchRange(offset, length, signal);
+    }
+    if (!resp) {
+      const { EtagMismatch } = await import('pmtiles');
+      throw new EtagMismatch('my-heatmap: the file was replaced');
+    }
     if (resp.status !== 206 && resp.status !== 200) {
       throw new Error(`my-heatmap tiles: HTTP ${resp.status}`);
     }
@@ -83,7 +119,7 @@ export class CredentialedRangeSource implements Source {
     if (resp.status === 200 && data.byteLength > length) data = data.slice(offset, offset + length);
     return {
       data,
-      etag: resp.headers.get('ETag') ?? undefined,
+      etag: url, // one version, one URL
       cacheControl: resp.headers.get('Cache-Control') ?? undefined,
     };
   }
@@ -123,7 +159,7 @@ export async function loadMyHeatmapFile(
     if (!summary || !Array.isArray(summary.activities)) return null;
     let tilesSourceUrl: string | null = null;
     if (manifest.tiles_url) {
-      const source = new CredentialedRangeSource(absolute(apiUrl, manifest.tiles_url));
+      const source = new CredentialedRangeSource(absolute(apiUrl, manifest.tiles_url), apiUrl);
       // Fail fast on an unreachable file (header fetch) → JSON fallback.
       await source.getBytes(0, 127);
       tilesSourceUrl = await addPMTilesSource(source);

@@ -241,7 +241,10 @@ CDN), served by the authenticated range proxy `/me/heatmap/*`
 (`api/me_heatmap.py`, `services/my_heatmap_files.py`), rebuilt via Cloud Tasks →
 worker `/internal/my-heatmap/rebuild`; fallback `GET /me/activities`. Share links
 `/s/…` (`shared_heatmap.py`, masked). On for every account since 2026-11-11
-(`MY_HEATMAP_FILES_ENABLED`). Design: `docs/ma-heatmap-fichier-prive.md`.
+(`MY_HEATMAP_FILES_ENABLED`). One version stored per user: the replaced one may draw
+a deleted ride, so it is erased at once, and an open map follows to the current one.
+The daily `resync-reminder` job asks again for files left out of date. Design:
+`docs/ma-heatmap-fichier-prive.md`.
 
 ## Off-road backfill (one-shot, done 2026-11-17: 1,025 rides)
 

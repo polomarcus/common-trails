@@ -197,8 +197,9 @@ single env var (`HEATMAP_MIN_USERS`) + a PMTiles rebuild.
     archive that holds the trace re-creates it. The user may upload it again; the drain
     also re-reads from the start an archive whose import was cut short, or that an
     operator requeues.
-  - **Copies that live a little longer:** the previous version of the user's own
-    private map file, readable by them alone, until the next change to their traces
+  - **Copies that live a little longer:** the user's own private map file, readable by
+    them alone, until it is rebuilt without the trace — a minute or two later, or by
+    the daily job when that rebuild fails; the file it replaces is erased at once
     ([`ma-heatmap-fichier-prive.md`](ma-heatmap-fichier-prive.md) §3); and, if the
     uploads bucket has soft delete on (the Cloud Storage default, 7 days; no deploy
     script sets it), the raw file, recoverable by an operator only.

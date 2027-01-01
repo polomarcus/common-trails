@@ -87,9 +87,9 @@ chargées qu'à sa sélection (`GET /me/activities/{id}`, déjà existant).
 - **Soft delete GCS désactivé** sur ce bucket (`--soft-delete-duration=0` /
   `--clear-soft-delete`) : un fichier supprimé (RGPD, version remplacée) ne
   reste pas récupérable 7 jours.
-- La version précédente reste lisible **par son seul propriétaire** jusqu'au
-  rebuild suivant (onglets ouverts) — elle peut contenir une sortie qu'il vient
-  de supprimer ; jamais par un tiers.
+- **Une seule version stockée** : la précédente est effacée dès que la nouvelle
+  est publiée, car elle peut contenir une sortie que son propriétaire vient de
+  supprimer. Une carte restée ouverte passe seule à la version courante (§4).
 - Arborescence : `users/{user_id}/{version}.pmtiles` et
   `users/{user_id}/{version}.summary.json` — objets **immuables**.
 
@@ -117,7 +117,8 @@ Endpoints (`backend/app/api/me_heatmap.py`) :
 
 - `GET /me/heatmap/manifest` → `{status, version, tiles_url, summary_url,
   activity_count, built_at}` où `status ∈ ready | stale | missing | disabled`.
-  Le front n'utilise le fichier **que si `ready`** ; sinon `/me/activities`.
+  Le front n'ouvre le fichier **que si `ready`** ; sinon `/me/activities`.
+  `stale` donne aussi `tiles_url`, pour une carte déjà ouverte.
   Un `stale`/`missing` (flag actif) **replanifie** un build : auto-réparation
   si un chemin d'invalidation a été oublié.
 - `GET /me/heatmap/{version}.pmtiles` — `Range` obligatoire, borné à 8 Mo,
@@ -133,6 +134,10 @@ ids (handlers de survol/clic, bascule de visibilité, ordre au-dessus de la
 heatmap communautaire inchangés) ; seule leur source passe de `geojson` à
 `vector`.
 
+Un fichier remplacé est effacé aussitôt, même sous une carte ouverte : sur un
+404, la `Source` relit le manifest, passe à la version courante et fait relire
+l'en-tête à pmtiles (`EtagMismatch`).
+
 ## 5. Versionnement : objet immuable + pointeur en base
 
 Même idée que le pointeur CAS de la heatmap communautaire
@@ -146,7 +151,7 @@ exacte et transactionnelle. Table `my_heatmap_files` (migration 0068) :
 | `data_rev` | compteur incrémenté par **trigger** à chaque changement visible des activités de l'utilisateur |
 | `built_rev` | `data_rev` capturé au début du build publié |
 | `version`, `activity_count`, `pmtiles_bytes`, `summary_bytes`, `built_at` | le fichier publié |
-| `previous_version` | gardé un cycle pour les onglets ouverts sur l'ancienne version |
+| `previous_version` | version remplacée dont les objets restent à effacer ; jamais servie, NULL une fois l'effacement fait |
 | `share_version`, `share_pmtiles_bytes`, `share_activity_count` | l'artefact partagé (§10, migration 0069) |
 | `dirty_at`, `last_error` | exploitation (`last_enqueued_at` existe mais rien ne l'écrit) |
 
@@ -161,7 +166,9 @@ Build (`my_heatmap_files.build_for_user`) :
    version `r{rev0}-{16 hex}` ;
 4. **CAS** : `UPDATE … SET version=…, built_rev=rev0 WHERE user_id=… AND
    built_rev < rev0 AND data_rev >= rev0`. Perdu (un build plus récent a publié) → on supprime nos
-   objets. Gagné → on supprime les versions plus anciennes que `previous_version`.
+   objets. Gagné → on efface toutes les autres versions. Si le stockage refuse,
+   `previous_version` garde la trace de ce qui reste et la tâche quotidienne
+   redemande l'effacement (§6.2).
 
 Si les données changent pendant le build, `data_rev > rev0` : le fichier
 publié est immédiatement `stale`, et le changement a lui-même planifié un
@@ -220,7 +227,10 @@ demain. Un fichier ne peut pas être servi `ready` avec des données périmées.
   autres.
 - Sans Cloud Tasks (dev local) : `threading.Timer` débouncé en process. En
   `TEST_MODE` : no-op (les tests appellent le build directement).
-- Filet : le manifest replanifie un build quand il voit `stale`/`missing`.
+- Filets : le manifest replanifie un build quand il voit `stale`/`missing` ; et
+  chaque jour, le job `resync-reminder` (`schedule_overdue`) le redemande pour
+  tout fichier encore périmé ou dont la version remplacée n'est pas effacée — sans
+  lui, une reconstruction ratée après une suppression attendrait la visite suivante.
 
 ## 7. RGPD et fusion
 

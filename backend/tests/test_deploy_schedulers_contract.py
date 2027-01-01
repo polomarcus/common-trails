@@ -207,6 +207,10 @@ def test_reminder_job_runs_daily_with_first_upload_on(gcloud_calls):
     }
     env = _job_env_update(gcloud_calls, "common-trails-resync-reminder-prod")
     assert "FIRST_UPLOAD_REMINDER=true" in env
+    # The catch-up on "Ma heatmap" files is a silent no-op without its wiring.
+    assert "MY_HEATMAP_FILES_ENABLED=true" in env
+    assert "MY_HEATMAP_BUCKET=common-trails-my-heatmap-prod" in env
+    assert "INTERNAL_MY_HEATMAP_HANDLER_URL=https://" in env
 
 
 def test_drain_job_carries_public_heatmap_base_url(gcloud_calls):

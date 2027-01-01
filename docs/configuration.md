@@ -125,7 +125,7 @@ seulement les variables qui leur sont nécessaires (`job_env_for`) :
 `HEATMAP_TRACE_NETWORK` + `HEATMAP_PUBLIC_BASE_URL` + `HEATMAP_GCS_BUCKET` ;
 `ingest-pending-archives` reçoit le jeu raw + uploads, `GCP_PROJECT` / `GCP_REGION`,
 `MAX_ARCHIVE_BYTES`, `BUILD_PMTILES_JOB_NAME`, `EMAIL_FROM`, `HEATMAP_PUBLIC_BASE_URL`
-et le câblage « Ma heatmap » ; `resync-reminder` reçoit `EMAIL_FROM` et
-`FIRST_UPLOAD_REMINDER`. Les secrets sont fusionnés aussi (`job_secrets_for`). Mémoire
+et le câblage « Ma heatmap » ; `resync-reminder` reçoit `EMAIL_FROM`,
+`FIRST_UPLOAD_REMINDER` et ce même câblage. Les secrets sont fusionnés aussi (`job_secrets_for`). Mémoire
 assertée : 8Gi pour les deux premiers, 512Mi pour `resync-reminder` (`job_memory_for`).
 Durée maximale assertée : 90 min pour `build-pmtiles` (`job_timeout_for`).

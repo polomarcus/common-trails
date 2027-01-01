@@ -11,7 +11,7 @@ from sqlalchemy import text as sa_text
 from app.db.models import MagicLinkToken, Route, RouteVersion, User
 from app.db.session import SessionLocal
 from app.jobs import resync_reminder
-from app.services import reminders
+from app.services import my_heatmap_files, reminders
 from app.services.retention import RESTORE_DAYS
 
 
@@ -188,3 +188,22 @@ def test_what_others_made_from_an_erased_route_stays(client, db, auth_headers, o
     assert [r["id"] for r in routes] == [copy]
     stage, = client.get(f"/trips/{trip}", headers=other_headers).json()["stages"]
     assert (stage["title"], stage["route_id"]) == ("Jour 1", None)
+
+
+@pytest.mark.parametrize("args", [(), ("--dry-run",)])
+def test_the_daily_job_asks_for_the_private_map_files_out_of_date(db, user, monkeypatch, tmp_path, args):
+    """A rebuild that failed after a deletion leaves the ride in the file; the
+    owner may never open the map again."""
+    monkeypatch.setenv("MY_HEATMAP_FILES_ENABLED", "true")
+    monkeypatch.setenv("MY_HEATMAP_LOCAL_DIR", str(tmp_path))
+    asked: list[tuple[str, str]] = []
+    monkeypatch.setattr(my_heatmap_files, "_recorder", asked)
+    db.execute(sa_text("INSERT INTO my_heatmap_files (user_id, data_rev, built_rev, version) "
+                       "VALUES (:u, 2, 1, 'r1-0000000000000000')"), {"u": user.id})
+    db.commit()
+    try:
+        _run_job(monkeypatch, *args)
+        assert asked == ([] if args else [(str(user.id), "daily")])
+    finally:
+        db.execute(sa_text("DELETE FROM my_heatmap_files WHERE user_id = :u"), {"u": user.id})
+        db.commit()

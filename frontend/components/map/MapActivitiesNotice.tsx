@@ -15,6 +15,9 @@ interface MapActivitiesNoticeProps {
   /** The traces come from the per-user PMTiles file, which holds EVERY
    *  activity — never the "N most recent shown" cap. */
   uncapped?: boolean;
+  /** Said first in the empty card: the last trace has just been deleted. */
+  note?: string;
+  onNoteClose?: () => void;
 }
 
 /**
@@ -27,7 +30,7 @@ interface MapActivitiesNoticeProps {
  * logged out, so reading getToken() here would make a signed-in client's first
  * render differ from the HTML → hydration mismatch (React #418).
  */
-export default function MapActivitiesNotice({ count, uncapped = false }: MapActivitiesNoticeProps) {
+export default function MapActivitiesNotice({ count, uncapped = false, note, onNoteClose }: MapActivitiesNoticeProps) {
   const t = useT();
   const [loggedIn, setLoggedIn] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -41,7 +44,7 @@ export default function MapActivitiesNotice({ count, uncapped = false }: MapActi
 
   if (!loggedIn || count === null) return null;
 
-  if (count === 0 && !dismissed) {
+  if (count === 0 && (note || !dismissed)) {
     return (
       <div
         data-testid="map-empty-state"
@@ -51,11 +54,12 @@ export default function MapActivitiesNotice({ count, uncapped = false }: MapActi
           position: 'absolute', top: 12, left: 12,
           zIndex: 25, background: '#fff', borderRadius: 12,
           boxShadow: '0 4px 16px rgba(0,0,0,0.15)', border: '1px solid #e5e7eb',
-          padding: '10px 12px 10px 14px', width: 'max-content', maxWidth: 'calc(100% - 68px)',
+          padding: '10px 12px 10px 14px', width: 'max-content', maxWidth: 'min(460px, calc(100% - 68px))',
           display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
           fontSize: 13, color: '#1f2937',
         }}
       >
+        {note && <span data-testid="activity-deleted" style={{ flex: '1 1 100%', overflowWrap: 'anywhere' }}>{note}</span>}
         {processing ? (
           <span data-testid="map-empty-state-processing" style={{ fontWeight: 600, flex: '1 1 180px' }}>
             ⏳ {t('map.empty.processing')}
@@ -76,7 +80,9 @@ export default function MapActivitiesNotice({ count, uncapped = false }: MapActi
         <button
           type="button"
           data-testid="map-empty-state-dismiss"
-          onClick={() => setDismissed(true)}
+          // The deletion closed the card that had the focus: take it here.
+          autoFocus={note !== undefined}
+          onClick={() => { setDismissed(true); onNoteClose?.(); }}
           aria-label={t('map.empty.dismiss')}
           title={t('map.empty.dismiss')}
           style={{
