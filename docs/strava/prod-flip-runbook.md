@@ -17,9 +17,8 @@
 1. **La rebuild truthful exige l'upload consenti de Paul** — le sens même du
    pivot est un consentement réel, pas fabriqué. Requiert Paul.
 2. **Aucune preuve locale possible** au moment du staging (Docker Desktop
-   wedged) → le tout premier ingest de la vraie archive (1406 fichiers :
-   853 gpx + 545 fit.gz + 6 fit) ne doit pas se faire directement en prod sans
-   dry-run (règle repo : reproduce-locally-first).
+   wedged) → le tout premier ingest de la vraie archive ne doit pas se faire
+   directement en prod sans dry-run (règle repo : reproduce-locally-first).
 3. `rebuild_heatmap` fait **TRUNCATE puis rebuild depuis `activities WHERE
    source='manual_upload'`** (#453, rebuild_heatmap.py:142). Le lancer AVANT
    qu'il y ait des activités `manual_upload` en prod ⇒ **heatmap VIDE**.
@@ -38,7 +37,7 @@ s'enfile mais rien ne l'ingère.
 ## Séquence (ordre = jamais de heatmap vide en ligne)
 0. **Preuve locale d'abord** (Docker réparé) : `make heatmap-restore` puis
    ingérer l'archive réelle via le flux #451 en local → heatmap → export ;
-   confirmer **0 perte FIT** (les 545 fit.gz ingérés) + sports classés.
+   confirmer **0 perte FIT** + sports classés.
 1. **Build image** (pas de Docker local requis) :
    `gcloud builds submit backend --tag $REPO/api:prod-<date>-<hhmm>`
    (inclut #451 + #453 + le nouveau job + la PR copie « pourquoi » si mergée).
@@ -50,8 +49,8 @@ s'enfile mais rien ne l'ingère.
    cochée) → lignes `pending_archive_files`.
 4. **Drainer la file** : exécuter le job `ingest-pending-archives` (pacé) →
    activités `manual_upload` → `heat_edges` + `heat_edges_agg` (incrémental).
-   Surveiller : `processed/imported/skipped/failed` ; viser ~1406 traités,
-   pertes FIT = 0.
+   Surveiller : `processed/imported/skipped/failed` ; viser tous les fichiers
+   traités, pertes FIT = 0.
 5. **Rebuild + republish** (tier bump requis) :
    - bump `common-trails-prod` → `db-custom-2-7680` (pré-autorisé, puis
      downgrade).

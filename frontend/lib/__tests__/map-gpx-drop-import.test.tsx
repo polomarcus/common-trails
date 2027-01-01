@@ -112,8 +112,30 @@ describe('/map — import of a dropped .gpx', () => {
     expect(form.get('sport')).toBe('gravel');
     expect(form.get('contribute_heatmap')).toBe('true');
     expect(form.get('consent_version')).toBe(CONTRIBUTION_CONSENT_VERSION);
-    expect(form.get('consent_text')).toBeTruthy();
     expect(form.get('locale')).toBe('fr');
+  });
+
+  // The recorded consent used to be a text the panel never showed.
+  it.each(['fr', 'en'])('records as consent the very text shown above the button (%s)', async (locale) => {
+    if (locale === 'en') {
+      act(() => root!.unmount());
+      localStorage.setItem('ct_locale', 'en');
+      root = createRoot(container);
+      await act(async () => root!.render(<I18nProvider><MapPage /></I18nProvider>));
+      await settle();
+    }
+    await dropFile(RIDE);
+    const shown = $('gpx-drop-consent')!;
+    const text = shown.textContent!;
+    expect(text).toContain('ODbL');
+    expect(text).toMatch(locale === 'fr' ? /licence commerciale/ : /commercial licence/);
+    // Read before the click: it comes first in the panel, and nothing hides it.
+    expect(shown.compareDocumentPosition($('gpx-drop-import')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => { $('gpx-drop-sport-gravel')!.click(); });
+    await act(async () => { $('gpx-drop-import')!.click(); });
+    await settle();
+    expect(uploads[0].get('consent_text')).toBe(text);
+    expect(uploads[0].get('locale')).toBe(locale);
   });
 
   it('confirms a dated ride, then closes the panel', async () => {

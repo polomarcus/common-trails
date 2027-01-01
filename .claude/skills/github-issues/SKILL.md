@@ -20,8 +20,9 @@ gh issue list --repo polomarcus/common-trails --state open --limit 20 \
   --json number,title,labels,author,updatedAt
 gh issue view <N> --repo polomarcus/common-trails --json number,title,body,labels,comments
 ```
-No number given → show the list (short) and let Paul choose. (As of 2026-11-17
-the repo had no issues at all — work mostly comes from Paul directly.)
+No number given → show the list (short) and let Paul choose. (As of 2026-12-30
+the repo has never had an issue — work mostly comes from Paul directly. Dependabot
+PRs are not issues.)
 
 ## 2. Understand before planning
 
@@ -32,7 +33,7 @@ skill. Non-trivial or ambiguous → propose a short plan to Paul before coding.
 ## 3. Implement, validate, open the PR
 
 Follow the `pr-workflow` skill end to end (branch or worktree, non-regression
-test for a bug, lint, throwaway PostGIS tests, explicit `git add`, commit trailer,
+test for a bug, lint, `make test`, explicit `git add`, commit trailer,
 French PR body ending with the 🤖 line). In the PR body put `Closes #<N>` so the
 squash-merge closes the issue — don't close it by hand, and don't merge without
 Paul's word.

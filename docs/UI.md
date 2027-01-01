@@ -7,32 +7,33 @@ Le frontend est un export statique Next.js (`output: 'export'`, pas de SSR) ; to
 dépend de la session (jeton, `is_admin`) est lu **après le montage**, jamais au rendu
 (sinon erreur d'hydratation React #418 — voir `frontend/components/map/MapToolbar.tsx`).
 
-Le routage in-app (routeur WASM, édition par drag, propositions d'itinéraires) a été
-**retiré** ; le design historique est dans [`archive/`](archive/).
+L'outil de tracé (« Tracer », ci-dessous) ne suit que des chemins déjà parcourus. L'ancien
+routeur WASM sur le réseau OSM a été **retiré** ; son design est dans [`archive/`](archive/).
 
 ## Pages
 
 | Page | Route | Description |
 |------|-------|-------------|
-| Accueil | `/` | Carte hero (heatmap PMTiles statique), connexion par lien magique, dépôt de traces (`ContributionDropzone`) |
-| Carte | `/map` | Carte publique : heatmap commune, « Ma heatmap » (si connecté), recherche de lieu, fonds de carte, légende, export ODbL |
+| Accueil | `/` | Carte hero (heatmap PMTiles statique), connexion par lien magique, liens vers le dépôt, le tracé et le calque |
+| Carte | `/map` | Carte publique : heatmap commune, « Ma heatmap » (si connecté), « Tracer », recherche de lieu, fonds de carte, légende, export ODbL |
+| Mes itinéraires | `/me/routes` | Les itinéraires enregistrés (connexion demandée) |
+| Contribuer | `/strava` | Dépôt des traces (`ContributionDropzone`), aide à l'export (Strava, Garmin, Komoot, autre GPS), rappel d'archive. Pas de connexion à Strava : l'adresse est historique |
 | Calque | `/calque` | Tutoriel : ajouter la heatmap comme calque dans gpx.studio / autres outils |
 | Méthode | `/methode` | Explication de la méthode et des licences |
-| Stats | `/stats` | Tableau de bord personnel (cartes de synthèse, records, répartition par sport) |
-| Strava | `/strava` | Retour OAuth Strava |
+| Stats | `/stats` | Tableau de bord personnel (cartes de synthèse, records, répartition par sport). Pas de liste d'activités, donc pas de suppression |
 | Vie privée | `/privacy` | Politique de confidentialité |
 | Support | `/support` | Contact / soutien |
 | Admin | `/admin` | Tableau de bord admin (utilisateurs, fraîcheur de la heatmap) — 403 sans `is_admin` |
 | Connexion | `/auth/verify`, `/auth/confirm-email` | Validation du lien magique / confirmation d'email |
 
-Redirections (stubs client, fonctionnalités gelées) : `/discover`, `/collections`,
-`/activities` → `/map` ; `/me/stats` → `/stats`. `/routes` et `/me/routes` relèvent du
-modèle social/routage gelé.
+Redirections (stubs client) : `/discover`, `/collections`, `/activities` → `/map` ;
+`/me/stats` → `/stats` ; `/routes?id=<id>` → `/map?route=<id>`.
 
 ## Carte (`/map`)
 
-La carte **n'exige pas de connexion**. Seul l'export ODbL en masse
-(`ExportHeatmapModal`) affiche un appel à se connecter pour un visiteur anonyme.
+La carte **n'exige pas de connexion**. Seule la fenêtre d'export ODbL en masse
+(`ExportHeatmapModal`) affiche un appel à se connecter pour un visiteur anonyme ; les
+fichiers eux-mêmes sont publics ([`privacy-model.md`](privacy-model.md) §6).
 
 ### Couches
 
@@ -44,33 +45,72 @@ La carte **n'exige pas de connexion**. Seul l'export ODbL en masse
   dessine. Un seul ton, clair = rare → foncé = fréquent (`#f5b3cf` … `#5c0a33`) ;
   largeur et opacité croissent aussi avec la fréquence. Le fond IGN Plan v2 par
   défaut est désaturé pour que la heatmap reste la couleur dominante. Les
-  itinéraires publics (`public-routes-line`) n'apparaissent qu'à partir de z10.
-- **Ma heatmap** — les traces de l'utilisateur, servies en direct par
-  `GET /me/activities` (`backend/app/api/me_activities.py`), une seule couleur bleue
-  `MY_TRACES_COLOR = '#1447e6'` (`frontend/lib/constants.ts`). Largeur, flou et opacité
+  itinéraires publics (`public-routes-line`) n'apparaissent qu'à partir de z10. À partir
+  de z11, un clic sur un chemin affiche ses passages (`community-trails-hit`).
+- **Ma heatmap** — les traces de l'utilisateur, lues dans son fichier PMTiles privé
+  quand il est à jour (`frontend/lib/my-heatmap-file.ts`,
+  [`ma-heatmap-fichier-prive.md`](ma-heatmap-fichier-prive.md)), sinon par
+  `GET /me/activities` (`backend/app/api/me_activities.py`). Une seule couleur, bleue par
+  défaut : `MY_TRACES_COLOR = '#1447e6'` (`frontend/lib/constants.ts`). Un lien de partage
+  (extrémités masquées) se crée et se coupe depuis la carte. Largeur, flou et opacité
   suivent des rampes de zoom (`frontend/lib/user-traces-layers.ts`) : traits fins à
   faible zoom. Pour l'affichage seulement, une trace est coupée en `MultiLineString`
   là où deux points consécutifs sont à plus de 2 500 m (pas de traits droits à travers
   la mer) ; la géométrie stockée n'est jamais modifiée.
 - Les deux cases « Ma heatmap » / « Heatmap commune » sont indépendantes et
   superposables ; « Ma heatmap » n'apparaît qu'une fois connecté (après montage).
-- Autres couches optionnelles : pistes DFCI, photos, fonds de carte.
+- Autres couches (`frontend/hooks/useLayerToggles.ts`) : pistes DFCI (affichées par
+  défaut, à partir de z10), mes cellules, relief ombré, sentiers balisés (rando, vélo, VTT).
+- Sept fonds de carte (`frontend/lib/basemap-styles.ts`), IGN Plan v2 par défaut.
 
 ### Légende
 
 `frontend/components/map/MapLegend.tsx` : « Popularité » pour la heatmap commune,
-« Ma heatmap » pour les traces personnelles.
+« Ma heatmap » pour les traces personnelles, pistes DFCI et sentiers balisés s'ils sont
+affichés.
+
+### Tracer (`/map?tracer=1`)
+
+On touche un départ et une arrivée : jusqu'à trois propositions, faites seulement de
+chemins déjà parcourus dans le sport choisi (Route, Gravel / VTT, Course). Là où personne
+n'est passé, une ligne droite en pointillés. Tout se calcule dans le navigateur, à partir
+du réseau de chemins publié avec la heatmap ; sans ce fichier, le bouton « Tracer »
+n'apparaît pas.
+
+- Déplacer, ajouter ou retirer un point ne redessine que les environs. Annuler, rétablir,
+  boucle, inverser, effacer.
+- Dénivelé et profil (IGN), type de sol (OpenStreetMap), GPX et aide à l'envoi vers une
+  montre ou un GPS : **sans compte**.
+- Enregistrer demande un compte ; l'itinéraire est privé. Le brouillon reste dans le
+  navigateur, effacé à la déconnexion.
+- `?tracer=<id>` rouvre un itinéraire enregistré ; celui de quelqu'un d'autre s'ouvre en copie.
+
+### Mes itinéraires (`/me/routes`) et partage
+
+Une carte par itinéraire (`frontend/components/RouteCard.tsx`) : voir, modifier, partager,
+GPX, renommer, dupliquer, supprimer (restaurable 30 jours). Deux états : privé, ou visible
+par lien. Le lien ouvre `/map?route=<id>` avec `SharedRouteCard` (GPX, gpx.studio, adapter),
+sans compte. Il montre le tracé **en entier**, départ et arrivée compris : le panneau de
+partage le dit.
+
+Règles de l'éditeur, réseau de chemins, API : skill
+[`itineraires`](../.claude/skills/itineraires/SKILL.md).
 
 ## Import et connexion
 
 - **Connexion par lien magique** (email). Limites : 3 demandes par email et 20 par IP
   par fenêtre de 15 min (429 au-delà). Le paramètre `?redirect=` est respecté après
   connexion s'il pointe vers un chemin interne sûr (`frontend/lib/safe-redirect.ts`).
-- **Dépôt unique** (`ContributionDropzone`) : GPX/FIT isolés (sport à choisir,
-  obligatoire) ou archive Strava/Garmin `.zip` (pré-contrôle de taille 2 Go,
-  `MAX_ARCHIVE_BYTES` dans `frontend/lib/strava-archive-upload.ts`). Un avertissement
-  `beforeunload` protège un envoi en cours. Carte d'état vide quand l'utilisateur n'a
-  encore aucune trace.
+- **Dépôt unique** (`ContributionDropzone`, page `/strava`) : fichiers GPX/FIT/TCX, archive
+  d'export `.zip` (pré-contrôle de taille 2 Go, `MAX_ARCHIVE_BYTES` dans
+  `frontend/lib/strava-archive-upload.ts`) ou dossier d'export déjà décompressé. Le sport
+  est lu dans les fichiers ; le choisir est **facultatif**, et ne sert qu'aux fichiers qui
+  ne le précisent pas (sans choix, ils sont ignorés). Le texte de consentement est affiché,
+  sans case à cocher : déposer vaut accord. Un avertissement `beforeunload` protège un
+  envoi en cours.
+- **GPX déposé sur la carte** : aperçu avec profil, puis import ; là, le sport est obligatoire.
+- **Emails** : lien de connexion, récap d'import, et trois rappels (archive demandée, premier
+  dépôt, ré-export annuel) qui portent un lien de désabonnement (`/email/unsubscribe`).
 - Le lien « Admin » n'est affiché qu'aux comptes `is_admin` (lu sur `/auth/me`).
 - Bandeau bêta refermable en pied de page (`BetaBanner`, variable CSS `--beta-banner-h`).
 
@@ -78,6 +118,6 @@ La carte **n'exige pas de connexion**. Seul l'export ODbL en masse
 
 - Couleur principale : `#1a4731` (vert foncé)
 - Couleur secondaire : `#2d6a4f` (vert moyen)
-- DFCI : rouge `#c0392b` + blanc
-- Heatmap commune : rampe prune → rose → orange (`#7a2058` → `#ff8c42`)
+- DFCI : rouge `#cc0000` + blanc
+- Heatmap commune : rampe rose clair → prune (`#f5b3cf` → `#5c0a33`)
 - Ma heatmap : bleu `#1447e6`

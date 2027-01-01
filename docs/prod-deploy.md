@@ -8,9 +8,11 @@ encodes an incident that already happened.**
 ## 1. Deploy ONLY via `scripts/deploy-prod.sh` — never hand-typed `gcloud`
 
 **Normal path: merge to `main`.** `.github/workflows/deploy-gcp.yml` runs on
-every push to `main` (and on manual `workflow_dispatch`): it builds the
-frontend static export into the backend image, pushes it, then runs
-`DEPLOY_YES=1 scripts/deploy-prod.sh <sha>`. See [`ci.md`](ci.md). Run the
+every push to `main` that touches more than `docs/**` or `.md` files (and on
+manual `workflow_dispatch`): it builds the frontend static export in a job
+without GCP access, bakes it into the backend image, pushes it, then runs
+`DEPLOY_YES=1 scripts/deploy-prod.sh <sha>`. The CD logs in to GCP without a
+stored key (`scripts/setup-github-cd-access.sh`). See [`ci.md`](ci.md). Run the
 script by hand only for an out-of-band redeploy:
 
 ```bash
@@ -24,17 +26,15 @@ background path went **off** with no error. The
 script is the **single source of truth**: it applies the *complete* env set
 declaratively (`--env-vars-file` + `--set-secrets`, both authoritative) so a
 var can never persist-stale or drop. It prints an env-key **diff vs the live
-service** and waits for confirmation before applying — an unexpected `+ adds`
+service** and, when run by hand, waits for confirmation before applying (the CD
+passes `DEPLOY_YES=1`) — an unexpected `+ adds`
 line for the Cloud Tasks keys is precisely the drift being repaired.
 
-The env set in `deploy-prod.sh` is the env set of the **live-good revision**
-(rev 00395), captured 1:1 — NOT terraform's superset. `infra/terraform/main.tf`
-is a useful *design* reference, but the working revision is the SSOT: adding a
-var terraform declares but live doesn't carry is itself drift (e.g. the matview
-queue dropped in migration 0055, the export queue, `SKIP_OSM_FETCH`; Overpass is
-off in prod via `OVERPASS_ENABLED=false` alone). `SENTRY_DSN` (secret) and
-`DB_POOL_SIZE`/`DB_MAX_OVERFLOW` have since been added deliberately. Host
-subtleties the script encodes: the heatmap display gate is
+The env set in `deploy-prod.sh` is the SSOT, NOT terraform's superset: never add
+a var just because `infra/terraform/main.tf.archived` declares it (e.g. the
+matview and export queues, `SKIP_OSM_FETCH`, `OVERPASS_ENABLED` — no code reads
+them any more). The variables that matter are described in [`configuration.md`](configuration.md).
+Host subtleties the script encodes: the heatmap display gate is
 `HEATMAP_MIN_USERS=1` (distinct-user floor, K=1
 during the beta) + `TRACE_MASK_METERS=200` (`HEATMAP_K_ANONYMITY=1` is only the
 `k_anonymity` value `/export` advertises), and the `INTERNAL_*_HANDLER_URL` vars point at
@@ -53,11 +53,23 @@ gcloud run services describe common-trails-api-prod --region=europe-west1 \
 d['spec']['template']['spec']['containers'][0]['env']]"
 ```
 
+**Migrations** run when a container starts (`backend/start-web.sh`: `alembic upgrade
+head`, 5 tries, then the start fails and the previous revision keeps serving).
+**Rolling back**: revert by PR, or, faster, `scripts/deploy-prod.sh <older sha>` from a
+machine logged in to GCP (its image is still in Artifact Registry). **Never use the `tag`
+input of the `deploy-gcp.yml` workflow for that**: it rebuilds the current code and pushes
+it over the older image. The schema is not rolled back: an older image that finds a newer
+schema skips the migrations and starts. Hence the rule of dropping columns or tables only in a
+later deploy than the code that used them.
+
 ## 2. Every Cloud Run Job is synced to the SAME image as the service
 
 `deploy-prod.sh` updates the image of **all 3** live jobs (`JOBS=(…)` —
-build-pmtiles, ingest-pending-archives, resync-reminder) and asserts their memory, env and
-secrets (`job_memory_for` / `job_env_for` / `job_secrets_for`). The seven
+build-pmtiles, ingest-pending-archives, resync-reminder) and asserts their memory, maximum
+duration, env and secrets (`job_memory_for` / `job_timeout_for` / `job_env_for` /
+`job_secrets_for`), the scheduler's right to start them (`job_scheduler_invoker_for`),
+and two schedules: `build-pmtiles` on Saturday at 11:00 Paris, `resync-reminder`
+daily at 9:00 Paris (`assert_schedule`; the drain's scheduler is not asserted). The seven
 matched-era jobs (import-osm, group-edges-osm, rebuild-heatmap,
 rebuild-heat-agg, verify-heat-agg, migrate-edge-clustering,
 recompute-elevation-gain) were removed from the list at the raw-trace pivot,
@@ -75,11 +87,14 @@ by the deploy; the scheduler keeps its historical `-monthly-` name) and sends wh
 is due (`app/services/reminders.py`). The one to accounts without any ride goes
 once to each, at most 50 a day (the login links share the mail provider's daily
 quota). To stop it: `FIRST_UPLOAD_REMINDER=false` in `job_env_for`, then deploy.
-To see how many of each are due, without sending anything:
+The same run then erases the expired login links and the itineraries deleted more
+than 30 days ago (`app/services/retention.py`), and asks the worker again for the
+private "Ma heatmap" files left out of date (`my_heatmap_files.schedule_overdue`).
+To see how many of each are due, without sending or deleting anything:
 
 ```bash
 gcloud run jobs execute common-trails-resync-reminder-prod --region=europe-west1 \
-  --account=paleclercq@gmail.com --project=common-trails --wait \
+  --account=<common-trails account> --project=common-trails --wait \
   --args="-m,app.jobs.resync_reminder,--dry-run"
 ```
 
@@ -115,12 +130,18 @@ The job runs on db-f1-micro; its memory is asserted at **8Gi** by
 `deploy-prod.sh` (`job_memory_for`) because the export runs in a child process
 (`_run_raw_export`, `HEATMAP_EXPORT_ISOLATED`) and shares one cgroup with the
 tmpfs intermediates and tippecanoe. Lowering it there silently reverts any
-out-of-band bump on the next deploy. Manual run + verification:
+out-of-band bump on the next deploy. Its maximum duration is asserted at
+**90 min** (`job_timeout_for`; a build took 47 to 49 min in December 2026, before
+the trace network was added). The trace network used by the route planner is built
+in the same run, in its own child process, before the pointer is published; if it
+fails, the heatmap is still published. Manual run + verification:
 [`runbooks/heatmap-rebuild.md`](runbooks/heatmap-rebuild.md).
 
 Anything on a **request or cron hot path** must stay bounded
-(`statement_timeout`, bbox filters); the `/admin` stats are bounded + fail-soft
-(`ADMIN_STAT_TIMEOUT_MS`, degrade to `-1` rather than dropping the connection).
+(bbox filters, `LIMIT`; `/readyz` sets its own `statement_timeout`,
+`READYZ_STATEMENT_TIMEOUT_MS`). On `/admin`, the freshness, heatmap and
+database-size figures are fail-soft one by one: a failed one shows as empty instead
+of breaking the page (`backend/app/api/admin.py`).
 
 ## 5. Terraform is retired — do NOT `apply`
 
@@ -146,8 +167,8 @@ depend on are current:
   file — not a live query. Verify after a rebuild:
 
   ```bash
-  curl -s https://storage.googleapis.com/common-trails-heatmap-prod/stats.json | python3 -m json.tool
-  # expect contributors / activities / network_km to match the live heatmap
+  curl -s https://chemins-communs.fr/tiles/stats.json | python3 -m json.tool
+  # expect contributors / traces / km to match the live heatmap
   ```
 
 - **`heatmap_metrics` daily snapshot (#447).** Migration `0058_heatmap_metrics`
@@ -190,11 +211,12 @@ The CLI resolves the identifier by email, prints the resolved user + the
 `is_admin` before/after, is idempotent, and errors clearly on no-match. Source:
 `backend/app/cli/promote_admin.py`.
 
-**What /admin gives you.** `GET /admin/users` (per-user traces / per-sport)
-and `GET /admin/heatmap-metrics` — the latter serves current
+**What /admin gives you.** `GET /admin/dashboard`, `/admin/users` (per-user
+traces / per-sport), `/admin/activities/recent`, `/admin/routes/recent`,
+`/admin/jobs/recent`, `/admin/archives` (+ `POST /admin/archives/{id}/requeue` to
+retry one) and `/admin/heatmap-metrics` — the last one serves current
 freshness (`_heatmap_freshness`) plus the last-N `heatmap_metrics` series that
-render the dashboard's freshness panel + heatmap-size evolution chart. All reads
-are bounded/fail-soft (never full-scan raw `heat_edges` on the request path).
+render the dashboard's freshness panel + heatmap-size evolution chart.
 
 ## 8. Microservice split — light WEB (512Mi) + heavy WORKER (2Gi)
 
@@ -202,7 +224,7 @@ Since 2026-07-13 prod runs **two Cloud Run services from the SAME image**:
 
 | Service | Memory | Scale | Serves |
 |---|---|---|---|
-| `common-trails-api-prod` (WEB) | **512Mi** | min=1 (warm), max=1 | static frontend + light API (auth, `/imports` init/complete, heatmap/export reads, `me_activities`) |
+| `common-trails-api-prod` (WEB) | **512Mi** | min=1 (warm), max=1 | static frontend + light API (auth, `/imports` init/complete, heatmap/export reads, `me_activities`, the public heatmap files relayed on `/tiles`) |
 | `common-trails-worker-prod` (WORKER) | **2Gi** | min=0 (scale-to-zero), max=1 | the Cloud Tasks handlers: `POST /internal/artefacts/rebuild` (fires one run of the `build-pmtiles` job, 8Gi — the worker never builds the community map) and `POST /internal/my-heatmap/rebuild` (per-user private PMTiles) |
 
 **Why.** The 2Gi + heavy CPU were forced by the in-request `/internal/*`
@@ -261,7 +283,8 @@ curl -s -o /dev/null -w '%{http_code}\n' "$W/readyz"                      # work
 curl -fsS -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$W/readyz"  # → 200 (your account needs run.invoker; --audiences only works for a service account)
 
 # 2. The Cloud Tasks handlers land on the WORKER, not the web.
-#    Upload a file, wait ~5 min, then:
+#    Drop a dated GPX on /map (POST /gpx/upload; the upload page starts the build
+#    job directly instead), wait ~5 min, then:
 gcloud run services logs read common-trails-worker-prod --region=europe-west1 --limit=50 \
   | grep -E 'artefacts/rebuild|artefact-rebuild|my-heatmap/rebuild'   # expect handler logs HERE
 gcloud run services logs read common-trails-api-prod    --region=europe-west1 --limit=50 \
@@ -295,6 +318,6 @@ cold start. The WORKER stays min=0 (scale-to-zero is the whole point).
 
 ## Account
 
-Deploy only as a **common-trails** deployer identity (`paleclercq@gmail.com` /
-project `common-trails`) — never the `okeiro` account. The script prints the
-active account + project in its pre-flight for a visual check.
+Deploy only as a **common-trails** deployer identity (project `common-trails`),
+never a work account. The script prints the active account + project in its
+pre-flight for a visual check; `make gcp-precheck` checks the expected one.

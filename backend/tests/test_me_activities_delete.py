@@ -159,6 +159,39 @@ class TestDeleteActivity:
         assert resp.status_code == 204
         fake.assert_called_once()
 
+    def test_deletions_share_the_windowed_rebuild_task(self, client, auth_headers):
+        """Each deletion used to start its own build (about an hour each). They
+        now go through the same windowed task as the uploads; the direct job is
+        only the way out when no task could be created."""
+        from unittest.mock import MagicMock, patch
+
+        direct = MagicMock(return_value=True)
+        for outcome, direct_calls in (("queued", 0), ("failed", 1)):
+            task = MagicMock(return_value=outcome)
+            direct.reset_mock()
+            lon0, lat0 = _unique_start()
+            activity_id = _upload(client, auth_headers, f"Del Window {outcome}", lon0, lat0)
+            with (
+                patch("app.services.cloud_tasks.request_community_rebuild", task),
+                patch("app.services.run_jobs.trigger_build_pmtiles_job", direct),
+            ):
+                resp = client.delete(f"/me/activities/{activity_id}", headers=auth_headers)
+            assert resp.status_code == 204
+            task.assert_called_once()
+            assert direct.call_count == direct_calls
+
+    def test_personal_only_deletion_does_not_trigger_rebuild(self, client, auth_headers):
+        """A ride that never was on the community map: nothing to rebuild."""
+        from unittest.mock import MagicMock, patch
+
+        lon0, lat0 = _unique_start()
+        activity_id = _upload(client, auth_headers, "Del Personal", lon0, lat0, contribute=False)
+        fake = MagicMock(return_value=True)
+        with patch("app.services.run_jobs.trigger_build_pmtiles_job", fake):
+            resp = client.delete(f"/me/activities/{activity_id}", headers=auth_headers)
+        assert resp.status_code == 204
+        fake.assert_not_called()
+
     def test_noop_delete_does_not_trigger_rebuild(self, client, auth_headers):
         """A 404 (nothing deleted) must NOT fire a rebuild — the trigger sits
         after the ownership/existence guard."""

@@ -11,7 +11,7 @@ Written at ingest; pre-existing rows are filled by the one-shot, idempotent
 ``python -m app.cli.backfill_display_geojson``. A NULL cache is safe: the
 endpoint serves the pre-cache full-precision geometry (heavier, never wrong).
 
-TRACE INTEGRITY (Crouzet): geometry_geojson is untouched — this is a derived,
+TRACE INTEGRITY: geometry_geojson is untouched — this is a derived,
 display-only cache; deleting the row deletes the cache with it (GDPR).
 ``/me/activities/{id}`` keeps serving full precision.
 

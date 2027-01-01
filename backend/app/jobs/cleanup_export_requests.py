@@ -17,6 +17,8 @@ import logging
 
 from sqlalchemy import text as sa_text
 
+from app.sentry_scrub import init_sentry_from_env
+
 log = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -48,4 +50,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    init_sentry_from_env()
     main()

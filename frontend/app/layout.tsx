@@ -8,7 +8,7 @@ import './globals.css';
 
 // Mirrors the hero tagline (home.hero.tagline) — the crawler/link-preview copy
 // must sell the same positioning as the page itself.
-const SITE_DESCRIPTION = 'La heatmap communautaire du vélo : plus un chemin est roulé, plus il brille. De quoi tracer de vrais parcours. Open source, données ODbL.';
+const SITE_DESCRIPTION = 'La heatmap communautaire du vélo : plus un chemin est roulé, plus il brille. Pose un départ et une arrivée, elle te propose un parcours. Open source, données ODbL.';
 
 export const metadata: Metadata = {
   title: {

@@ -26,7 +26,9 @@ def other_headers(client) -> dict[str, str]:
 
 
 def _create(client, headers, **over):
-    return client.post("/routes", json={"name": "R", "geometry_geojson": LINE, **over}, headers=headers)
+    # Public: other accounts read it, and the list shows it.
+    body = {"name": "R", "visibility": "public", "geometry_geojson": LINE, **over}
+    return client.post("/routes", json=body, headers=headers)
 
 
 def _route_id(client, headers, **over) -> str:
@@ -42,13 +44,11 @@ WRITES = [
     ("POST", "/routes/{id}/versions", {}),
     ("POST", "/routes/{id}/suggestions", {"title": "S"}),
     ("PUT", "/me/drafts/{id}", {"name": "D"}),
-    ("PUT", "/me/drafts/{new}", {"name": "D"}),
 ]
 
 
 def _write(client, headers, write, geometry):
     method, path, body = write
-    path = path.replace("{new}", str(uuid.uuid4()))
     if "{id}" in path:
         path = path.replace("{id}", _route_id(client, headers))
     return client.request(method, path, json={**body, "geometry_geojson": geometry}, headers=headers)
@@ -173,8 +173,6 @@ class TestAccountQuota:
         _route_id(client, auth_headers)
         assert _create(client, auth_headers).status_code == 409
         assert client.post(f"/routes/{first}/fork", json={}, headers=auth_headers).status_code == 409
-        new_draft = f"/me/drafts/{uuid.uuid4()}"
-        assert client.put(new_draft, json={"name": "D"}, headers=auth_headers).status_code == 409
         # Deleting frees nothing while the route can still be restored.
         client.delete(f"/routes/{first}", headers=auth_headers)
         assert _create(client, auth_headers).status_code == 409

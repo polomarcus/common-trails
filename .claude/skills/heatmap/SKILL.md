@@ -1,12 +1,12 @@
 ---
 name: heatmap
-description: Community heatmap + ingestion brain for Common Trails (state of 2026-11-17). Use for ANY work or question on the import path (GPX/FIT upload, Strava/Garmin archive drain, sport classification, sport_is_default, Garmin Connect summary, the one-shot off-road backfill), the raw-trace build (raw_trace_display.py → build_pmtiles.py → tippecanoe → PMTiles + pointer on tiles.chemins-communs.fr), the frontend heatmap layers (community-heatmap-layers.ts / init-map-layers.ts), "Ma heatmap", and prod diagnostics ("why is my ride not on the map", "the counts / colours look wrong", "the map is stale", manual rebuild, read-only Python against prod).
+description: Community heatmap + ingestion brain for Common Trails (state of 2026-12-30). Use for ANY work or question on the import path (GPX/FIT/TCX upload, Strava/Garmin archive drain, sport classification, sport_is_default, Garmin Connect summary, the one-shot off-road backfill), the raw-trace build (raw_trace_display.py → build_pmtiles.py → tippecanoe → PMTiles + pointer on chemins-communs.fr/tiles, plus the trace network file), the frontend heatmap layers (community-heatmap-layers.ts / init-map-layers.ts), "Ma heatmap", and prod diagnostics ("why is my ride not on the map", "the counts / colours look wrong", "the map is stale", manual rebuild, read-only Python against prod).
 ---
 
 # Heatmap / ingestion — the brain
 
-Read the code before trusting this file: it was checked against `main` @ 30ba0716
-(2026-11-17). If they disagree, the code wins — then fix this skill.
+Read the code before trusting this file: it was checked against `1c3d94a2`
+(2026-12-30). If they disagree, the code wins — then fix this skill.
 
 ## State in five lines
 
@@ -18,7 +18,7 @@ Read the code before trusting this file: it was checked against `main` @ 30ba071
   → tippecanoe → GCS bucket `common-trails-heatmap-prod`, served at
   `https://chemins-communs.fr/tiles` — relayed first-party by the web service
   (`app/api/public_tiles.py`; legacy host `tiles.chemins-communs.fr` mapped to the same
-  service; no load balancer since 2026-12; bodies > 16 MiB → 302 to storage.googleapis.com) (immutable snapshot + `heatmap-display.json` pointer).
+  service; no load balancer, no CDN; bodies > 16 MiB → 302 to storage.googleapis.com) (immutable snapshot + `heatmap-display.json` pointer).
 - Privacy = provenance + consent + date gate, **radial endpoint masking**
   (`TRACE_MASK_METERS`=200), per-cell distinct-user floor `HEATMAP_MIN_USERS` (=1 in the beta).
 - Frontend: thin single-hue lines only (#86), local per-point counts and
@@ -43,15 +43,16 @@ accepting less anonymity.
 ## Pipeline map
 
 ```
-/imports/files (1 trace/request, GPX/FIT/TCX/zip) ───┐
-/gpx/upload ────────────────────────────────────────┤→ ingest.ingest_activity → activities
-/imports/strava-archive/init → signed PUT to UPLOADS_BUCKET → /complete
+/imports/files (1 file/request: .gpx/.fit/.tcx, each also .gz, or a small .zip) ─┐
+/gpx/upload (a .gpx dropped on /map, sport required) ───────────────────────────┤→ ingest.ingest_activity → activities
+/imports/strava-archive/init → resumable session (or one signed PUT) to UPLOADS_BUCKET → /complete
    → job common-trails-ingest-pending-archives-prod (jobs/ingest_pending_archives.py)
      → per member: parse → sport cascade → ingest_activity ──────────────────→ activities
 build (job common-trails-build-pmtiles-prod only — the worker route just fires it):
    activities (eligible) → raw_trace_display.export_raw_geojson (2 streaming passes)
    → tippecanoe (layers trails + heat_points) → snapshot + pointer CAS → chemins-communs.fr/tiles
-   + geojsonl(.gz, also per sport) + raster XYZ pyramid (calque) + stats.json + heatmap_metrics row
+   + trace network (.bin, itineraries) + geojsonl(.gz, also per sport) + raster XYZ pyramid (calque)
+   + stats.json + heatmap_metrics row
 frontend: cdn-cache.ts resolves pointer → pmtiles:// source `community-trails`
    → community-heatmap-layers.ts specs, wired by init-map-layers.ts (/map) and app/page.tsx (hero)
 ```
@@ -92,8 +93,19 @@ frontend: cdn-cache.ts resolves pointer → pmtiles:// source `community-trails`
   Connect name replaces "Cycling"; out-of-scope Connect type (indoor, virtual,
   swim…) skips the activity. Wired in the drain and `cli/founder_import.py`, NOT in
   `/imports/files`. No backfill of already-imported rides.
+- **Loose files** (`api/imports.py`, `services/trace_files.py`): `sport` is OPTIONAL — without
+  it, a file that does not say its sport is skipped (`unknown_sport`). Limits: 50 MB per
+  request, 25 MB per trace once gunzipped (`MAX_GPX_SIZE_BYTES`), 200 requests/h/user. Skip reasons are stable
+  codes shown to the rider: `duplicate`, `out_of_scope`, `unknown_sport`, `no_track`,
+  `planned_route`, `several_activities`, `unreadable`, `too_dense`, `server_error`.
+  A folder dropped unzipped is zipped in the browser (`frontend/lib/folder-zip.ts`) and
+  takes the archive path. Batch end → recap email for a first contribution or a large
+  batch (`services/import_recap.py`).
 - **Skipped on purpose**: FIT virtual/indoor (`fit_parser.py`: `virtual_activity`,
   `indoor_*`, Zwift-like manufacturers), Strava export `routes/` folder, unknown types.
+- **Drain** (`jobs/ingest_pending_archives.py`): one streaming pass, adaptive pacing (sleep =
+  the previous member's ingest time × `DRAIN_PACE_RATIO`, 1 s at most), 5 attempts per
+  archive, 120 s `statement_timeout`; start email, then done email.
 - **Trace integrity**: stored coordinates are verbatim. Masking,
   densify, glitch guards, smoothing are display-time only. Derived caches:
   `activities.display_coords` (compact post-clip polyline for the build,
@@ -148,14 +160,14 @@ frontend: cdn-cache.ts resolves pointer → pmtiles:// source `community-trails`
     (`/admin` freshness). Empty corpus → tippecanoe skipped, published tiles untouched.
 11. **Trace network** (itineraries; `HEATMAP_TRACE_NETWORK`, on by default): pass 2 also
     writes the masked, gated sub-runs to a temporary file (`trace_network.NetworkRunWriter`:
-    ride and contributor RANKS, never published nor logged); after tippecanoe, a second
-    child process melts them into a graph (`jobs/build_trace_network.py`) → immutable
-    `trace-network-v<H>-<sha8>.bin`, announced by the pointer's `network_url` (this
-    build's or absent), pruned with the old snapshots. It must NEVER block the heatmap:
-    failures log `trace network: …` as errors. A link exists only where somebody rode
-    from one node to the next: never infer a junction from two crossing traces. Changing
-    the fusion or the format = regenerate `e2e/fixtures/trace-network.bin`
-    (`python -m scripts.make_trace_network_fixture`) and check the browser reader.
+    ride and contributor RANKS, never published nor logged; given up past
+    `MAX_RUNS_BYTES`, 400 MiB); after tippecanoe, a second child process melts them into a
+    graph (`jobs/build_trace_network.py`, stopped at 4 GiB of memory or 8 min) → immutable
+    `trace-network-v<H>-<sha8>.bin`, uploaded before the pointer and announced by its
+    `network_url` (this build's or absent), pruned with the old snapshots. It must NEVER
+    block the heatmap: failures log `trace network: …` as errors. First prod build
+    (2026-12-30): 88,000 km → 2.9 M nodes, 3.0 M links, 12.6 MB, 2 min 20 s. Fusion rules, file format,
+    fixture to regenerate and everything on the browser side: skill `itineraires`.
 
 Env knobs that change the render (all read at build time, defaults in code):
 `HEATMAP_MIN_USERS` 1 · `TRACE_MASK_METERS` 200 · `HEATMAP_RAW_BBOX` off (prod Europe)
@@ -186,7 +198,8 @@ by `/export/heatmap` only).
   re-pings at most every `DRAIN_PMTILES_REPING_S` (1800 s), flushes at batch end.
 - Safety net: scheduler `common-trails-rebuild-pmtiles-daily-prod` — despite the
   name, **weekly, Saturday 11:00 Europe/Paris** (asserted by deploy-prod.sh).
-- Overlapping builds are safe (CAS). A full build takes ~30–40 min.
+- Overlapping builds are safe (CAS). A full build took 56 min on 2026-12-30
+  (map and network published after 42, then the calque tiles and stats); the job is cut at 90 min (`job_timeout_for`, deploy-prod.sh).
 - Local dev: uploads do NOT rebuild (`request_community_rebuild` returns `inline`
   and does nothing; the in-process timer in `ingest.py` only fires after DFCI
   stores). Run `make pmtiles`.
@@ -207,14 +220,18 @@ by `/export/heatmap` only).
   with `pass_count` from z15 (melts bundles of near-parallel traces, capped at the
   thinnest width). Home hero = `HERO_HEATMAP` (lighter).
 - Tooltip (`init-map-layers.ts`): passes AND contributors from the SAME feature
-  (busiest under the cursor), never two independent maxima.
+  (busiest under the cursor), never two independent maxima. A click (or a tap) opens the
+  counts too, except on one of the rider's own traces, which it selects; the card closes
+  when the map moves. While a route is being drawn (`drawingRef`), every one of these
+  handlers is off: clicks belong to the drawing.
+- `lib/maplibre.ts` is the only way to load maplibre-gl (6.x: ES modules, own worker URL).
 - Sport chip: `applyCommunityHeatSportFilter` (offroad → mtb+offroad+gravel), same
   helper for / and /map.
 - Basemap: IGN Plan v2 desaturated (`raster-saturation -0.75`, `basemap-styles.ts`);
   public routes from z10.
 - URL: `cdn-cache.ts` → stable `NEXT_PUBLIC_HEATMAP_URL` first, then the pointer's
-  immutable `latest_url` (5-min bucketed fetch). Unset in a prod build = no heatmap
-  (manual builds need the `NEXT_PUBLIC_*` env).
+  immutable `latest_url` (`?t=` changes every 5 min; the pointer itself is `no-store`).
+  Unset in a prod build = no heatmap (manual builds need the `NEXT_PUBLIC_*` env).
 
 ## "Ma heatmap" (personal, private)
 
@@ -224,7 +241,10 @@ CDN), served by the authenticated range proxy `/me/heatmap/*`
 (`api/me_heatmap.py`, `services/my_heatmap_files.py`), rebuilt via Cloud Tasks →
 worker `/internal/my-heatmap/rebuild`; fallback `GET /me/activities`. Share links
 `/s/…` (`shared_heatmap.py`, masked). On for every account since 2026-11-11
-(`MY_HEATMAP_FILES_ENABLED`). Design: `docs/ma-heatmap-fichier-prive.md`.
+(`MY_HEATMAP_FILES_ENABLED`). One version stored per user: the replaced one may draw
+a deleted ride, so it is erased at once, and an open map follows to the current one.
+The daily `resync-reminder` job asks again for files left out of date. Design:
+`docs/ma-heatmap-fichier-prive.md`.
 
 ## Off-road backfill (one-shot, done 2026-11-17: 1,025 rides)
 
@@ -253,13 +273,14 @@ Always `--account=paleclercq@gmail.com --project=common-trails`; never
 `gcloud config set` (the machine's default gcloud configuration is another account).
 
 - **Pointer / freshness**: `curl -s https://chemins-communs.fr/tiles/heatmap-display.json`
-  (`snapshot_started_at`, `captured_at`, `latest_url`, `k_anonymity`).
+  (`snapshot_started_at`, `captured_at`, `latest_url`, `network_url`, `k_anonymity`).
 - **Manual rebuild** (a prod action — only when asked):
   `gcloud run jobs execute common-trails-build-pmtiles-prod --region=europe-west1 --account=paleclercq@gmail.com --project=common-trails --wait`.
   Don't pass env overrides: deploy re-asserts them. OOM → memory comes from
   `job_memory_for` in deploy-prod.sh, not a hand bump.
-- **Read-only Python against prod** (the ingest job has the image, DB secret and
-  `command: python`; overriding `--args` for one execution changes nothing on the job):
+- **Read-only Python against prod** (only when asked, `SELECT` only: this job can write to
+  the database. It has the image, DB secret and `command: python`; overriding `--args`
+  for one execution changes nothing on the job):
   ```bash
   gcloud run jobs execute common-trails-ingest-pending-archives-prod --region=europe-west1 \
     --account=paleclercq@gmail.com --project=common-trails --wait \
@@ -276,7 +297,8 @@ Always `--account=paleclercq@gmail.com --project=common-trails`; never
   Rules: print COUNTS only, prefix every line, anonymise accounts (U1, U2… by volume),
   never print ids, emails, names or coordinates (logs are shared; the repo is public).
   `line_buffering` + final `sleep` or output is lost.
-- `/readyz` is the health probe (`/api/health/live` does not exist).
+- `/readyz` is the health probe, on the web service (`/api/health/live` does not exist).
+  The worker is private: 403 from outside is normal.
 
 ## Diagnostics
 
@@ -298,20 +320,20 @@ Always `--account=paleclercq@gmail.com --project=common-trails`; never
 
 ## Local
 
-- `make up`, then `make pmtiles` (builds in the backend container, writes
-  `frontend/public/heatmap-display.pmtiles` IN PLACE with `cat … >` — never
+- `make up`, then `make pmtiles` (builds in the backend container, writes `stats.json`,
+  `trace-network.bin` and `frontend/public/heatmap-display.pmtiles` IN PLACE with `cat … >` — never
   `docker cp`, the frontend bind mount keeps the old inode) + hard reload.
   `docker compose up --build frontend -d` after frontend code changes (`restart`
   keeps the old build). Shared stack = ports 8787/3787/5487: don't kill their
   listeners (com.docker.backend), don't `down -v` it under another session.
-- Backend tests need PostGIS: use the throwaway recipe in the `pr-workflow` skill.
-  Relevant suites: `test_raw_trace_*`, `test_directional_heatmap`,
+- Backend tests need PostGIS: `scripts/test-backend.sh tests/test_x.py` (throwaway
+  containers; `make test` = the whole suite). Relevant suites: `test_raw_trace_*`, `test_directional_heatmap`,
   `test_heat_points_continuity`, `test_trace_privacy_mask`, `test_pmtiles_pointer_cas`, `test_trace_network*`,
-  `test_provenance_separation`, `test_sport_*`, `test_garmin_connect_summary`,
+  `test_provenance_separation`, `test_sport_*`, `test_tcx_import`, `test_garmin_connect_summary`,
   `test_surface_inference`, `test_archive_*`, `test_drain_*`, `test_matched_pipeline_absent`
   (guards that the old pipeline stays gone). Frontend:
-  `frontend/lib/__tests__/community-heatmap-layers.test.ts`; e2e `e2e/tests/heatmap-*.spec.ts`
-  (fixture `e2e/fixtures/heatmap-display.pmtiles`).
+  `frontend/lib/__tests__/community-heatmap-layers.test.ts`; e2e `e2e/tests/heatmap-*.spec.ts`,
+  `home-hero-pmtiles.spec.ts` (fixture `e2e/fixtures/heatmap-display.pmtiles`).
 - Real export end-to-end, local only: `make e2e-import-real ARCHIVE=/path/export.zip`
   (throwaway containers, 8 GB like prod). Never commit `data/` exports or `activite_bug.gpx`.
 
@@ -329,19 +351,23 @@ on-demand MBTiles/KML/async export; WASM router + `.fgraph`;
 terraform (archived — never `apply`); Strava OAuth/webhook sync. Orphaned prod
 resources may still exist (Cloud Tasks queue `common-trails-heat-compute-prod`, old jobs).
 
-## Known quirks (as of 2026-11-17, not fixed)
+## Known quirks (as of 2026-12-30, not fixed)
 
 - The direct job triggers (`/imports/files` batch end, sport changes) are
   debounced IN MEMORY, per instance, leading edge (`BUILD_PMTILES_DEBOUNCE_S`,
   10 min): a second batch within 10 min of the first on the same instance gets no
-  rebuild of its own and waits for the next trigger or the weekly run. (The
-  `artefact-rebuild` task used a constant name until 2026-11-17; Cloud Tasks keeps
-  a run task's name reserved ~1 h, which silently swallowed later uploads — now
-  windowed, like `my-heatmap-{user}-{window}`.)
-- `aggregate_raw_for_export` has no caller left (exports are static artifacts).
-- `cloud_tasks.enqueue_export_build` has no caller and imports a
-  `process_export_build` that no longer exists (dead since the async export went).
-- The build emits z15 but the frontend source spec says `maxzoom: 14` (overzoom).
+  rebuild of its own and waits for the next trigger or the weekly run.
+- Never give a Cloud Task a constant name: a run task's name stays reserved ~1 h and
+  silently swallows later ones. Hence `artefact-rebuild-{window}` and
+  `my-heatmap-{user}-{window}`.
+- `DRAIN_PMTILES_REPING_S` (30 min) is now shorter than a build: a long drain starts
+  overlapping builds. Safe (CAS), only wasteful.
+- The CAS guards the pointer, the mutable copy and the prune. The geojsonl, the raster
+  pyramids and `stats.json` are last-writer-wins until the next build.
+- `GET /export/heatmap`: `generated_at` is the time of the request in prod (no local file);
+  use `version` / `captured_at`. `edge_count` is still read there but no build writes it.
+- The build emits z15 but the frontend source spec says `maxzoom: 14` (overzoom). z15 is
+  what the calques' on-request raster tiles (z15–20) are drawn from.
 
 ## Principles
 

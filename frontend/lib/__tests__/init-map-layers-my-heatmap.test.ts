@@ -1,5 +1,5 @@
 /**
- * "Ma heatmap" vs "Heatmap commune" (beta request, Thierry Crouzet): a rider
+ * "Ma heatmap" vs "Heatmap commune" (beta request): a rider
  * must be able to superpose HIS traces on the community heatmap and tell the
  * paths he rode from the paths others rode.
  *

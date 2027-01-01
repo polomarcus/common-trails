@@ -28,7 +28,7 @@ _This file contains critical rules and patterns that AI agents must follow when 
 - Python 3.13-slim
 - SQLAlchemy 2.0+ + GeoAlchemy2 + Alembic
 - bcrypt direct (no passlib — incompatible with Python 3.13)
-- python-jose[cryptography] for JWT
+- PyJWT for JWT (HS256)
 - httpx, shapely, gpxpy, pyproj
 - sentry-sdk[fastapi]
 - ruff for linting

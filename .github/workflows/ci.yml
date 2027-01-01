@@ -66,138 +66,19 @@ jobs:
     name: E2E tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # E2E is now a REQUIRED gate (2026-08-10). The suite was pruned to
-    # live-feature specs — frozen social (trips/collections/github) deleted,
-    # pre-pivot routing/MVT-display specs removed or quarantined (test.describe.skip
-    # + TODO), core-auth reworked to the magic-link flow. It now runs fast and
-    # green; latency/perf, prod-data and mouse-drag tests self-skip on CI.
+    # REQUIRED gate, both shards. The app is assembled as in production: the
+    # backend serves the built site (.github/actions/e2e-stack).
     continue-on-error: false
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
-
-    env:
-      TEST_MODE: "true"
-      API_URL: "http://localhost:8787"
-      BASE_URL: "http://localhost:3787"
-      NEXT_PUBLIC_API_URL: "http://localhost:8787"
-      NEXT_PUBLIC_MAP_OFFLINE: "true"
-      JWT_SECRET: "ci-test-secret"
-      POSTGRES_DB: "common_trails"
-      POSTGRES_USER: "postgres"
-      POSTGRES_PASSWORD: "postgres"
-
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      # ── Backend (needed for E2E API calls) ─────────────────────────────
-      - uses: ./.github/actions/backend-image
-
-      - name: Start docker compose (backend + db)
-        run: docker compose -f docker-compose.backend.yml up -d
-        env:
-          # "Ma heatmap" private file ON, stored in a directory inside the
-          # backend container (my-heatmap-private-file.spec.ts). E2E job only.
-          MY_HEATMAP_FILES_ENABLED: "true"
-          MY_HEATMAP_LOCAL_DIR: "/tmp/my-heatmap"
-
-      # ── Frontend build (parallel with Docker startup) ──────────────────
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: ./.github/actions/e2e-stack
         with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install frontend dependencies
-        run: npm ci
-        working-directory: frontend
-
-      - name: Build frontend
-        run: npm run build
-        working-directory: frontend
-        env:
-          NEXT_PUBLIC_API_URL: "http://localhost:8787"
-          NEXT_PUBLIC_MAP_OFFLINE: "true"
-          # Point the community heatmap PMTiles source at the fixture served by
-          # serve.py (same-origin), so the raw-PMTiles wiring is BUILT into the
-          # export. Without this, a prod build with NEXT_PUBLIC_HEATMAP_URL unset
-          # omits the source and every heatmap spec takes its graceful-skip branch
-          # (asserting nothing). The fixture is copied into out/ below.
-          NEXT_PUBLIC_HEATMAP_URL: "http://localhost:3787/heatmap-display.pmtiles"
-
-      # ── Serve the PMTiles fixture so the community source resolves ─────
-      - name: Stage heatmap PMTiles fixture into the export
-        run: cp e2e/fixtures/heatmap-display.pmtiles frontend/out/heatmap-display.pmtiles
-
-      # ── Wait for backend ───────────────────────────────────────────────
-      - name: Wait for API /healthz
-        run: |
-          for i in $(seq 1 30); do
-            if curl -sf http://localhost:8787/healthz > /dev/null 2>&1; then
-              echo "API is up!"
-              break
-            fi
-            echo "  attempt $i/30..."
-            sleep 3
-          done
-          curl -sf http://localhost:8787/healthz || (echo "API did not start" && exit 1)
-
-      - name: Wait for data loading
-        run: |
-          for i in $(seq 1 60); do
-            DONE=$(curl -sf http://localhost:8787/startup-status 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('done', False))" 2>/dev/null || echo "False")
-            if [ "$DONE" = "True" ]; then echo "Data loaded!"; break; fi
-            echo "  attempt $i/60..."
-            sleep 2
-          done
-
-      # ── Start frontend server ──────────────────────────────────────────
-      - name: Start frontend server
-        run: |
-          python3 serve.py out 3787 &
-          for i in $(seq 1 20); do
-            if curl -sf http://localhost:3787 > /dev/null 2>&1; then
-              echo "Frontend is up!"
-              break
-            fi
-            sleep 3
-          done
-          curl -sf http://localhost:3787 || (echo "Frontend did not start" && exit 1)
-        working-directory: frontend
-
-      # ── Playwright ─────────────────────────────────────────────────────
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('e2e/package-lock.json') }}
-          restore-keys: |
-            playwright-${{ runner.os }}-
-
-      - name: Install Playwright deps
-        # `--with-deps` runs an `apt-get install` of system libraries/fonts. On
-        # 2026-11-11 the runners' apt mirror (azure.archive.ubuntu.com) stopped
-        # resolving for hours and EVERY PR's E2E died here, before a single
-        # test ran. Retry it once, then fall back to the browser alone: the
-        # ubuntu-24.04 image already ships the libraries Chromium needs (the
-        # apt step mostly adds fonts), so the suite still runs.
-        run: |
-          npm ci
-          # 2 × 150 s at most: the job has a 20 min budget and the fallback must
-          # still have time to run when apt HANGS instead of failing fast.
-          for attempt in 1 2; do
-            if timeout 150 npx playwright install --with-deps chromium; then
-              exit 0
-            fi
-            echo "::warning::playwright install --with-deps failed (attempt $attempt)"
-            sleep 15
-          done
-          echo "::warning::system deps could not be installed (apt mirror unreachable?) — installing the browser only"
-          npx playwright install chromium
-        working-directory: e2e
+          browser: chromium
 
       - name: Run Playwright tests (shard ${{ matrix.shard }}/2)
         run: |
@@ -213,19 +94,8 @@ jobs:
           echo "::notice::Playwright tests shard ${{ matrix.shard }}: $(($(date +%s) - START))s"
         working-directory: e2e
         env:
-          API_URL: "http://localhost:8787"
-          BASE_URL: "http://localhost:3787"
           CI: "true"
           NODE_OPTIONS: "--max-old-space-size=4096"
-          # archive-import-synthetic.spec.ts runs the REAL archive drain job
-          # on the compose backend after its dropzone upload (CI-only: the
-          # spec stops at upload completion when this is unset, so a local
-          # run never drains someone's dev queue).
-          E2E_ARCHIVE_DRAIN_CMD: "docker compose -f ../docker-compose.backend.yml exec -T backend python -m app.jobs.ingest_pending_archives --pace 0"
-          # my-heatmap-private-file.spec.ts builds ONE user's private PMTiles
-          # with the real CLI (in TEST_MODE nothing schedules it), then loads
-          # /map. The spec appends `--user-id <id>`. Unset locally → skipped.
-          E2E_MY_HEATMAP_BUILD_CMD: "docker compose -f ../docker-compose.backend.yml exec -T backend python -m app.cli.my_heatmap_files backfill"
 
       - name: Dump backend logs on failure
         if: failure()
@@ -236,6 +106,43 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report-shard-${{ matrix.shard }}
+          path: e2e/playwright-report/
+          retention-days: 7
+
+      - name: Stop docker compose
+        if: always()
+        run: docker compose -f docker-compose.backend.yml down -v
+
+  # The engine of Safari, on the journeys an iPhone makes. It blocks nothing: this is
+  # WebKit on Linux, and a difference here is to be looked at, not to stop a merge.
+  e2e-webkit:
+    name: E2E WebKit (non-blocking)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/e2e-stack
+        with:
+          browser: webkit
+
+      - name: Run Playwright tests (WebKit)
+        run: npx playwright test -c playwright.webkit.config.ts
+        working-directory: e2e
+        env:
+          CI: "true"
+          NODE_OPTIONS: "--max-old-space-size=4096"
+
+      - name: Dump backend logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.backend.yml logs backend --tail=100
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-webkit
           path: e2e/playwright-report/
           retention-days: 7
 

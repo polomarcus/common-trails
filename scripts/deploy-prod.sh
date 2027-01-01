@@ -181,7 +181,7 @@ IMAGE="${REPO}/api:${IMAGE_TAG}"
 JOBS=(
   "common-trails-build-pmtiles-${ENV}"          # heatmap-display.pmtiles from RAW activities (raw-trace pivot)
   "common-trails-ingest-pending-archives-${ENV}" # drain uploaded archives (signed-URL flow) → manual_upload activities
-  "common-trails-resync-reminder-${ENV}"        # daily: the reminder emails that are due (archive, first upload, yearly re-sync)
+  "common-trails-resync-reminder-${ENV}"        # daily: the reminder emails that are due (archive, first upload, yearly re-sync), then the erasure of expired login links and of routes deleted over 30 days ago, and the private map files left out of date
 )
 
 # ── The COMPLETE, authoritative non-secret env set ───────────────────────────
@@ -601,7 +601,7 @@ echo "   ✓ ${WORKER_SERVICE} is private (no allUsers invoker)"
 # script's shebang resolves to whatever `env bash` finds — and macOS system
 # bash is 3.2, which has no associative arrays. Echoes the comma-separated
 # KEY=VALUE list to merge for $1, or empty for a job that carries no app env.
-# Per-user "Ma heatmap" rebuild wiring for the INGESTING jobs (same values as
+# Per-user "Ma heatmap" rebuild wiring for the jobs that ask for one (same values as
 # the env-file; the allow-list uses ';' — ',' is --update-env-vars' separator).
 # Empty while the flag is OFF: the jobs' env stays exactly as before.
 MY_HEATMAP_JOB_ENV=",GCP_PROJECT=${PROJECT},MY_HEATMAP_FILES_ENABLED=${MY_HEATMAP_FILES_ENABLED},MY_HEATMAP_FILES_USERS=${MY_HEATMAP_FILES_USERS//,/;},MY_HEATMAP_BUCKET=${MY_HEATMAP_BUCKET_NAME},CLOUD_TASKS_ARTEFACT_QUEUE=common-trails-artefact-rebuild-${ENV},CLOUD_TASKS_LOCATION=${REGION},CLOUD_TASKS_INVOKER_SA=${TASKS_INVOKER_SA},INTERNAL_MY_HEATMAP_HANDLER_URL=${WORKER_RUN_URL}/internal/my-heatmap/rebuild"
@@ -630,8 +630,9 @@ job_env_for() {
     # FIRST_UPLOAD_REMINDER: the one email to confirmed accounts without any ride.
     # On since 2026-12-30 (Paul). Once per account, 50 a day at most; "false" stops
     # it. Who is due: run the job with `--dry-run` (docs/prod-deploy.md).
+    # + MY_HEATMAP_JOB_ENV: it catches up on the "Ma heatmap" files left out of date.
     "common-trails-resync-reminder-${ENV}")
-      echo "EMAIL_FROM=Chemins Communs <no-reply@chemins-communs.fr>,FIRST_UPLOAD_REMINDER=true" ;;
+      echo "EMAIL_FROM=Chemins Communs <no-reply@chemins-communs.fr>,FIRST_UPLOAD_REMINDER=true${MY_HEATMAP_JOB_ENV}" ;;
     # The PMTiles builder MUST carry the raw-display knobs — the env-vars-file
     # above only reaches the SERVICES, and this JOB is what actually writes
     # heatmap-display.pmtiles to GCS. Same values as the service block.
@@ -706,15 +707,15 @@ job_timeout_for() {
 job_secrets_for() {
   case "$1" in
     "common-trails-ingest-pending-archives-${ENV}")
-      # RESEND for the "traces on the map" email; SENTRY_DSN so the drain's
-      # capture_exception calls actually report (else silent no-op).
+      # RESEND for the "traces on the map" email. SENTRY_DSN: every job reports
+      # its crash and its ERROR lines (init_sentry_from_env).
       echo "RESEND_API_KEY=RESEND_API_KEY:latest,SENTRY_DSN=SENTRY_DSN:latest" ;;
     "common-trails-build-pmtiles-${ENV}")
       echo "SENTRY_DSN=SENTRY_DSN:latest" ;;
     # The re-sync reminder emailer sends via Resend → needs the key (else every
     # send logs "RESEND_API_KEY unset" and no mail goes out, like the drain bug).
     "common-trails-resync-reminder-${ENV}")
-      echo "RESEND_API_KEY=RESEND_API_KEY:latest" ;;
+      echo "RESEND_API_KEY=RESEND_API_KEY:latest,SENTRY_DSN=SENTRY_DSN:latest" ;;
     *)
       echo "" ;;
   esac

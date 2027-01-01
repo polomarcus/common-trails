@@ -55,7 +55,7 @@ def _display_coords_pair(geometry_geojson, source, contribute_heatmap):
 def _display_geojson(geometry_geojson):
     """Compact display geometry for the personal map (``activities.display_geojson``,
     migration 0067) — ALL rows (every activity is drawn on "Ma heatmap").
-    Derived cache, never the source of truth (Crouzet). Best-effort: a failure
+    Derived cache, never the source of truth. Best-effort: a failure
     here must never fail an ingest — /me/activities recomputes on the fly when
     the cache is NULL."""
     try:
@@ -279,7 +279,7 @@ _DENSIFY_GPS_BREAK_M = 500.0
 # transfer between two rides, and bridging it would paint fake heat along a
 # line nobody rode.
 #
-# Trace integrity (Crouzet): this only shapes the densified coord list used
+# Trace integrity: this only shapes the densified coord list used
 # for display / privacy masking. The stored ``geometry_geojson`` is untouched.
 _DENSIFY_MAX_BRIDGE_M = 2500.0
 
@@ -523,7 +523,7 @@ def _promote_activity_to_community(
       pre-existing Strava twin was opted OUT while the manual upload intends
       IN, the promoted ride would otherwise never reach the community.
 
-    This is not a Crouzet violation (invariant #1): the row's prior geometry
+    This does not break trace integrity: the row's prior geometry
     was a decoded Strava polyline placeholder, not a user GPX trace — we are
     upgrading TO the verbatim user trace at the user's explicit upload. The
     Strava ``provider`` / ``provider_activity_id`` linkage is left intact so
@@ -902,8 +902,8 @@ def count_user_map_activities(user_id: str, sport: str | None = None) -> int:
     streams its body, so ``total`` (emitted at the head of the JSON) must be
     known before the rows are iterated. An indexed COUNT on ``user_id`` is
     far cheaper than materialising the rows to len() them (the pre-fix code
-    loaded EVERY column of EVERY activity — 14k rows ≈ 0.4–1.4 GB for a real
-    beta user — into web RAM just to slice ``[-limit:]``).
+    loaded EVERY column of EVERY activity — over 10k rows ≈ 1 GB for a large
+    account — into web RAM just to slice ``[-limit:]``).
     """
     from sqlalchemy import func, select
 

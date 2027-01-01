@@ -66,6 +66,12 @@ export default function PrivacyPage() {
             <P>{t('privacy.oauthExplain')}</P>
             <P>{t('privacy.revokeAccess')}</P>
             <P>{t('privacy.noPassword')}</P>
+            <P><strong>{t('privacy.processorsTitle')}</strong></P>
+            <P>{t('privacy.processorsText')}</P>
+            <Ul>
+              <Li>{t('privacy.processorsResend')}</Li>
+              <Li>{t('privacy.processorsSentry')}</Li>
+            </Ul>
             <P><strong>{t('privacy.mapServicesTitle')}</strong></P>
             <P>{t('privacy.mapServicesText')}</P>
             <Ul>
@@ -93,6 +99,7 @@ export default function PrivacyPage() {
               <Li>{t('privacy.deleteAccount')}</Li>
             </Ul>
             <P>{t('privacy.heatmapRecalc')}</P>
+            <P>{t('privacy.deleteArchive')}</P>
           </Section>
 
           <Section title={t('privacy.cookiesTitle')}>

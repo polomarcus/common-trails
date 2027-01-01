@@ -8,7 +8,6 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import sentry_sdk
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -19,38 +18,11 @@ from app import config as _app_config
 from app.frontend_static import html_response, register_frontend
 from app.logging_config import setup_logging
 from app.rate_limit import limiter
+from app.sentry_scrub import init_sentry_from_env
 
 setup_logging()
 
-_sentry_dsn = os.environ.get("SENTRY_DSN", "")
-# Read version from pyproject.toml (set by release-please)
-try:
-    import importlib.metadata as _meta
-    _APP_VERSION = _meta.version("common-trails-backend")
-except Exception:
-    try:
-        import tomllib
-        _pyproject = Path(os.path.dirname(__file__)).parent / "pyproject.toml"
-        _APP_VERSION = tomllib.loads(_pyproject.read_text()).get("project", {}).get("version", "dev") if _pyproject.exists() else "dev"
-    except Exception:
-        _APP_VERSION = "dev"
-
-if _sentry_dsn:
-    from app.sentry_scrub import before_send, before_send_transaction
-    sentry_sdk.init(
-        dsn=_sentry_dsn,
-        release=_APP_VERSION,
-        traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.1")),
-        environment=os.environ.get("ENV", "production"),
-        enable_tracing=True,
-        send_default_pii=False,
-        # Strip raw lat/lon from URLs, transaction names, span names, and
-        # breadcrumb data. Without this, /routing?start_lat=...&start_lon=...
-        # query params end up in Sentry event payloads — a 4dp coord
-        # identifies an 11m square, often a user's home.
-        before_send=before_send,
-        before_send_transaction=before_send_transaction,
-    )
+init_sentry_from_env()
 
 logger = logging.getLogger(__name__)
 

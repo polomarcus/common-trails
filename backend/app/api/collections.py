@@ -143,7 +143,7 @@ def _annotation_dict(a: RouteAnnotation) -> dict:
 async def create_collection(
     body: CollectionCreate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> CollectionOut:
     c = RouteCollection(
         id=str(uuid.uuid4()),
@@ -161,7 +161,7 @@ async def create_collection(
 @router.get("/me/collections", response_model=list[CollectionOut])
 async def list_collections(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> list[CollectionOut]:
     collections = db.query(RouteCollection).filter(
         RouteCollection.owner_id == current_user.user_id,
@@ -179,7 +179,7 @@ async def list_collections(
 async def get_collection(
     collection_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> CollectionDetailOut:
     c = _get_collection_or_404(db, collection_id, current_user.user_id)
     items = db.query(RouteCollectionItem).filter(
@@ -208,7 +208,7 @@ async def update_collection(
     collection_id: str,
     body: CollectionUpdate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> CollectionOut:
     c = _get_collection_or_404(db, collection_id, current_user.user_id)
     if body.name is not None:
@@ -230,7 +230,7 @@ async def update_collection(
 async def delete_collection(
     collection_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> None:
     c = _get_collection_or_404(db, collection_id, current_user.user_id)
     db.delete(c)
@@ -242,7 +242,7 @@ async def add_route_to_collection(
     collection_id: str,
     body: AddRouteBody,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> dict:
     c = _get_collection_or_404(db, collection_id, current_user.user_id)
     # Enforce limit
@@ -289,7 +289,7 @@ async def update_route_position(
     route_id: str,
     body: UpdateRoutePositionBody,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> dict:
     c = _get_collection_or_404(db, collection_id, current_user.user_id)
     item = db.query(RouteCollectionItem).filter(
@@ -309,7 +309,7 @@ async def remove_route_from_collection(
     collection_id: str,
     route_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> None:
     c = _get_collection_or_404(db, collection_id, current_user.user_id)
     item = db.query(RouteCollectionItem).filter(
@@ -327,7 +327,7 @@ async def remove_route_from_collection(
 async def compare_collection_routes(
     collection_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> list[dict]:
     """Return geometries for up to 4 routes in a collection (for map comparison)."""
     c = _get_collection_or_404(db, collection_id, current_user.user_id)
@@ -361,7 +361,7 @@ async def create_annotation(
     collection_id: str,
     body: AnnotationCreate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> dict:
     c = _get_collection_or_404(db, collection_id, current_user.user_id)
     if body.route_id:
@@ -398,7 +398,7 @@ async def update_annotation(
     annotation_id: str,
     body: AnnotationUpdate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> dict:
     c = _get_collection_or_404(db, collection_id, current_user.user_id)
     ann = db.query(RouteAnnotation).filter(
@@ -428,7 +428,7 @@ async def delete_annotation(
     collection_id: str,
     annotation_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> None:
     c = _get_collection_or_404(db, collection_id, current_user.user_id)
     ann = db.query(RouteAnnotation).filter(
@@ -450,7 +450,7 @@ async def delete_annotation(
 async def get_public_collection(
     collection_id: str,
     current_user: Annotated[AuthenticatedUser | None, Depends(get_current_user_optional)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> dict:
     """Public collection view — public/unlisted accessible to all, private only to owner."""
     c = db.query(RouteCollection).filter(RouteCollection.id == collection_id).first()

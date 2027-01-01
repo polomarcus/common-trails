@@ -178,7 +178,7 @@ def store_member(user_id: str, member_id: str, filename: str, content: bytes) ->
     if UPLOADS_BUCKET:
         client = _get_client()
         bucket = client.bucket(UPLOADS_BUCKET)
-        bucket.blob(f"archive-intake/{key}").upload_from_string(content)
+        bucket.blob(member_object_path(key)).upload_from_string(content)
         return "gcs", key
     # Local fallback.
     path = os.path.join(ARCHIVE_INTAKE_DIR, key)
@@ -188,12 +188,32 @@ def store_member(user_id: str, member_id: str, filename: str, content: bytes) ->
     return "local", key
 
 
+def member_object_path(storage_key: str) -> str:
+    """Object path of a member in the uploads bucket."""
+    return f"archive-intake/{storage_key}"
+
+
+def delete_member(backend: str, storage_key: str) -> None:
+    """Delete raw member bytes stored by :func:`store_member` (the activity read
+    from them was deleted by its owner). Already absent = fine; raises when
+    storage refuses — the caller must know that a personal file is still there.
+    """
+    if backend != "gcs":
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(ARCHIVE_INTAKE_DIR, storage_key))
+        return
+    from google.api_core.exceptions import NotFound
+
+    with contextlib.suppress(NotFound):
+        _get_client().bucket(_require_bucket()).blob(member_object_path(storage_key)).delete()
+
+
 def load_member(backend: str, storage_key: str) -> bytes:
     """Reload raw member bytes stored by :func:`store_member`."""
     if backend == "gcs":
         client = _get_client()
         bucket = client.bucket(UPLOADS_BUCKET)
-        return bucket.blob(f"archive-intake/{storage_key}").download_as_bytes()
+        return bucket.blob(member_object_path(storage_key)).download_as_bytes()
     path = os.path.join(ARCHIVE_INTAKE_DIR, storage_key)
     with open(path, "rb") as fh:
         return fh.read()
@@ -451,7 +471,7 @@ def iter_zip_members(zf: zipfile.ZipFile, *, _depth: int = 0):
     Junk members (``__MACOSX/`` mirror, AppleDouble ``._*``) are dropped
     BEFORE any cap or guard: they can DOUBLE the entry count of a re-zipped
     export, so counting them against MAX_ZIP_MEMBERS rejected legitimate
-    archives (Paul's real 2813-activity export = 6194 raw entries). They are
+    archives (a real export came out twice as long). They are
     never read, so excluding them from the caps is not a zip-bomb weakening.
 
     Same reasoning one step further: the member + total-uncompressed caps
@@ -664,8 +684,8 @@ SIGNED_URL_TTL = timedelta(minutes=int(os.environ.get("ARCHIVE_SIGNED_URL_TTL_MI
 # tmpfs BEFORE any zip-content guard runs → OOM/DoS of the whole drain batch.
 # This cap is the SSOT re-checked at ``/complete`` (reject 413 + mark the row
 # ``failed`` + delete the object) AND in the job (skip an oversize object
-# WITHOUT downloading it, from storage metadata only). Generous — Paul's real
-# export is ~70 MB — so real athletes fit; overridable via env for a genuinely
+# WITHOUT downloading it, from storage metadata only). Generous (a real
+# export of several years was under 100 MB), so real athletes fit; overridable via env for a genuinely
 # huge export. Preferred env ``MAX_ARCHIVE_UPLOAD_BYTES``; the legacy
 # ``MAX_ARCHIVE_BYTES`` still works. NB: keep this <= the importer job's tmpfs.
 MAX_ARCHIVE_BYTES = int(

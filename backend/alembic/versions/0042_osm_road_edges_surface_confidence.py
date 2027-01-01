@@ -11,7 +11,7 @@ The column lives in both tables:
   to an OSM way; lets the frontend fade overlay opacity by confidence
   without needing a JOIN on every read.
 
-Crouzet "uncertainty, not absolute truth": the column lets the
+"Uncertainty, not absolute truth": the column lets the
 frontend fade surface overlay opacity by confidence rather than
 binary-drop at `data_quality=poor`.
 

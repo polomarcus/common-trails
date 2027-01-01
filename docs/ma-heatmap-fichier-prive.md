@@ -1,7 +1,8 @@
 # « Ma heatmap » en fichier privé par utilisateur (PMTiles)
 
-**Statut : design + implémentation derrière flag (`MY_HEATMAP_FILES_ENABLED`,
-désactivé par défaut).** Remplace à terme le chargement de toutes les traces
+**Statut : en prod pour tous les comptes depuis le 2026-11-11.** Le flag
+`MY_HEATMAP_FILES_ENABLED` est faux par défaut dans le code, vrai par défaut dans
+`scripts/deploy-prod.sh`. Remplace le chargement de toutes les traces
 d'un utilisateur en un seul JSON (`GET /me/activities?limit=5000`) pour dessiner
 « Ma heatmap » sur `/map`. `/me/activities` reste le chemin de repli tant que le
 fichier d'un utilisateur est absent, périmé ou que le flag est coupé.
@@ -14,14 +15,13 @@ communautaire), [`gdpr-deletion-runbook.md`](gdpr-deletion-runbook.md).
 
 ## 1. Le problème
 
-Le compte le plus lourd (~2 300 sorties) télécharge ~36 Mo bruts / ~10 Mo gzip
+Sans fichier, un gros compte télécharge des dizaines de Mo de JSON (~10 Mo gzip)
 en une requête, et le navigateur parse puis ingère tout ce GeoJSON dans une
 source MapLibre `geojson` (worker + index en mémoire) avant d'afficher quoi que
 ce soit. Le cache compact `activities.display_geojson` (migration 0067) et
-l'épissage du JSON en cache (branche `perf/me-activities-fast`) réduisent le
-coût serveur, mais le volume reste **linéaire en nombre de sorties** : un
-utilisateur à 14 000 sorties (il en existe un en bêta) dépasse le plafond
-`limit=5000` et ne voit qu'une partie de ses traces.
+l'épissage du JSON en cache (`me_activities._compact_feature_json`) réduisent le
+coût serveur, mais le volume reste **linéaire en nombre de sorties** : au-delà du
+plafond `limit=5000`, on ne voit qu'une partie de ses traces.
 
 ## 2. Format retenu : un PMTiles par utilisateur
 
@@ -56,14 +56,14 @@ déjà découpée aux trous GPS, Douglas-Peucker 2 m, 5 décimales) :
 À côté, un **résumé JSON** versionné (`summary.json`, gzip) porte la liste qui
 alimente la barre latérale : par sortie `id, name, sport, distance_m,
 elevation_gain_m, moving_time, activity_date, created_at, undated, provider,
-provider_activity_id`, plus `bbox`, `center` et `start`
+provider_activity_id, sport_is_default`, plus `bbox`, `center` et `start`
 (calculés au build, pour `fitBounds` / le saut vers la dernière sortie) — sans
 aucune coordonnée de trace. Les coordonnées complètes d'une sortie ne sont
 chargées qu'à sa sélection (`GET /me/activities/{id}`, déjà existant).
 
 ## 3. Stockage : un bucket GCS **privé et dédié**
 
-- **Nouveau bucket `common-trails-my-heatmap-${ENV}`** — jamais le bucket
+- **Bucket dédié `common-trails-my-heatmap-${ENV}`** — jamais le bucket
   public `common-trails-heatmap-${ENV}` relayé sur `chemins-communs.fr/tiles` :
   ces traces ne sont **pas masquées** (pas de `TRACE_MASK_METERS`) et partent
   du domicile des utilisateurs.
@@ -87,9 +87,9 @@ chargées qu'à sa sélection (`GET /me/activities/{id}`, déjà existant).
 - **Soft delete GCS désactivé** sur ce bucket (`--soft-delete-duration=0` /
   `--clear-soft-delete`) : un fichier supprimé (RGPD, version remplacée) ne
   reste pas récupérable 7 jours.
-- La version précédente reste lisible **par son seul propriétaire** jusqu'au
-  rebuild suivant (onglets ouverts) — elle peut contenir une sortie qu'il vient
-  de supprimer ; jamais par un tiers.
+- **Une seule version stockée** : la précédente est effacée dès que la nouvelle
+  est publiée, car elle peut contenir une sortie que son propriétaire vient de
+  supprimer. Une carte restée ouverte passe seule à la version courante (§4).
 - Arborescence : `users/{user_id}/{version}.pmtiles` et
   `users/{user_id}/{version}.summary.json` — objets **immuables**.
 
@@ -117,7 +117,8 @@ Endpoints (`backend/app/api/me_heatmap.py`) :
 
 - `GET /me/heatmap/manifest` → `{status, version, tiles_url, summary_url,
   activity_count, built_at}` où `status ∈ ready | stale | missing | disabled`.
-  Le front n'utilise le fichier **que si `ready`** ; sinon `/me/activities`.
+  Le front n'ouvre le fichier **que si `ready`** ; sinon `/me/activities`.
+  `stale` donne aussi `tiles_url`, pour une carte déjà ouverte.
   Un `stale`/`missing` (flag actif) **replanifie** un build : auto-réparation
   si un chemin d'invalidation a été oublié.
 - `GET /me/heatmap/{version}.pmtiles` — `Range` obligatoire, borné à 8 Mo,
@@ -126,12 +127,16 @@ Endpoints (`backend/app/api/me_heatmap.py`) :
   utilisateur donne 404.
 - `GET /me/heatmap/{version}.summary.json` — le résumé, gzip.
 
-Côté front : une `Source` pmtiles (`frontend/lib/my-heatmap-source.ts`) qui
-fait ses `fetch` avec `credentials: 'include'`, ajoutée au `Protocol` déjà
+Côté front : une `Source` pmtiles (`CredentialedRangeSource`,
+`frontend/lib/my-heatmap-file.ts`) qui fait ses `fetch` avec `credentials: 'include'`, ajoutée au `Protocol` déjà
 enregistré. Les trois couches `user-activities-{glow,line,hit}` gardent leurs
 ids (handlers de survol/clic, bascule de visibilité, ordre au-dessus de la
 heatmap communautaire inchangés) ; seule leur source passe de `geojson` à
 `vector`.
+
+Un fichier remplacé est effacé aussitôt, même sous une carte ouverte : sur un
+404, la `Source` relit le manifest, passe à la version courante et fait relire
+l'en-tête à pmtiles (`EtagMismatch`).
 
 ## 5. Versionnement : objet immuable + pointeur en base
 
@@ -146,8 +151,9 @@ exacte et transactionnelle. Table `my_heatmap_files` (migration 0068) :
 | `data_rev` | compteur incrémenté par **trigger** à chaque changement visible des activités de l'utilisateur |
 | `built_rev` | `data_rev` capturé au début du build publié |
 | `version`, `activity_count`, `pmtiles_bytes`, `summary_bytes`, `built_at` | le fichier publié |
-| `previous_version` | gardé un cycle pour les onglets ouverts sur l'ancienne version |
-| `last_error`, `last_enqueued_at` | exploitation |
+| `previous_version` | version remplacée, jamais servie ; rempli = il reste des objets à effacer, NULL une fois l'effacement fait |
+| `share_version`, `share_pmtiles_bytes`, `share_activity_count` | l'artefact partagé (§10, migration 0069) |
+| `dirty_at`, `last_error` | exploitation (`last_enqueued_at` existe mais rien ne l'écrit) |
 
 `status = ready` ⇔ `version IS NOT NULL AND built_rev = data_rev`.
 
@@ -157,10 +163,12 @@ Build (`my_heatmap_files.build_for_user`) :
 2. streamer les activités (même filtre que `/me/activities`, sans limite) →
    NDJSON + résumé ;
 3. `tippecanoe` → `.pmtiles` ; upload des deux objets sous une **nouvelle**
-   version `r{rev0}-{8 hex}` ;
+   version `r{rev0}-{16 hex}` ;
 4. **CAS** : `UPDATE … SET version=…, built_rev=rev0 WHERE user_id=… AND
-   built_rev < rev0`. Perdu (un build plus récent a publié) → on supprime nos
-   objets. Gagné → on supprime les versions plus anciennes que `previous_version`.
+   built_rev < rev0 AND data_rev >= rev0`. Perdu (un build plus récent a publié) → on supprime nos
+   objets. Gagné → on efface la version remplacée et toutes celles d'un `rev` plus
+   ancien. Si le stockage refuse, `previous_version` reste rempli et la tâche
+   quotidienne redemande l'effacement (§6.2).
 
 Si les données changent pendant le build, `data_rev > rev0` : le fichier
 publié est immédiatement `stale`, et le changement a lui-même planifié un
@@ -176,7 +184,7 @@ touché — ancien **et** nouveau propriétaire pour un `UPDATE` de `user_id`
 (fusion de comptes). L'`UPDATE` ne compte que si une colonne affichée change
 (`user_id, sport, name, display_geojson, distance_m,
 elevation_gain_m, moving_time, activity_date, created_at, provider,
-provider_activity_id`, plus `geometry_geojson` seulement
+provider_activity_id, source`, plus `geometry_geojson` seulement
 quand le cache `display_geojson` est NULL — comparer deux gros textes TOAST à
 chaque UPDATE doublerait les I/O de géométrie sur db-f1-micro, et tout écrivain
 de géométrie réécrit aussi le cache).
@@ -219,7 +227,10 @@ demain. Un fichier ne peut pas être servi `ready` avec des données périmées.
   autres.
 - Sans Cloud Tasks (dev local) : `threading.Timer` débouncé en process. En
   `TEST_MODE` : no-op (les tests appellent le build directement).
-- Filet : le manifest replanifie un build quand il voit `stale`/`missing`.
+- Filets : le manifest replanifie un build quand il voit `stale`/`missing` ; et
+  chaque jour, le job `resync-reminder` (`schedule_overdue`) le redemande pour
+  tout fichier encore périmé ou dont la version remplacée n'est pas effacée — sans
+  lui, une reconstruction ratée après une suppression attendrait la visite suivante.
 
 ## 7. RGPD et fusion
 
@@ -227,7 +238,7 @@ demain. Un fichier ne peut pas être servi `ready` avec des données périmées.
   `python -m app.cli.my_heatmap_files delete --user-id …` — supprime **tous**
   les objets `users/{id}/` et la ligne. Le trigger ne suffit pas (il marque
   périmé, il ne supprime rien).
-- `python -m app.cli.my_heatmap_files sweep-orphans` : supprime les préfixes
+- `python -m app.cli.my_heatmap_files sweep-orphans` (d'abord avec `--dry-run`) : supprime les préfixes
   `users/{id}/` et `shares/{id}/` dont l'utilisateur n'existe plus (filet si
   l'étape est oubliée), et les objets `shares/{id}/` d'un utilisateur dont le
   partage n'existe plus.
@@ -244,8 +255,7 @@ demain. Un fichier ne peut pas être servi `ready` avec des données périmées.
 Corpus : `backend/scripts/bench_my_heatmap.py` — sorties de ~40 km (~600 points
 d'affichage avec altitude), toutes parties de 5 « domiciles » autour de
 Montpellier (densité pire que réelle : tout se superpose). Le JSON synthétique à
-2 300 sorties pèse 34,7 Mo bruts / 11,1 Mo gzip, cohérent avec le compte réel le
-plus lourd (~36 / ~10 Mo). Octets d'une vue : `frontend/scripts/bench-my-heatmap-view.mjs`
+2 300 sorties pèse 34,7 Mo bruts / 11,1 Mo gzip. Octets d'une vue : `frontend/scripts/bench-my-heatmap-view.mjs`
 (le client pmtiles du navigateur, fenêtre 1440×900, tuiles 512 px). Conteneur
 amd64 émulé sur arm64 : les temps serveur absolus sont pessimistes, les ratios
 sont ce qui compte.
@@ -272,35 +282,30 @@ s'il gêne, le paginer ou le charger après les tuiles est une suite possible.
 
 ## 9. Déploiement
 
-1. Merge (flag coupé) : migration 0068 + triggers, code dormant, **aucun appel
-   bucket/IAM** au déploiement.
-2. bis. Premier déploiement avec `MY_HEATMAP_FILES_ENABLED=true` (et
-   `MY_HEATMAP_FILES_USERS`) : le CD crée et asserte le bucket privé.
-2. Backfill : **`backfill --enqueue`** depuis un job (les jobs tournent sous le
-   compte de service par défaut, **sans accès** au bucket privé : un build dans
-   le job échoue en 403). `--enqueue` planifie chaque reconstruction sur le
-   worker (compte de service de l'API), comme le hook ORM :
+- Flag : `MY_HEATMAP_FILES_ENABLED=true` dans `.github/workflows/deploy-gcp.yml` et par
+  défaut dans `scripts/deploy-prod.sh`, qui crée et asserte le bucket privé (étape 0b).
+  `MY_HEATMAP_FILES_USERS="<uuid>;<uuid>"` limiterait la fonction à quelques comptes.
+- Tout reconstruire : **`backfill --enqueue`** depuis un job. Les jobs tournent sous
+  `common-trails-jobs@`, **sans accès** au bucket privé : un build dans le job échoue
+  en 403. `--enqueue` planifie chaque reconstruction sur le worker (compte de service
+  de l'API), comme le hook ORM :
 
    ```bash
    gcloud run jobs execute common-trails-ingest-pending-archives-prod \
-     --region=europe-west1 --account=paleclercq@gmail.com --project=common-trails \
+     --region=europe-west1 --account=<compte prod> --project=common-trails \
      --args=-m,app.cli.my_heatmap_files,backfill,--enqueue,--pace,1 --wait
    ```
 
-   `delete` (RGPD) et `sweep-orphans` écrivent aussi dans le bucket : depuis un
-   job ils échouent de même ; une suppression de compte par l'API (service web)
-   nettoie déjà le bucket.
-3. `MY_HEATMAP_FILES_USERS=<uuid de Paul>` → test réel sur un compte.
-4. `MY_HEATMAP_FILES_ENABLED=true` pour tous.
-
-Retour arrière : couper le flag → manifest `disabled` → le front repasse sur
-`/me/activities` sans redéploiement du front.
+- `delete` (RGPD) et `sweep-orphans` écrivent aussi dans le bucket : depuis un
+  job ils échouent de même (voir [`gdpr-deletion-runbook.md`](gdpr-deletion-runbook.md)).
+- Retour arrière : passer le flag à `false` et redéployer → manifest `disabled` → le
+  front repasse sur `/me/activities` sans être reconstruit.
 
 ## 10. Partage de « Ma heatmap » (implémenté)
 
 Décision de Paul : partage **activé par l'utilisateur**. Un bouton « Partager ma
 heatmap » crée un lien à **jeton aléatoire impossible à deviner** ; désactivé par
-défaut, révocable. Implémenté derrière le même flag (`MY_HEATMAP_FILES_ENABLED`
+défaut, révocable. Même flag (`MY_HEATMAP_FILES_ENABLED`
 + liste blanche) : flag coupé, tout lien répond 404 et la création est refusée
 (la révocation reste toujours possible).
 
@@ -313,7 +318,7 @@ PNG sans dépendance), migration 0069, `frontend/components/map/MyHeatmapShare.t
 
 ### 10.1 Deux artefacts, jamais le même objet
 
-| | privé (cette PR) | partagé |
+| | privé | partagé |
 |---|---|---|
 | géométrie | `display_geojson` **non masquée** | **masquée** comme la carte publique : `trace_privacy.mask_endpoints` (rayon `TRACE_MASK_METERS`) sur les **points GPS bruts** (`display_coords`, ou le JSON passé par les mêmes étapes — `raw_trace_display.prepared_coords` + `break_long_jumps`, exactement la chaîne de la carte publique), puis Douglas-Peucker 2 m / 5 décimales, avant tippecanoe |
 | traces incluses | toutes | **datées** et de provenance **`manual_upload`** seulement (voir ci-dessous) |
@@ -362,8 +367,10 @@ Précisions d'implémentation :
   utilisateur sans partage actif ; et si une route `/s/` trouve le pointeur
   vers un objet disparu, elle l'efface et replanifie un build (auto-réparation).
 - Changer `TRACE_MASK_METERS` ou l'algorithme de masquage ne bumpe pas
-  `data_rev` : relancer `python -m app.cli.my_heatmap_files backfill --force`
-  pour reconstruire les artefacts partagés existants.
+  `data_rev` : il faut reconstruire tous les fichiers partagés, sinon ils gardent
+  l'ancien masque. `backfill --force` le fait en local, mais pas en prod : le job n'a pas
+  accès au bucket privé (§9) et `--enqueue` ignore `--force`. À prévoir avant un tel
+  changement.
 - `my_heatmap_shares.user_id` a une FK `users.id ON DELETE CASCADE` : supprimer
   le compte tue le lien même si une étape du runbook est oubliée.
 
@@ -418,7 +425,7 @@ vectoriel** (pas de protocole `pmtiles://`). Le lien expose donc :
 | coût build | une pyramide z6–z14 par utilisateur partageant (la pyramide communautaire z6–z14 : ~10 k tuiles, ~70 s) à chaque rebuild | aucun |
 | stockage | quelques Mo × partages × 2 versions | aucun |
 | coût requête | lecture GCS | 1 Range + rastérisation MVT→PNG (Pillow, quelques dizaines de ms CPU) sur le web 512 Mi |
-| zooms | figés au build (les rasters publics par sport : z6–z14) | z4–z16 (sur-zoom de z14) |
+| zooms | figés au build (les rasters publics par sport : z6–z14) | jusqu'à z18 (sur-zoom de z14) |
 | révocation | supprimer N objets | immédiate |
 
 Implémentation : `pmtiles_reader` lit en-tête + répertoires (cache LRU par
