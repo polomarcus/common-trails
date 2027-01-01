@@ -1,3 +1,6 @@
+/** The project's public Instagram account (linked from the home and method footers). */
+export const INSTAGRAM_URL = 'https://www.instagram.com/chemins.communs/';
+
 /** Canonical sport → colour mapping used across all pages. */
 export const SPORT_COLORS: Record<string, string> = {
   road: '#2563eb',

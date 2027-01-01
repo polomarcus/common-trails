@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import TopNav from '@/components/TopNav';
 import { useT } from '@/lib/i18n';
+import { INSTAGRAM_URL } from '@/lib/constants';
 
 // ── Reusable components ──────────────────────────────────────────────────────
 
@@ -194,7 +195,7 @@ export default function MethodePage() {
           <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.6)', margin: '0 0 16px' }}>
             {t('methode.footerExplain')}
           </p>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 12, marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
             <Link href="/map" style={{
               padding: '10px 24px', background: '#fff', color: '#1a4731',
               borderRadius: 8, textDecoration: 'none', fontSize: 14, fontWeight: 700,
@@ -207,6 +208,13 @@ export default function MethodePage() {
               border: '1px solid rgba(255,255,255,0.2)',
             }}>
               GitHub
+            </a>
+            <a href={INSTAGRAM_URL} data-testid="instagram-link" target="_blank" rel="noopener noreferrer" style={{
+              padding: '10px 20px', background: 'rgba(255,255,255,0.12)', color: '#fff',
+              borderRadius: 8, textDecoration: 'none', fontSize: 13, fontWeight: 600,
+              border: '1px solid rgba(255,255,255,0.2)',
+            }}>
+              Instagram
             </a>
           </div>
           <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.45)', margin: 0 }}>
