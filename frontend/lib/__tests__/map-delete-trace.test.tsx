@@ -65,11 +65,16 @@ vi.mock('@/lib/pmtiles-protocol', async (original) => ({
   ...(await original<typeof import('@/lib/pmtiles-protocol')>()),
   addPMTilesSource: async (source: { getKey: () => string }) => `pmtiles://${source.getKey()}`,
 }));
-vi.mock('@/components/map/MapActivitiesNotice', async (original) => ({
-  ...(await original<typeof import('@/components/map/MapActivitiesNotice')>()),
-  MAP_ACTIVITIES_LIMIT: 3, // the three rides below fill the list
-  default: ({ count }: { count: number | null }) => React.createElement('div', { 'data-testid': 'returned' }, String(count)),
-}));
+vi.mock('@/components/map/MapActivitiesNotice', async (original) => {
+  const real = await original<typeof import('@/components/map/MapActivitiesNotice')>();
+  return {
+    ...real,
+    MAP_ACTIVITIES_LIMIT: 3, // the three rides below fill the list
+    default: (props: React.ComponentProps<typeof real.default>) => React.createElement(React.Fragment, null,
+      React.createElement('div', { 'data-testid': 'returned' }, String(props.count)),
+      React.createElement(real.default, props)),
+  };
+});
 
 import MapPage from '@/app/map/page';
 import { I18nProvider } from '@/lib/i18n';
@@ -240,6 +245,24 @@ describe('/map — deleting one of my traces', () => {
     await click('activity-delete');
     await click('activity-delete-yes');
     expect($('returned')!.textContent).toBe('3');
+  });
+
+  it('says it in the empty card after the last trace, next to the import button', async () => {
+    list = () => json({ type: 'FeatureCollection', features: [ride('a-1', 'Boucle des vignes')] });
+    await openMap();
+    await clickTrace('a-1');
+    await click('activity-delete');
+    await click('activity-delete-yes');
+    // One message, in the card: a second box would cover the button.
+    expect(container.querySelectorAll('[data-testid="activity-deleted"]')).toHaveLength(1);
+    const card = $('map-empty-state')!;
+    expect(card.contains($('activity-deleted'))).toBe(true);
+    expect($('activity-deleted')!.textContent).toMatch(/Trace «\sBoucle des vignes\s» supprimée/);
+    expect(card.contains($('map-empty-state-cta'))).toBe(true);
+    expect(document.activeElement).toBe($('map-empty-state-dismiss'));
+    await click('map-empty-state-dismiss');
+    expect($('activity-deleted')).toBeNull();
+    expect($('map-empty-state')).toBeNull();
   });
 
   it('keeps the trace and says so when the deletion fails, then lets me retry', async () => {

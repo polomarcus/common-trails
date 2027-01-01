@@ -1,6 +1,7 @@
 """Daily job: send the reminder emails that are due (``app.services.reminders``),
 then erase the expired login links and the routes deleted too long ago to be
-restored (``app.services.retention``).
+restored (``app.services.retention``), and ask again for the private map files
+left out of date (``my_heatmap_files.schedule_overdue``).
 
 The module keeps its historical name: the Cloud Run job runs it by that name.
 
@@ -12,8 +13,8 @@ The module keeps its historical name: the Cloud Run job runs it by that name.
 Running it more often is harmless: each reminder is stamped on the account when
 the send succeeds, and retried on the next run when it fails. One bad send never
 stops the others. ``--dry-run`` reports who is due for the three, first upload
-included, and how many links and routes would go, without sending, stamping or
-deleting.
+included, and how many links, routes and files are concerned, without sending,
+stamping or deleting.
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
 from app.sentry_scrub import init_sentry_from_env
-from app.services import reminders, retention
+from app.services import my_heatmap_files, reminders, retention
 from app.services.email import (
     mask_email,
     render_archive_reminder_email,
@@ -134,8 +135,8 @@ def _purge(what: str, erase: Callable[[Session], int], *, dry_run: bool) -> None
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     parser = argparse.ArgumentParser(
-        description="Send the reminder emails that are due, then erase the expired login links "
-                    "and the routes deleted too long ago to be restored")
+        description="Send the reminder emails that are due, then erase the expired login links and "
+                    "the routes deleted too long ago to be restored, and catch up on the private map files")
     parser.add_argument("--stale-months", type=int, default=DEFAULT_STALE_MONTHS,
                         help="Re-sync: no upload in this many months (default 12).")
     parser.add_argument("--limit", type=int, default=None,
@@ -146,6 +147,8 @@ def main() -> None:
     send_reminders(stale_months=args.stale_months, dry_run=args.dry_run, limit=args.limit)
     _purge("expired login links", retention.purge_login_links, dry_run=args.dry_run)
     _purge("deleted routes", retention.purge_deleted_routes, dry_run=args.dry_run)
+    overdue = my_heatmap_files.schedule_overdue(dry_run=args.dry_run)
+    log.info("private map files out of date: %d (dry_run=%s)", overdue, args.dry_run)
 
 
 if __name__ == "__main__":

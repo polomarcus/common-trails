@@ -195,6 +195,8 @@ export default function MapPage() {
   const [activitiesError, setActivitiesError] = useState<boolean>(false);
   // null until /me/activities answered (never shown for logged-out visitors).
   const [activitiesReturned, setActivitiesReturned] = useState<number | null>(null);
+  // Then the empty card says it: the message would hide its import button.
+  const lastTraceDeleted = activitiesReturned === 0 && mapNote?.testId === 'activity-deleted';
   // True while /me/activities is in flight → "Chargement de tes traces…" on the
   // "Ma heatmap" row. Only ever set inside loadActivities (post-mount, token
   // present), so the static/first render stays identical (#418).
@@ -869,7 +871,12 @@ export default function MapPage() {
             <MapLegend layers={layers} waymarked={waymarked} />
 
             {/* Signed-in rider with 0 activities → import CTA; 5000 → cap note */}
-            <MapActivitiesNotice count={activitiesReturned} uncapped={activitiesFromFile} />
+            <MapActivitiesNotice
+              count={activitiesReturned}
+              uncapped={activitiesFromFile}
+              note={lastTraceDeleted ? mapNote?.text : undefined}
+              onNoteClose={() => setMapNote(null)}
+            />
 
             {/* Bike rides left on "Route" by default at import → re-classify in bulk */}
             <DefaultSportNotice
@@ -1026,7 +1033,7 @@ export default function MapPage() {
           </div>
         )}
 
-        {mapNote && (
+        {mapNote && !lastTraceDeleted && (
           <MapNote
             key={mapNote.id}
             testId={mapNote.testId}
