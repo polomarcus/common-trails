@@ -193,6 +193,7 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onAdd
       onSport={(next) => session.setSport(next)}
       onFollow={(follow) => session.setFollow(follow)}
       onPick={(option) => { session.pick(option); revealWays(); }}
+      onRedoIn={(other) => { void session.redoLastIn(other).then(revealWays); }}
       onUndo={() => session.undo()}
       onRedo={() => session.redo()}
       onBackToStart={() => { void session.backToStart().then(revealWays); }}

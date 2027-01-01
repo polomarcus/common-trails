@@ -527,17 +527,18 @@ def update_me_activity_sport(
 
 
 @router.delete("/me/activities/{activity_id}", status_code=204)
-async def delete_me_activity(
+def delete_me_activity(
     activity_id: str,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> Response:
-    """Delete one of the user's activities (GDPR) — the row and its private
-    ``activity_cells``; see
+    """Delete one of the user's activities (GDPR) — the row, its private
+    ``activity_cells`` and its raw file; see
     ``app.services.activity_deletion.delete_user_activity``.
 
     The deletion also requests the community PMTiles rebuild, so the trace
-    leaves the public map.
+    leaves the public map. ``def``, not ``async``: the service talks to Cloud
+    Storage synchronously, which would block the event loop.
 
     Returns 404 when the activity doesn't exist OR belongs to another
     user — same opacity as the ``/me/activities/{id}`` GET.

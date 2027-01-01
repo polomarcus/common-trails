@@ -13,8 +13,9 @@
 - ``POST /internal/my-heatmap/rebuild`` — Cloud Tasks → worker, OIDC.
 
 PRIVACY: the object key is built from the AUTHENTICATED user id, never from
-the URL, and the requested version must be that user's current or previous
-one — another user's version is a 404 (no existence leak). Responses are
+the URL, and the requested version must be that user's CURRENT one: a replaced
+version may draw a ride deleted since, and another user's is a 404 (no
+existence leak). Responses are
 ``Cache-Control: private`` (immutable per version, so a reload of /map is
 served from the browser cache). Design: docs/ma-heatmap-fichier-prive.md.
 """
@@ -64,7 +65,7 @@ def _owned_version(db: Session, user_id: str, version: str) -> mhf.FileState:
     if not mhf.VERSION_RE.match(version) or not mhf.is_enabled_for(user_id):
         raise HTTPException(status_code=404, detail="Not found")
     state = mhf.read_state(db, user_id)
-    if state is None or version not in {state.version, state.previous_version}:
+    if state is None or version != state.version:
         raise HTTPException(status_code=404, detail="Not found")
     return state
 
@@ -81,9 +82,8 @@ def my_heatmap_tiles(
     store = mhf.get_store()
     if store is None:
         raise HTTPException(status_code=404, detail="Not found")
-    total = state.pmtiles_bytes if version == state.version else None
     return range_response(
-        request, store, mhf.pmtiles_key(current_user.user_id, version), total,
+        request, store, mhf.pmtiles_key(current_user.user_id, version), state.pmtiles_bytes,
         f'"{version}"', _IMMUTABLE_PRIVATE,
     )
 
@@ -104,7 +104,7 @@ def range_response(
         raise HTTPException(status_code=416, detail="Range not satisfiable")
     try:
         data = store.read(key, start, end)
-    except Exception as exc:  # GCS 416 past EOF on a previous version, transient errors
+    except Exception as exc:  # GCS 416 past EOF when ``total`` is unknown, transient errors
         if "416" in str(exc) or "Range" in type(exc).__name__:
             raise HTTPException(status_code=416, detail="Range not satisfiable") from exc
         raise

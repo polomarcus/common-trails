@@ -493,21 +493,122 @@ def test_build_manifest_proxy_roundtrip(mhf_env, client, auth_headers, users):
     assert len(a0["bbox"]) == 4 and len(a0["center"]) == 2 and len(a0["start"]) == 2
     assert "coordinates" not in json.dumps(body)
 
-    # A change → stale (JSON fallback) → rebuild → new version, previous kept.
+    # A change → stale (JSON fallback) → rebuild → new version, and only that one.
     v1 = m["version"]
     client.patch(f"/me/activities/{ids[0]}", headers=auth_headers, json={"sport": "mtb"})
-    assert client.get("/me/heatmap/manifest", headers=auth_headers).json()["status"] == "stale"
+    stale = client.get("/me/heatmap/manifest", headers=auth_headers).json()
+    assert stale == {"status": "stale", "version": v1, "tiles_url": m["tiles_url"]}
     assert mhf.build_for_user(uid)["status"] == "published"
     m2 = client.get("/me/heatmap/manifest", headers=auth_headers).json()
     assert m2["status"] == "ready" and m2["version"] != v1
-    assert _range(client, auth_headers, f"/me/heatmap/{v1}.pmtiles", 0, 99).status_code == 206
+    assert _range(client, auth_headers, f"/me/heatmap/{v1}.pmtiles", 0, 99).status_code == 404
+    assert _range(client, auth_headers, m2["tiles_url"], 0, 99).status_code == 206
     # A rebuild with no change is a no-op.
     assert mhf.build_for_user(uid)["status"] == "fresh"
-    # Third build → v1 is cleaned up.
-    client.patch(f"/me/activities/{ids[1]}", headers=auth_headers, json={"sport": "mtb"})
-    assert mhf.build_for_user(uid)["status"] == "published"
-    assert _range(client, auth_headers, f"/me/heatmap/{v1}.pmtiles", 0, 99).status_code == 404
-    assert not any(v1 in k for k in mhf.get_store().list_keys(f"users/{uid}/"))
+
+
+def _stored(user_id: str) -> dict[str, set[str]]:
+    """{version stored, private or shared: ids of the rides it lists}"""
+    store = mhf.get_store()
+    found: dict[str, set[str]] = {}
+    for key in store.list_keys(f"users/{user_id}/") + store.list_keys(f"shares/{user_id}/"):
+        ids = found.setdefault(key.rsplit("/", 1)[-1].split(".", 1)[0], set())
+        if key.endswith(".summary.json"):
+            ids |= {a["id"] for a in json.loads(gzip.decompress(store.read(key)))["activities"]}
+    return found
+
+
+def _two_rides_one_deleted(client, headers, users) -> tuple[str, str, str]:
+    """A shared file with two rides, then one of them deleted from the map.
+    Returns (user, ride left, version that still draws the other)."""
+    from app.services import my_heatmap_share
+    from tests.test_me_activities_delete import _upload
+
+    uid = _user_id_of(client, headers)
+    users.append(uid)
+    with SessionLocal() as db:
+        my_heatmap_share.create_or_regenerate(db, uid)
+    kept, gone = (_upload(client, headers, f"mhf-d{i}", *_start(), contribute=False) for i in range(2))
+    before = mhf.build_for_user(uid)["version"]
+    assert _stored(uid) == {before: {kept, gone}}
+    assert client.delete(f"/me/activities/{gone}", headers=headers).status_code == 204
+    return uid, kept, before
+
+
+def _overdue(recorded) -> set[str]:
+    recorded.clear()
+    mhf.schedule_overdue()
+    return {u for u, _ in recorded}
+
+
+def test_a_deleted_ride_leaves_no_private_copy(mhf_env, client, auth_headers, users):
+    """The replaced file used to stay until the next change, so for ever for
+    somebody whose last action is the deletion."""
+    uid, kept, before = _two_rides_one_deleted(client, auth_headers, users)
+    assert uid in _overdue(mhf_env), "not rebuilt yet: the daily job asks again"
+
+    after = mhf.build_for_user(uid)["version"]
+    assert _stored(uid) == {after: {kept}}
+    for what in ("pmtiles", "summary.json"):
+        assert _range(client, auth_headers, f"/me/heatmap/{before}.{what}", 0, 99).status_code == 404
+    assert uid not in _overdue(mhf_env)
+
+    # The last one too: no tiles left, private or shared, only an empty list.
+    assert client.delete(f"/me/activities/{kept}", headers=auth_headers).status_code == 204
+    assert uid in _overdue(mhf_env)
+    empty = mhf.build_for_user(uid)["version"]
+    store = mhf.get_store()
+    assert store.list_keys(f"users/{uid}/") + store.list_keys(f"shares/{uid}/") == [mhf.summary_key(uid, empty)]
+    assert _stored(uid) == {empty: set()}
+
+
+def _refuse(self, key):
+    raise OSError("storage is down")
+
+
+def test_copies_storage_refused_to_erase_are_erased_later(mhf_env, client, auth_headers, users, monkeypatch):
+    """Even several in a row: ``previous_version`` only names the last one."""
+    uid, kept, before = _two_rides_one_deleted(client, auth_headers, users)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(mhf._LocalStore, "delete", _refuse)
+        between = mhf.build_for_user(uid)["version"]
+        client.patch(f"/me/activities/{kept}", headers=auth_headers, json={"sport": "mtb"})
+        after = mhf.build_for_user(uid)["version"]
+        assert mhf.build_for_user(uid)["status"] == "fresh"  # asked again, still down
+    assert set(_stored(uid)) == {before, between, after}
+    assert client.get("/me/heatmap/manifest", headers=auth_headers).json()["version"] == after
+    for old in (before, between):
+        assert _range(client, auth_headers, f"/me/heatmap/{old}.pmtiles", 0, 99).status_code == 404
+
+    assert uid in _overdue(mhf_env)
+    assert mhf.build_for_user(uid)["status"] == "fresh"
+    assert _stored(uid) == {after: {kept}}
+    assert uid not in _overdue(mhf_env)
+
+
+def test_a_build_leaves_the_file_of_a_forced_one_alone(mhf_env, client, auth_headers, users, monkeypatch):
+    """Two forced builds of one snapshot: the second publishes while the first
+    cleans up, and its files must survive that."""
+    uid, kept, _ = _two_rides_one_deleted(client, auth_headers, users)
+    mhf.build_for_user(uid)
+    real, second = mhf._erase_replaced, []
+
+    def overtaken(*args):
+        monkeypatch.setattr(mhf, "_erase_replaced", real)
+        second.append(mhf.build_for_user(uid, force=True)["version"])
+        real(*args)
+
+    monkeypatch.setattr(mhf, "_erase_replaced", overtaken)
+    mhf.build_for_user(uid, force=True)
+    assert _stored(uid) == {second[0]: {kept}}
+
+
+def test_the_daily_catch_up_says_when_nothing_could_be_asked(mhf_env, client, auth_headers, users, monkeypatch, caplog):
+    _two_rides_one_deleted(client, auth_headers, users)
+    monkeypatch.setattr(mhf, "schedule_rebuild", lambda *a, **kw: "failed")
+    assert mhf.schedule_overdue() >= 1
+    assert any(r.levelname == "ERROR" and "could not be asked" in r.getMessage() for r in caplog.records)
 
 
 def test_build_for_user_without_activities(mhf_env, users):

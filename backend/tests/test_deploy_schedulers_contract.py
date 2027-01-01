@@ -114,6 +114,12 @@ def test_scheduler_sa_gets_run_invoker_on_each_scheduled_job(gcloud_calls, job):
     assert _flag(bindings[0], "role") == "roles/run.invoker"
 
 
+@pytest.mark.parametrize("job", _SCHEDULED_JOBS)
+def test_every_job_can_report_its_errors(gcloud_calls, job):
+    secrets = [_flag(c, "update-secrets") or "" for c in gcloud_calls if c[:4] == ["run", "jobs", "update", job]]
+    assert any("SENTRY_DSN=SENTRY_DSN:latest" in s.split(",") for s in secrets)
+
+
 def test_no_project_level_or_broader_grant(gcloud_calls):
     """Least privilege: never a project-wide IAM grant from the deploy."""
     assert not any(c[:2] == ["projects", "add-iam-policy-binding"] for c in gcloud_calls)
@@ -201,6 +207,10 @@ def test_reminder_job_runs_daily_with_first_upload_on(gcloud_calls):
     }
     env = _job_env_update(gcloud_calls, "common-trails-resync-reminder-prod")
     assert "FIRST_UPLOAD_REMINDER=true" in env
+    # The catch-up on "Ma heatmap" files is a silent no-op without its wiring.
+    assert "MY_HEATMAP_FILES_ENABLED=true" in env
+    assert "MY_HEATMAP_BUCKET=common-trails-my-heatmap-prod" in env
+    assert "INTERNAL_MY_HEATMAP_HANDLER_URL=https://" in env
 
 
 def test_drain_job_carries_public_heatmap_base_url(gcloud_calls):

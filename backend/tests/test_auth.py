@@ -1,9 +1,13 @@
 """Tests for authentication endpoints."""
 import os
+import subprocess
+import sys
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
-from jose import jwt
+import jwt
+import pytest
 
 JWT_SECRET = os.environ.get("JWT_SECRET", "test-secret-do-not-use-in-prod")
 JWT_ALGORITHM = "HS256"
@@ -274,3 +278,14 @@ class TestJWTExpiration:
             headers={"Authorization": f"Bearer {token}"},
         )
         assert resp.status_code == 401
+
+
+@pytest.mark.parametrize("secret", ["change-me-in-production", "dev-secret-change-in-production"])
+def test_the_server_refuses_to_start_with_a_published_secret(secret):
+    """The values of .env.example and docker-compose.yml: anybody could sign a session."""
+    start = subprocess.run(
+        [sys.executable, "-c", "import app.api.auth"], cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "JWT_SECRET": secret, "TEST_MODE": "false"}, capture_output=True, text=True,
+    )
+    assert start.returncode != 0
+    assert "JWT_SECRET must be set" in start.stderr

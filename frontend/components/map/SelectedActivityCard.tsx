@@ -7,6 +7,7 @@ import { EDITABLE_SPORTS, updateActivitySport, type EditableSport } from '@/lib/
 import { useT } from '@/lib/i18n';
 import { formatDist, fmtElev, fmtDate } from '@/lib/format';
 import type { ActivityItem } from '@/lib/map-utils';
+import DeleteActivity from '@/components/map/DeleteActivity';
 import ElevationProfile from '@/components/ElevationProfile';
 
 interface SelectedActivityCardProps {
@@ -23,9 +24,11 @@ interface SelectedActivityCardProps {
   onSportChange?: (activityId: string, sport: string, sportIsDefault: boolean) => void;
   /** Called once the PATCH succeeded (the default-sport count may have changed). */
   onSportSaved?: (activityId: string) => void;
+  /** Called once the trace is deleted. Absent = no delete button (while drawing a route). */
+  onDeleted?: (activityId: string) => void;
 }
 
-function SelectedActivityCard({ activity, dateLocale, onClose, onSportChange, onSportSaved }: SelectedActivityCardProps) {
+function SelectedActivityCard({ activity, dateLocale, onClose, onSportChange, onSportSaved, onDeleted }: SelectedActivityCardProps) {
   const t = useT();
   // Local copy for the optimistic update; re-synced when another activity is
   // selected or the parent pushes a new sport.
@@ -208,7 +211,7 @@ function SelectedActivityCard({ activity, dateLocale, onClose, onSportChange, on
           decommissioned in #518). It now redirects to /map, so the old "View
           details" button would just bounce back here. The selected trace is
           already shown full-size on the map with its elevation profile above,
-          so we keep only the "explore this area" action. */}
+          so we keep the "explore this area" action, and the deletion. */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <Link
           href={(() => {
@@ -222,6 +225,15 @@ function SelectedActivityCard({ activity, dateLocale, onClose, onSportChange, on
         >
           {t('map.activity.similar')}
         </Link>
+        {onDeleted && (
+          <DeleteActivity
+            key={activity.id}
+            id={activity.id}
+            name={activity.name}
+            undated={activity.undated === true}
+            onDeleted={onDeleted}
+          />
+        )}
       </div>
     </div>
   );

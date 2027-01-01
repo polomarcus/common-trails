@@ -28,7 +28,7 @@ ne reflète pas ces défauts (il met `TEST_MODE=false`) — ne pas s'y fier.
 | `ARCHIVE_COMPLETE_RATE_LIMIT` | `20/hour` | — | — | Limite par utilisateur de `/imports/strava-archive/complete` |
 | `OG_IMAGE_RATE_LIMIT` | `30/minute` | — | — | Limite par IP des cartes PNG `/share/…/og-image` |
 | `GEOCODE_RATE_LIMIT` | `30/minute` | — | — | Limite du nom de lieu (relais Nominatim, `backend/app/api/geocode.py`) |
-| `SENTRY_DSN` | vide | vide | secret | Erreurs du backend (le service web et le worker ; les jobs ne démarrent pas Sentry) |
+| `SENTRY_DSN` | vide | vide | secret | Erreurs du backend : le service web, le worker et les jobs (`init_sentry_from_env`) |
 | `BETA_INVITE_CODE` | vide | — | — | Non vide : demandé à l'inscription par mot de passe (`auth.py`) |
 | `READYZ_STATEMENT_TIMEOUT_MS` | `2000` | — | — | Délai maximal de la requête de `/readyz` (`health.py`) |
 
@@ -125,7 +125,7 @@ seulement les variables qui leur sont nécessaires (`job_env_for`) :
 `HEATMAP_TRACE_NETWORK` + `HEATMAP_PUBLIC_BASE_URL` + `HEATMAP_GCS_BUCKET` ;
 `ingest-pending-archives` reçoit le jeu raw + uploads, `GCP_PROJECT` / `GCP_REGION`,
 `MAX_ARCHIVE_BYTES`, `BUILD_PMTILES_JOB_NAME`, `EMAIL_FROM`, `HEATMAP_PUBLIC_BASE_URL`
-et le câblage « Ma heatmap » ; `resync-reminder` reçoit `EMAIL_FROM` et
-`FIRST_UPLOAD_REMINDER`. Les secrets sont fusionnés aussi (`job_secrets_for`). Mémoire
+et le câblage « Ma heatmap » ; `resync-reminder` reçoit `EMAIL_FROM`,
+`FIRST_UPLOAD_REMINDER` et ce même câblage. Les secrets sont fusionnés aussi (`job_secrets_for`). Mémoire
 assertée : 8Gi pour les deux premiers, 512Mi pour `resync-reminder` (`job_memory_for`).
 Durée maximale assertée : 90 min pour `build-pmtiles` (`job_timeout_for`).

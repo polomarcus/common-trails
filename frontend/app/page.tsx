@@ -540,7 +540,8 @@ export default function HomePage() {
             }}>
               {t('home.hero.contribute')}
             </Link>
-            <Link href="/map" data-testid="go-to-map" className="hero-cta" style={{
+            {/* A visitor is promised "explore and draw": the tool is open on arrival. */}
+            <Link href={loggedIn ? '/map' : '/map?tracer=1'} data-testid="go-to-map" className="hero-cta" style={{
               padding: '12px 24px',
               background: 'rgba(255,255,255,0.1)',
               color: '#fff',

@@ -43,6 +43,7 @@ from app.api.auth import AuthenticatedUser, get_current_user, get_current_user_o
 from app.db.models import Route, RouteAnnotation, RouteFork, RouteTag, RouteVersion, Suggestion
 from app.db.session import get_db
 from app.rate_limit import limiter
+from app.services.retention import RESTORE_DAYS
 from app.services.route_gpx import RouteWaypoint, build_route_gpx, gpx_content_disposition
 
 router = APIRouter(tags=["routes"])
@@ -59,7 +60,6 @@ MAX_ROUTES_PER_USER = 500
 MAX_HISTORY_PER_USER = 2_000  # versions + suggestions
 MAX_ROUTE_BYTES_PER_USER = 5_000_000  # geometries + waypoints of the user's routes
 MAX_HISTORY_BYTES_PER_USER = 5_000_000  # geometries of versions + suggestions
-RESTORE_DAYS = 30
 
 # Bounds what gets parsed: 50,000 points with elevation at full precision fit.
 GeometryText = Annotated[str, Field(max_length=3_000_000)]
@@ -81,7 +81,7 @@ class RouteCreate(BaseModel):
     name: NameText
     description: DescriptionText | None = None
     sport: Sport = "road"
-    visibility: Visibility = "public"
+    visibility: Visibility = "private"  # shown to others only when asked for
     status: str = "published"  # "draft" | "published"
     geometry_geojson: GeometryText | None = None
     waypoints_json: WaypointsText | None = None  # JSON array [[lon,lat],…] — editor waypoints
@@ -161,7 +161,6 @@ class AnnotationCreate(BaseModel):
 class AnnotationOut(BaseModel):
     id: str
     route_id: str
-    author_id: str
     lon: float
     lat: float
     dist_m: float | None
@@ -816,7 +815,7 @@ async def update_route(
 
 
 def _apply_editor_save(db: Session, route: Route, body: RouteCreate) -> None:
-    # The schema's defaults are those of a creation (public, road).
+    # The schema's defaults are those of a creation (private, road).
     for field in body.model_fields_set & {"name", "description", "sport", "visibility"}:
         setattr(route, field, getattr(body, field))
     if "status" in body.model_fields_set and body.status in ("draft", "published"):
@@ -1146,14 +1145,13 @@ async def list_my_routes(
 # ── Drafts ─────────────────────────────────────────────────────────────────
 
 
-class DraftUpsert(BaseModel):
+class DraftUpdate(BaseModel):
     name: NameText = "Brouillon"
     sport: Sport = "road"
     geometry_geojson: GeometryText | None = None
     waypoints_json: WaypointsText | None = None
     distance_m: float | None = None
     elevation_gain_m: float | None = None
-    forked_from_id: str | None = None
     surface_pct: SurfaceText | None = None
 
 
@@ -1172,63 +1170,37 @@ async def list_my_drafts(
 
 
 @router.put("/me/drafts/{route_id}", response_model=RouteOut)
-async def upsert_draft(
+async def update_draft(
     route_id: str,
-    body: DraftUpsert,
+    body: DraftUpdate,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db, scope="function")],
 ) -> RouteOut:
-    """Upsert a draft route. Creates if new, updates if exists.
+    """Overwrite one of the user's routes as a private draft; ``POST /routes`` creates them.
 
-    Always sets status="draft" and visibility="private".
+    Never creates under an unknown id: it may be a shared link whose route was
+    erased (``services/retention.py``), and anyone who kept the link would own it.
     """
-    existing = db.query(Route).filter(Route.id == route_id).first()
-    if existing:
-        # Update existing — must be owner, and not deleted
-        _require_owner(existing, current_user.user_id)
-        if existing.deleted_at is not None:
-            raise HTTPException(status_code=404, detail="Route not found")
+    route = _get_route_or_404(db, route_id)
+    _require_owner(route, current_user.user_id)
     body.geometry_geojson = _clean_geometry(body.geometry_geojson)
     body.waypoints_json = _clean_waypoints(body.waypoints_json)
     _check_route_quota(
-        db, current_user.user_id, _stored_bytes(body.geometry_geojson, body.waypoints_json), replaced=existing,
+        db, current_user.user_id, _stored_bytes(body.geometry_geojson, body.waypoints_json), replaced=route,
     )
-    if existing:
-        existing.name = body.name
-        existing.sport = body.sport
-        existing.status = "draft"
-        existing.visibility = "private"
-        existing.geometry_geojson = body.geometry_geojson
-        existing.waypoints_json = body.waypoints_json
-        existing.distance_m = body.distance_m
-        existing.elevation_gain_m = body.elevation_gain_m
-        existing.surface_pct = body.surface_pct
-        _sync_current_version(db, existing)
-        db.commit()
-        db.refresh(existing)
-        return _route_to_out(existing, db)
-    else:
-        # Create new draft
-        route = Route(
-            id=route_id,
-            owner_id=current_user.user_id,
-            name=body.name,
-            description=None,
-            sport=body.sport,
-            visibility="private",
-            status="draft",
-            forked_from_id=_readable_origin(db, body.forked_from_id, current_user.user_id),
-            current_version_id=None,
-            distance_m=body.distance_m,
-            elevation_gain_m=body.elevation_gain_m,
-            geometry_geojson=body.geometry_geojson,
-            waypoints_json=body.waypoints_json,
-            surface_pct=body.surface_pct,
-        )
-        db.add(route)
-        db.commit()
-        db.refresh(route)
-        return _route_to_out(route, db)
+    route.name = body.name
+    route.sport = body.sport
+    route.status = "draft"
+    route.visibility = "private"
+    route.geometry_geojson = body.geometry_geojson
+    route.waypoints_json = body.waypoints_json
+    route.distance_m = body.distance_m
+    route.elevation_gain_m = body.elevation_gain_m
+    route.surface_pct = body.surface_pct
+    _sync_current_version(db, route)
+    db.commit()
+    db.refresh(route)
+    return _route_to_out(route, db)
 
 
 def route_gpx_response(db: Session, route: Route) -> Response:
@@ -1304,7 +1276,6 @@ def _annotation_to_out(ann: RouteAnnotation) -> AnnotationOut:
     return AnnotationOut(
         id=str(ann.id),
         route_id=str(ann.route_id),
-        author_id=str(ann.author_id),
         lon=ann.lon,
         lat=ann.lat,
         dist_m=ann.dist_m,

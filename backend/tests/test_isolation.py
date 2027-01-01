@@ -112,23 +112,18 @@ class TestDraftIsolation:
         assert "Alice Draft" not in names
 
     def test_cannot_sync_draft_as_other_user(self, client, two_users):
-        """User A creates a draft via PUT /me/drafts/{id}, user B cannot overwrite it."""
-        draft_id = str(uuid.uuid4())
-
-        # User A creates draft
-        client.put(
-            f"/me/drafts/{draft_id}",
-            json={"name": "Alice Sync", "sport": "road"},
+        """User B cannot overwrite user A's draft."""
+        draft_id = client.post(
+            "/routes",
+            json={"name": "Alice Sync", "sport": "road", "status": "draft"},
             headers=two_users["a"],
-        )
-
-        # User B tries to overwrite it — should create their own or fail
-        client.put(
+        ).json()["id"]
+        resp = client.put(
             f"/me/drafts/{draft_id}",
             json={"name": "Bob Override", "sport": "mtb"},
             headers=two_users["b"],
         )
-        # Even if Bob's request succeeds, verify Alice's draft is unchanged
+        assert resp.status_code == 403
         alice_drafts = client.get("/me/drafts", headers=two_users["a"]).json()
         alice_names = [d["name"] for d in alice_drafts]
         assert "Alice Sync" in alice_names

@@ -4,7 +4,9 @@ import type { MetadataRoute } from 'next';
 export const dynamic = 'force-static';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://chemins-communs.fr';
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'https://api.chemins-communs.fr';
+// Empty in production, where the site and the API share one address. This runs at
+// build time, outside any page: it needs the full one.
+const API_URL = process.env.NEXT_PUBLIC_API_URL || SITE_URL;
 
 const STATIC_ROUTES: MetadataRoute.Sitemap = [
   { url: `${SITE_URL}/`, priority: 1.0, changeFrequency: 'weekly' },
