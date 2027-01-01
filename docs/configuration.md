@@ -22,7 +22,7 @@ ne reflète pas ces défauts (il met `TEST_MODE=false`) — ne pas s'y fier.
 | `FRONTEND_URL` | `http://localhost:3787` | `http://localhost:3787` | `https://chemins-communs.fr` | Origine utilisateur (liens des emails et des partages, CORS) |
 | `CORS_ORIGINS` | déduit de `FRONTEND_URL` | — | — | Origines autorisées, séparées par des virgules (`backend/app/main.py`) |
 | `SEED_DEMO_DATA` | vide | `true` | — | Itinéraires et voyages de démonstration en dev (le compte `admin@admin`, lui, vient de `TEST_MODE`) |
-| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `20` / `10` | — | `5` / `3` | Pool SQLAlchemy par instance (db-f1-micro ≈ 22 connexions) |
+| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `20` / `10` | — | `5` / `3` | Pool SQLAlchemy par instance (db-f1-micro ≈ 22 connexions). `DB_POOL_SIZE` = aussi le nombre de requêtes qui tiennent une session en même temps, les autres attendent leur tour ; garder `DB_MAX_OVERFLOW` ≥ 2 (`DB_MAX_OVERFLOW` − 1 = téléchargements de `/me/activities` simultanés) |
 | `RATELIMIT_ENABLED` | `true` | `false` | — → `true` | Rate limiting (slowapi) |
 | `UPLOAD_RATE_LIMIT` | `200/hour` | — | — | Limite `/imports/files` et `/gpx/upload` (un compteur chacun) |
 | `ARCHIVE_COMPLETE_RATE_LIMIT` | `20/hour` | — | — | Limite par utilisateur de `/imports/strava-archive/complete` |
