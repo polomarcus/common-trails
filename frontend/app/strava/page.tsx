@@ -27,6 +27,7 @@ import { API_URL } from '@/lib/api-client';
 import { getToken, setAuthState, clearAuthState } from '@/lib/auth';
 import { fetchContributionStatus } from '@/lib/contribution-status';
 import { useI18n } from '@/lib/i18n';
+import { garminExportUrl } from '@/lib/strava-archive-consent';
 import ContributionDropzone from '@/components/ContributionDropzone';
 import StravaArchiveImport from '@/components/StravaArchiveImport';
 import ArchiveReminder from '@/components/ArchiveReminder';
@@ -61,7 +62,7 @@ function StravaHelpDetails({ children }: { children: ReactNode }) {
 // 2026-08-08). Blue-themed, collapsed by default. Garmin's export is simpler
 // than Strava's (one page), so the how-to is inline rather than a big component.
 function GarminHelpDetails() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <details data-testid="archive-garmin-help" style={{ marginTop: 8 }}>
       <summary style={{
@@ -76,7 +77,7 @@ function GarminHelpDetails() {
       <div style={{ padding: '0 4px 8px', color: 'rgba(255,255,255,0.6)', fontSize: 12.5, lineHeight: 1.6 }}>
         <p style={{ margin: '0 0 10px' }}>{t('strava.garminHelpBody')}</p>
         <a
-          href="https://www.garmin.com/fr-FR/account/datamanagement/exportdata"
+          href={garminExportUrl(locale)}
           target="_blank"
           rel="noopener noreferrer"
           data-testid="garmin-help-export-link"

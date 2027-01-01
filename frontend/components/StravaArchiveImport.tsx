@@ -27,8 +27,8 @@ export default function StravaArchiveImport() {
   const linkStyle = { color: '#5dade2', textDecoration: 'underline' } as const;
 
   // ── Numbered, visual how-to steps (GET the archive from Strava) ─────────────
-  // Step 2 embeds a real link on the "Download or Delete Your Account" label so
-  // the user lands straight on Strava's archive-request page. The copy carries a
+  // Step 2 embeds a real link on the "Download your account" label so the user
+  // lands on the Strava page that has this section. The copy carries a
   // {exportLink} token we split on, keeping the sentence translatable.
   const [s2Before, s2After] = t('strava.archive.s2').split('{exportLink}');
   const steps: ReactNode[] = [
@@ -79,8 +79,8 @@ export default function StravaArchiveImport() {
         </p>
       </details>
 
-      {/* Reassurance: Strava hides the export behind a scary "delete account"
-          page. Make it unambiguous that nothing is deleted. */}
+      {/* Reassurance: the export sits in Strava's account settings. Make it
+          unambiguous that nothing is deleted. */}
       <p
         data-testid="archive-reassure"
         style={{

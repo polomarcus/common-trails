@@ -1,4 +1,4 @@
-"""Import a Strava bulk export (from strava.com/athlete/delete_your_account).
+"""Import a Strava bulk export (from strava.com/account, "Download your account").
 
 Usage:
     python -m scripts.import_strava_export /path/to/export_folder [--batch 50] [--sport mtb]

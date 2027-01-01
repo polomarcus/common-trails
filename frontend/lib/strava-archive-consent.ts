@@ -3,7 +3,7 @@
  * community heatmap" wizard.
  *
  * The wizard is a legally-distinct intake path: the user requests their own
- * data via Strava's official export ("Request Your Archive"), downloads the
+ * data via Strava's official export ("Request download"), downloads the
  * emailed ZIP, and uploads it here WITH EXPLICIT CONSENT to contribute the
  * (anonymised) traces to the open ODbL community heatmap. This is a different
  * basis from Strava-API-extracted data (which the 2026 API Policy forbids
@@ -19,12 +19,15 @@
 export const STRAVA_BULK_EXPORT_HELP_URL =
   'https://support.strava.com/hc/en-us/articles/216918437-Exporting-your-Data-and-Bulk-Export';
 
-// The real Strava settings page hosting "Download or Delete Your Account" →
-// "Request Your Archive" (Strava then emails the ZIP). Its URL/title mention
-// deletion, which scares users — always label it clearly as the DATA EXPORT
-// page where nothing is deleted.
-export const STRAVA_ARCHIVE_REQUEST_URL =
-  'https://www.strava.com/athlete/delete_your_account';
+// Strava's "My Account" page, the one its help article links to: "Download your
+// account" → "Get Started" → "Request download" (Strava then emails the ZIP).
+// Signed out, Strava's login page keeps it as the return address.
+export const STRAVA_ARCHIVE_REQUEST_URL = 'https://www.strava.com/account';
+
+// Garmin's "Export Your Data" page, in the rider's language so its buttons read
+// like the steps we quote.
+export const garminExportUrl = (locale: string): string =>
+  `https://www.garmin.com/${locale === 'fr' ? 'fr-FR' : 'en-US'}/account/datamanagement/exportdata`;
 
 // Bump this string whenever the legal wording materially changes; the backend
 // stores it verbatim in contribution_consents as the audit trail.
