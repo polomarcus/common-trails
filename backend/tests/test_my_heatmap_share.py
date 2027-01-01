@@ -433,7 +433,8 @@ def test_private_object_never_reachable_by_token(share_env, client, auth_headers
     assert res is not None and res.key.startswith(f"shares/{uid}/")
 
 
-def test_revoke_racing_a_build_leaves_no_shared_object(share_env, users, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("storage_fails", [False, True])
+def test_revoke_racing_a_build_leaves_no_shared_object(share_env, users, monkeypatch, storage_fails):  # noqa: F811
     db = SessionLocal()
     try:
         uid = _mk_user(db)
@@ -443,7 +444,12 @@ def test_revoke_racing_a_build_leaves_no_shared_object(share_env, users, monkeyp
         db.commit()
     finally:
         db.close()
-    real = mhf._publish_cas
+    real, delete = mhf._publish_cas, mhf._LocalStore.delete
+
+    def refuse_shared(self, key):
+        if key.startswith("shares/"):
+            raise OSError("storage is down")
+        delete(self, key)
 
     def revoke_then_publish(*a, **kw):
         s = SessionLocal()
@@ -451,15 +457,20 @@ def test_revoke_racing_a_build_leaves_no_shared_object(share_env, users, monkeyp
             share_svc.revoke(s, uid)
         finally:
             s.close()
+        if storage_fails:
+            monkeypatch.setattr(mhf._LocalStore, "delete", refuse_shared)
         return real(*a, **kw)
 
     monkeypatch.setattr(mhf, "_publish_cas", revoke_then_publish)
-    assert mhf.build_for_user(uid)["status"] == "published"
+    assert mhf.build_for_user(uid)["status"] == ("failed" if storage_fails else "published")
     db = SessionLocal()
     try:
-        assert mhf.read_state(db, uid).share_version is None
+        state = mhf.read_state(db, uid)
     finally:
         db.close()
+    assert state.share_version is None
+    # Published: the failure must not take the private file away.
+    assert mhf.pmtiles_key(uid, state.version) in mhf.get_store().list_keys(f"users/{uid}/")
     assert mhf.get_store().list_keys(f"shares/{uid}/") == []
 
 

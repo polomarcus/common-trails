@@ -109,6 +109,17 @@ describe('a file replaced under an open map', () => {
     expect(map.source.getKey()).toBe(V1); // the map still finds it under its name
   });
 
+  it('tries again on the next tile when the new file could not be read once', async () => {
+    stored = { [V1]: archive('a', 0) };
+    manifest = { status: 'ready', version: 'r2-y', tiles_url: '/me/heatmap/r2-y.pmtiles' };
+    const map = open();
+    await read(map);
+    stored = {}; // gone, and the new one does not answer yet
+    await expect(read(map)).rejects.toThrow(/404/);
+    stored = { [V2]: archive('b', 7) };
+    expect(await read(map)).toBe('b');
+  });
+
   it.each([
     ['no file', { status: 'missing' }],
     ['every ride deleted', { status: 'ready', version: 'r2-y', tiles_url: null }],

@@ -79,8 +79,8 @@ export class CredentialedRangeSource implements Source {
     return this.key;
   }
 
-  private fetchRange(offset: number, length: number, signal?: AbortSignal): Promise<Response> {
-    return fetch(this.url, {
+  private fetchRange(url: string, offset: number, length: number, signal?: AbortSignal): Promise<Response> {
+    return fetch(url, {
       credentials: 'include',
       signal,
       headers: { Range: `bytes=${offset}-${offset + length - 1}` },
@@ -91,21 +91,28 @@ export class CredentialedRangeSource implements Source {
    *  time: they share one look at the manifest. */
   private moveToCurrentVersion(gone: string): Promise<boolean> {
     if (this.url !== gone) return Promise.resolve(true);
-    this.moving ??= fetchMyHeatmapManifest(this.apiUrl).then((manifest) => {
-      // Also when `stale`: it is the newest file there is.
-      if (manifest?.tiles_url) this.url = absolute(this.apiUrl, manifest.tiles_url);
-      return this.url !== gone;
-    }).finally(() => { this.moving = null; });
+    this.moving ??= this.findCurrentVersion(gone).finally(() => { this.moving = null; });
     return this.moving;
+  }
+
+  private async findCurrentVersion(gone: string): Promise<boolean> {
+    // Also when `stale`: it is the newest file there is.
+    const tilesUrl = (await fetchMyHeatmapManifest(this.apiUrl))?.tiles_url;
+    const url = tilesUrl ? absolute(this.apiUrl, tilesUrl) : gone;
+    if (url === gone) return false;
+    // PMTiles never asks again for a header it could not read: be sure of it first.
+    if (!(await this.fetchRange(url, 0, 16384)).ok) return false;
+    this.url = url;
+    return true;
   }
 
   /** `etag`: the version the caller took its offsets from. */
   async getBytes(offset: number, length: number, signal?: AbortSignal, etag?: string): Promise<RangeResponse> {
     let url = this.url;
-    let resp = etag && etag !== url ? null : await this.fetchRange(offset, length, signal);
+    let resp = etag && etag !== url ? null : await this.fetchRange(url, offset, length, signal);
     if (resp?.status === 404 && await this.moveToCurrentVersion(url)) {
       url = this.url;
-      resp = etag ? null : await this.fetchRange(offset, length, signal);
+      resp = etag ? null : await this.fetchRange(url, offset, length, signal);
     }
     if (!resp) {
       const { EtagMismatch } = await import('pmtiles');

@@ -151,7 +151,7 @@ exacte et transactionnelle. Table `my_heatmap_files` (migration 0068) :
 | `data_rev` | compteur incrémenté par **trigger** à chaque changement visible des activités de l'utilisateur |
 | `built_rev` | `data_rev` capturé au début du build publié |
 | `version`, `activity_count`, `pmtiles_bytes`, `summary_bytes`, `built_at` | le fichier publié |
-| `previous_version` | version remplacée dont les objets restent à effacer ; jamais servie, NULL une fois l'effacement fait |
+| `previous_version` | version remplacée, jamais servie ; rempli = il reste des objets à effacer, NULL une fois l'effacement fait |
 | `share_version`, `share_pmtiles_bytes`, `share_activity_count` | l'artefact partagé (§10, migration 0069) |
 | `dirty_at`, `last_error` | exploitation (`last_enqueued_at` existe mais rien ne l'écrit) |
 
@@ -166,9 +166,9 @@ Build (`my_heatmap_files.build_for_user`) :
    version `r{rev0}-{16 hex}` ;
 4. **CAS** : `UPDATE … SET version=…, built_rev=rev0 WHERE user_id=… AND
    built_rev < rev0 AND data_rev >= rev0`. Perdu (un build plus récent a publié) → on supprime nos
-   objets. Gagné → on efface toutes les autres versions. Si le stockage refuse,
-   `previous_version` garde la trace de ce qui reste et la tâche quotidienne
-   redemande l'effacement (§6.2).
+   objets. Gagné → on efface la version remplacée et toutes celles d'un `rev` plus
+   ancien. Si le stockage refuse, `previous_version` reste rempli et la tâche
+   quotidienne redemande l'effacement (§6.2).
 
 Si les données changent pendant le build, `data_rev > rev0` : le fichier
 publié est immédiatement `stale`, et le changement a lui-même planifié un

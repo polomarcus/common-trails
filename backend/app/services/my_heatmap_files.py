@@ -603,7 +603,7 @@ def build_for_user(user_id: str, force: bool = False) -> dict:
     share_missing = want_share and state.share_version is None
     if state.fresh and not force and not share_missing:
         if state.previous_version:
-            _erase_replaced(store, user_id, state.previous_version)
+            _erase_replaced(store, user_id, state.built_rev, state.previous_version)
         return {"status": "fresh", "version": state.version}
     if state.fresh and share_missing:
         # Sharing was just turned on: same snapshot, republish with the share.
@@ -652,12 +652,7 @@ def build_for_user(user_id: str, force: bool = False) -> dict:
         if share is not None and not share_kept:
             # Revoked while we were building: never leave a shared object.
             store.delete(share_pmtiles_key(user_id, version))
-        if previous:
-            _erase_replaced(store, user_id, previous)
-        _cleanup_old_versions(store, user_id, keep={version}, upto_rev=rev0)
-        _cleanup_old_versions(
-            store, user_id, keep={version} if share_kept else set(), upto_rev=rev0, prefix=SHARE_PREFIX
-        )
+        _erase_replaced(store, user_id, rev0, previous)
         took = round(time.time() - t0, 2)
         log.info(
             "my-heatmap built user=%s version=%s activities=%d pmtiles=%dB summary=%dB shared=%s in %.1fs",
@@ -767,17 +762,24 @@ def _version_rev(version: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def _erase_replaced(store, user_id: str, previous: str) -> None:
-    """Erase the files ``previous`` left behind: they still draw the rides deleted
-    since. An open tab moves to the current file by itself (``my-heatmap-file.ts``).
+def _erase_replaced(store, user_id: str, rev: int, previous: str | None) -> None:
+    """Erase the user's files that the version published at ``rev`` replaced: they
+    still draw the rides deleted since. An open map moves to the current file by
+    itself (``my-heatmap-file.ts``).
+
+    That is every older snapshot, and ``previous`` whatever its own. Another version
+    of the SAME snapshot may be a forced build about to publish: left alone.
 
     Never raises: ``previous_version`` is cleared last, so what storage refuses to
     erase is asked for again (``schedule_overdue``)."""
     from app.db.session import SessionLocal
 
     try:
-        for key in (pmtiles_key, summary_key, share_pmtiles_key):
-            store.delete(key(user_id, previous))
+        for prefix in (USER_PREFIX, SHARE_PREFIX):
+            for key in store.list_keys(f"{prefix}/{user_id}/"):
+                version = key.rsplit("/", 1)[-1].split(".", 1)[0]
+                if version == previous or (_version_rev(version) or 0) < rev:
+                    store.delete(key)
         with SessionLocal() as db:
             db.execute(
                 sa_text("UPDATE my_heatmap_files SET previous_version = NULL "
@@ -786,25 +788,7 @@ def _erase_replaced(store, user_id: str, previous: str) -> None:
             )
             db.commit()
     except Exception:  # noqa: BLE001
-        log.error("replaced my-heatmap file NOT erased: %s", pmtiles_key(user_id, previous), exc_info=True)
-
-
-def _cleanup_old_versions(
-    store, user_id: str, keep: set[str], upto_rev: int, prefix: str = USER_PREFIX
-) -> int:
-    """Delete this user's objects (under ``prefix``) of versions not in
-    ``keep`` whose snapshot is not newer than ``upto_rev``. A NEWER build
-    running concurrently may have uploaded but not yet CAS-published its
-    objects: those are left alone."""
-    removed = 0
-    for key in store.list_keys(f"{prefix}/{user_id}/"):
-        version = key.rsplit("/", 1)[-1].split(".", 1)[0]
-        rev = _version_rev(version)
-        if version in keep or (rev is not None and rev > upto_rev):
-            continue
-        store.delete(key)
-        removed += 1
-    return removed
+        log.error("replaced my-heatmap files NOT erased: %s/%s/", USER_PREFIX, user_id, exc_info=True)
 
 
 def _delete_share_row(db, user_id: str) -> None:
@@ -956,8 +940,9 @@ def schedule_overdue(dry_run: bool = False) -> int:
             "AND (built_rev < data_rev OR previous_version IS NOT NULL)"
         )).scalars().all()
     if not dry_run:
-        for user_id in users:
-            schedule_rebuild(str(user_id), reason="daily")
+        failed = sum(schedule_rebuild(str(user_id), reason="daily") == "failed" for user_id in users)
+        if failed:
+            log.error("private map files: %d of %d rebuilds could not be asked for", failed, len(users))
     return len(users)
 
 

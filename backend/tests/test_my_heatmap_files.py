@@ -562,27 +562,53 @@ def test_a_deleted_ride_leaves_no_private_copy(mhf_env, client, auth_headers, us
     assert _stored(uid) == {empty: set()}
 
 
-def test_a_copy_storage_refused_to_erase_is_erased_later(mhf_env, client, auth_headers, users, monkeypatch):
+def _refuse(self, key):
+    raise OSError("storage is down")
+
+
+def test_copies_storage_refused_to_erase_are_erased_later(mhf_env, client, auth_headers, users, monkeypatch):
+    """Even several in a row: ``previous_version`` only names the last one."""
     uid, kept, before = _two_rides_one_deleted(client, auth_headers, users)
 
-    def refuse(self, key):
-        raise OSError("storage is down")
-
     with monkeypatch.context() as broken:
-        broken.setattr(mhf._LocalStore, "delete", refuse)
-        mhf.build_for_user(uid)
-        mhf.build_for_user(uid)  # asked again, still down: no crash
-    manifest = client.get("/me/heatmap/manifest", headers=auth_headers).json()
-    assert manifest["status"] == "ready"
-    after = manifest["version"]
-    assert _stored(uid)[after] == {kept}, "the new file is not taken away with the failure"
-    assert before in _stored(uid)
-    assert _range(client, auth_headers, f"/me/heatmap/{before}.pmtiles", 0, 99).status_code == 404
+        broken.setattr(mhf._LocalStore, "delete", _refuse)
+        between = mhf.build_for_user(uid)["version"]
+        client.patch(f"/me/activities/{kept}", headers=auth_headers, json={"sport": "mtb"})
+        after = mhf.build_for_user(uid)["version"]
+        assert mhf.build_for_user(uid)["status"] == "fresh"  # asked again, still down
+    assert set(_stored(uid)) == {before, between, after}
+    assert client.get("/me/heatmap/manifest", headers=auth_headers).json()["version"] == after
+    for old in (before, between):
+        assert _range(client, auth_headers, f"/me/heatmap/{old}.pmtiles", 0, 99).status_code == 404
 
     assert uid in _overdue(mhf_env)
     assert mhf.build_for_user(uid)["status"] == "fresh"
     assert _stored(uid) == {after: {kept}}
     assert uid not in _overdue(mhf_env)
+
+
+def test_a_build_leaves_the_file_of_a_forced_one_alone(mhf_env, client, auth_headers, users, monkeypatch):
+    """Two forced builds of one snapshot: the second publishes while the first
+    cleans up, and its files must survive that."""
+    uid, kept, _ = _two_rides_one_deleted(client, auth_headers, users)
+    mhf.build_for_user(uid)
+    real, second = mhf._erase_replaced, []
+
+    def overtaken(*args):
+        monkeypatch.setattr(mhf, "_erase_replaced", real)
+        second.append(mhf.build_for_user(uid, force=True)["version"])
+        real(*args)
+
+    monkeypatch.setattr(mhf, "_erase_replaced", overtaken)
+    mhf.build_for_user(uid, force=True)
+    assert _stored(uid) == {second[0]: {kept}}
+
+
+def test_the_daily_catch_up_says_when_nothing_could_be_asked(mhf_env, client, auth_headers, users, monkeypatch, caplog):
+    _two_rides_one_deleted(client, auth_headers, users)
+    monkeypatch.setattr(mhf, "schedule_rebuild", lambda *a, **kw: "failed")
+    assert mhf.schedule_overdue() >= 1
+    assert any(r.levelname == "ERROR" and "could not be asked" in r.getMessage() for r in caplog.records)
 
 
 def test_build_for_user_without_activities(mhf_env, users):
