@@ -21,6 +21,7 @@ than connections (the rest is for code opening its own short ``SessionLocal()``)
 import asyncio
 import os
 from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 
 from fastapi import HTTPException
 from sqlalchemy import create_engine, text
@@ -56,25 +57,33 @@ request_slots = asyncio.Semaphore(_POOL_SIZE)
 stream_slots = asyncio.Semaphore(max(1, _MAX_OVERFLOW - 1))
 
 
+@asynccontextmanager
+async def take_slot(slots: asyncio.Semaphore) -> AsyncGenerator[None]:
+    """Queue for a slot without blocking the loop; 503 when none frees up
+    within the pool timeout."""
+    try:
+        await asyncio.wait_for(slots.acquire(), _POOL_TIMEOUT)
+    except TimeoutError as exc:
+        raise HTTPException(503, "Service occupé, réessayez.", headers={"Retry-After": "10"}) from exc
+    try:
+        yield
+    finally:
+        slots.release()
+
+
 async def get_db() -> AsyncGenerator[Session]:
     """FastAPI dependency — yields a DB session and closes it after.
 
     Always ``Depends(get_db, scope="function")``: the connection and the slot
     are given back before the response is sent, not after a slow client has
-    read it. 503 when no slot frees up within the pool timeout.
+    read it.
     """
-    try:
-        await asyncio.wait_for(request_slots.acquire(), _POOL_TIMEOUT)
-    except TimeoutError as exc:
-        raise HTTPException(503, "Service occupé, réessayez.", headers={"Retry-After": "10"}) from exc
-    try:
+    async with take_slot(request_slots):
         db = SessionLocal()
         try:
             yield db
         finally:
             db.close()
-    finally:
-        request_slots.release()
 
 
 def check_db_connection() -> bool:

@@ -9,7 +9,7 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import Generator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
@@ -17,10 +17,10 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import AfterValidator, BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
-from starlette.concurrency import iterate_in_threadpool
+from starlette.types import Receive, Scope, Send
 
 from app.api.auth import AuthenticatedUser, get_current_user
-from app.db.session import get_db, stream_slots
+from app.db.session import get_db, stream_slots, take_slot
 from app.services.activity_deletion import delete_user_activity
 from app.services.activity_sport import (
     change_activities_sport,
@@ -178,6 +178,24 @@ EXPORT_MAX_ACTIVITIES = 200_000
 EXPORT_FILENAME = "ma-heatmap-chemins-communs.geojson"
 
 
+class _RowsResponse(StreamingResponse):
+    """Reads the rows while the client downloads: the connection is held across
+    awaits, so it needs a slot, taken before the 200 is sent. Starlette leaves the
+    body of an interrupted download open: close it here, or the connection stays
+    out until the garbage collector runs."""
+
+    def __init__(self, rows: Generator[bytes], *, media_type: str, headers: dict[str, str]) -> None:
+        super().__init__(rows, media_type=media_type, headers=headers)
+        self._rows = rows
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async with take_slot(stream_slots):
+            try:
+                await super().__call__(scope, receive, send)
+            finally:
+                self._rows.close()
+
+
 @router.get("/me/activities")
 async def me_activities(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
@@ -262,7 +280,7 @@ async def me_activities(
         )
         return Response(status_code=304, headers=cache_headers)
 
-    def _iter_body() -> Iterator[bytes]:
+    def _iter_body() -> Generator[bytes]:
         rows = fallbacks = skipped = sent = 0
         complete = False
         buf = [f'{{"type":"FeatureCollection","total":{total},"features":[']
@@ -298,20 +316,8 @@ async def me_activities(
                 (time.perf_counter() - started) * 1000, complete,
             )
 
-    async def _body_with_slot() -> AsyncIterator[bytes]:
-        # The rows are read while the client downloads: the connection is held
-        # across awaits, so it needs a slot, and goes back with it (an aborted
-        # download would otherwise keep it until the garbage collector runs).
-        async with stream_slots:
-            body = _iter_body()
-            try:
-                async for chunk in iterate_in_threadpool(body):
-                    yield chunk
-            finally:
-                body.close()
-
-    return StreamingResponse(
-        _body_with_slot(),
+    return _RowsResponse(
+        _iter_body(),
         media_type="application/geo+json" if download else "application/json",
         headers=cache_headers,
     )

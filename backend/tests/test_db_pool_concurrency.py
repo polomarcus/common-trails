@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.api import me_activities
 from app.db import session as db_session
 from app.db.models import Activity
 from app.main import app
@@ -42,10 +43,14 @@ def route_id(client, auth_headers) -> str:
     return resp.json()["id"]
 
 
-async def _get(path: str, headers: dict[str, str], pool, held: list[int], read_s: float = 0, stay_s: float = 60) -> int:
+async def _get(
+    path: str, headers: dict[str, str], pool, held: list[int],
+    read_s: float = 0, stay_s: float = 60, leave_at_part: int = 0,
+) -> int:
     """One GET straight on the ASGI app. ``held`` gets the number of connections
     out when the response starts; the client takes ``read_s`` to read each part
-    and disconnects after ``stay_s``."""
+    and disconnects after ``stay_s``, or on receiving part ``leave_at_part``."""
+    parts = 0
     status = 0
     gone = asyncio.Event()
     asyncio.get_running_loop().call_later(stay_s, gone.set)
@@ -55,10 +60,14 @@ async def _get(path: str, headers: dict[str, str], pool, held: list[int], read_s
         return {"type": "http.disconnect"}
 
     async def send(message: dict) -> None:
-        nonlocal status
+        nonlocal status, parts
         if message["type"] == "http.response.start":
             status = message["status"]
             held.append(pool.checkedout())
+        else:
+            parts += 1
+            if parts == leave_at_part:
+                gone.set()
         with contextlib.suppress(TimeoutError):  # once gone, a server drops the writes
             await asyncio.wait_for(gone.wait(), read_s)
 
@@ -140,10 +149,37 @@ def test_stalled_download_leaves_the_other_requests_alone_then_gives_its_connect
         gc.enable()
 
 
-def test_no_free_slot_in_time_is_a_503(auth_headers, route_id, small_pool, monkeypatch):
-    monkeypatch.setattr(db_session, "request_slots", asyncio.Semaphore(0))
+@pytest.mark.parametrize("leave_at_part", [1, 2, 4])
+def test_interrupted_download_gives_its_connection_back_at_once(
+    auth_headers, activities, small_pool, monkeypatch, leave_at_part,
+):
+    """Not when the garbage collector happens to run: two forgotten slots would
+    make every other download wait."""
+    monkeypatch.setattr(me_activities, "STREAM_CHUNK_BYTES", 1)
+
+    async def run() -> None:
+        for _ in range(3):
+            await asyncio.wait_for(
+                _get("/me/activities", auth_headers, small_pool, [], read_s=0.02, leave_at_part=leave_at_part), 10,
+            )
+            assert (me_activities.stream_slots._value, small_pool.checkedout()) == (1, 0)
+
+    gc.disable()
+    try:
+        asyncio.run(run())
+    finally:
+        gc.enable()
+
+
+@pytest.mark.parametrize(("module", "slots", "path"), [
+    (db_session, "request_slots", "/routes/{route}"),
+    (me_activities, "stream_slots", "/me/activities"),
+])
+def test_no_free_slot_in_time_is_a_503(auth_headers, route_id, small_pool, monkeypatch, module, slots, path):
+    monkeypatch.setattr(module, slots, asyncio.Semaphore(0))
     monkeypatch.setattr(db_session, "_POOL_TIMEOUT", 0.05)
-    assert asyncio.run(asyncio.wait_for(_get(f"/routes/{route_id}", {}, small_pool, []), 10)) == 503
+    status = asyncio.run(asyncio.wait_for(_get(path.format(route=route_id), auth_headers, small_pool, []), 10))
+    assert status == 503
 
 
 @pytest.mark.parametrize("path", ["/gpx/upload", "/imports/files"])
