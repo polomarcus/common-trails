@@ -98,7 +98,7 @@ describe('DefaultSportNotice', () => {
     vi.stubGlobal('fetch', fetchMock);
     await mount();
     expect(q('default-sport-notice')!.textContent).toContain(
-      '212 sorties vélo n’ont pas de type précis : elles sont classées « Route » ou « Off-road » d’après le terrain.',
+      '212 sorties vélo n’ont pas de type précis : elles sont classées « Route » par défaut, ou « Off-road » d’après le terrain. À toi de vérifier.',
     );
     expect(q('default-sport-open')!.textContent).toBe('Les reclasser');
     await click('default-sport-dismiss');

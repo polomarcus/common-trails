@@ -149,8 +149,12 @@ async def import_files(
     # The user's EXPLICIT sport for a loose file (optional: most FIT files
     # carry their own). No default: a file whose own data can't tell its sport
     # and that comes without one is skipped, never filed under a guessed layer. For a .zip
-    # it is only a last resort (mixed sports — see the cascade below).
+    # it is only a last resort (mixed sports — see the cascade below), and a
+    # "road" picked that way leaves the ride flagged ``sport_is_default``.
     sport: str | None = Form(None),
+    # The same ``sport`` was picked once for several files (the frontend sends
+    # one request per file): a "road" only the pick says stays to be checked.
+    sport_for_many: bool = Form(False),
     contribute_heatmap: bool = Form(False),
     consent_version: str | None = Form(None),
     consent_text: str | None = Form(None),
@@ -364,18 +368,26 @@ async def import_files(
             #      for members nothing else classifies, never overriding or
             #      refining a CSV / file sport.
             #   Nothing → SKIP (never a default layer).
-            # ``sport_is_default``: road only because every source was a
-            # generic bike ride (CSV "Ride", FIT Bike profile). The user's
-            # explicit pick is a real classification, never a default.
-            file_sport, sport_is_default = resolve_sport_cascade_with_default(
+            own_sources = (
                 parsed.get("sport_from_csv"),
                 parsed.get("sport"),
                 parsed.get("sport_from_gpx"),
-                None if is_zip else sport,
             )
-            effective_sport = file_sport or (resolve_sport_cascade(sport) if is_zip else None)
-            if is_zip and sport == effective_sport:
-                sport_is_default = False  # the rider picked this sport for the zip
+            own_sport, own_is_generic = resolve_sport_cascade_with_default(*own_sources)
+            if is_zip:
+                effective_sport = own_sport or resolve_sport_cascade(sport)
+            else:
+                effective_sport = resolve_sport_cascade(*own_sources, sport)
+            # ``sport_is_default``: road, and the file itself does not say so
+            # (CSV "Ride", FIT Bike profile, no type). Picking "road" for ONE
+            # file is a real classification; picked once for a zip or a batch
+            # it is not, and the rider is asked (same rule as the archive job).
+            picked_for_this_file = sport == "road" and not (is_zip or sport_for_many)
+            sport_is_default = (
+                effective_sport == "road"
+                and (own_sport is None or own_is_generic)
+                and not picked_for_this_file
+            )
             if effective_sport is None:
                 skipped += 1
                 errors.append(
