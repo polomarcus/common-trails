@@ -94,10 +94,10 @@ const STYLE = `
 /* Closing and saving are always on screen: only the settings scroll, then what a button of
    the dock has opened. The foot comes upwards: a question is above its button, and after
    it for the keyboard. */
-.planner-card { flex: 0 999999 auto; min-height: 0; display: flex; flex-direction: column; }
+.planner-card { display: contents; } /* as a box of its own, it would shrink under its head */
 .planner-head { flex: none; display: flex; align-items: center; gap: 2px; padding: 6px 8px 0 12px; }
 .planner-title { flex: 1; margin: 0; font-size: 15px; font-weight: 800; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.planner-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 8px; }
+.planner-body { flex: 0 999999 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 8px; }
 .planner-dock { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid #e5e7eb; }
 .planner-foot { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column-reverse; padding-bottom: 8px; }
 .planner-foot > .planner-row, .planner-foot > .planner-link { flex: none; }
@@ -197,7 +197,7 @@ const STYLE = `
     background: none; border-radius: 0; box-shadow: none; overflow: visible; pointer-events: none;
   }
   .planner-card, .planner-dock { pointer-events: auto; background: #fff; }
-  .planner-card { width: 340px; box-sizing: border-box; margin: 12px; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.18); overflow: clip; }
+  .planner-card { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; width: 340px; box-sizing: border-box; margin: 12px; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.18); overflow: clip; }
   .planner-icon { width: 32px; height: 32px; }
   .planner-expand, .planner-figures-top { display: none; }
   .planner.drawn .planner-title { display: -webkit-box; }

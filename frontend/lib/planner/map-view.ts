@@ -185,7 +185,8 @@ export class PlannerMapView {
     if (points.length < 2 || !frame) return;
     const [lons, lats] = [points.map((p) => p[0]), points.map((p) => p[1])];
     const box = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
-    const panels = [...document.querySelectorAll('.planner-card, .planner-dock')].map((panel) => panel.getBoundingClientRect());
+    // The head is as wide as what is under it, and at its top.
+    const panels = [...document.querySelectorAll('.planner-head, .planner-dock')].map((panel) => panel.getBoundingClientRect());
     const padding = roomFor(frame, panels.filter((panel) => panel.height));
     const inSight = (place: number[]) => {
       const { x, y } = this.map.project(place);

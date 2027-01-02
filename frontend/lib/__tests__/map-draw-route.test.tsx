@@ -440,7 +440,7 @@ describe('drawing a route on /map', () => {
     ['under the bar of the route, at the bottom', { x: 200, y: 660 }, 1],
   ])('moves the map to show a way %s: only if needed', async (_where, place, moves) => {
     const size = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const [x, y, width, height] = this.matches('.planner-card') ? [0, 0, 100, 400] : this.matches('.planner-dock') ? [0, 600, 390, 100] : [0, 0, 0, 0];
+      const [x, y, width, height] = this.matches('.planner-head') ? [0, 0, 100, 40] : this.matches('.planner-dock') ? [0, 600, 390, 100] : [0, 0, 0, 0];
       return new DOMRect(x, y, width, height);
     });
     try {
