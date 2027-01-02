@@ -3,18 +3,18 @@
  * proposed way only uses paths that someone took in that sport, and an edit
  * never moves what was drawn elsewhere.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { at, EXTENT, metresOf, networkTile, Z, type Way } from './helpers/trace-network';
 import { buildGraph, type Graph } from '@/lib/planner/network-graph';
 import { proposeLegs, snapToTrace } from '@/lib/planner/routing';
 import { answerRequest } from '@/lib/planner/service';
 import type { NetworkStore } from '@/lib/planner/network-store';
 import {
-  appendPoint, backToStart, EMPTY_PLAN, insertPoint, isLoop, lineMetres, movePoint, offTraceMetres,
+  appendPoint, backToStart, EMPTY_PLAN, insertPoint, isLoop, lineMetres, movePoint, offTraceMetres, otherWaysBack,
   pickOption, planFromLine, planLine, planPieces, redoLast, removePoint, reversePlan, type EditContext, type Plan,
 } from '@/lib/planner/plan';
 import type { AskPlanner } from '@/lib/planner/client';
-import type { LngLat, PlannerSport } from '@/lib/planner/types';
+import type { Leg, LngLat, PlannerSport } from '@/lib/planner/types';
 
 const graph = (ways: Way[], sport: PlannerSport = 'offroad') => buildGraph([networkTile(ways)], Z, EXTENT, sport);
 
@@ -264,6 +264,62 @@ describe('edits', () => {
     const { plan: moved } = await movePoint(plan, 0, at(-3000, 600), ctx);
     expect(isLoop(moved)).toBe(true);
     expect(metresOf(moved.points[0].at)[1]).toBeGreaterThan(580);
+  });
+
+  describe('coming back by a way that was proposed and not taken', () => {
+    const SOUTH: Way = { through: [[-2000, 0], [-2000, -700], [2000, -700], [2000, 0]], offroad: 6 };
+    const silent = (ctx: EditContext) => ({ ...ctx, ask: vi.fn() as unknown as AskPlanner });
+
+    it('needs no search, and offers each of them', async () => {
+      const ctx = editing([DIRECT, NORTH, SOUTH]);
+      const out = await draw(ctx, [-3000, 0], [3000, 0]);
+      expect(out.choice!.options).toHaveLength(3);
+      const mute = silent(ctx);
+      const { plan, notice } = await backToStart(out, mute);
+      expect(mute.ask).not.toHaveBeenCalled();
+      expect(notice).toBeNull();
+      expect(isLoop(plan)).toBe(true);
+      expect(plan.legs[0]).toBe(out.legs[0]); // the way out has not moved
+      expect(plan.legs[1]).toEqual(otherWaysBack(out, ctx)[0]);
+      expect(plan.legs[1].line[0]).toEqual(out.points[1].at);
+      expect(plan.legs[1].line.at(-1)).toEqual(out.points[0].at);
+      expect(plan.choice).toMatchObject({ leg: 1, picked: 0 });
+      const sides = plan.choice!.options.map((way) => Math.round(northOf(way.line)[1] / 100) || Math.round(northOf(way.line)[0] / 100));
+      expect(sides.sort((a, b) => a - b)).toEqual([-7, 6]);
+    });
+
+    it('is by the first way proposed when the rider took another one', async () => {
+      const ctx = editing([DIRECT, NORTH]);
+      const out = pickOption(await draw(ctx, [-3000, 0], [3000, 0]), 1);
+      const { plan } = await backToStart(out, silent(ctx));
+      expect(northOf(plan.legs[0].line)[1]).toBeGreaterThan(580);
+      expect(northOf(plan.legs[1].line)[1]).toBeLessThan(30);
+      expect(plan.choice).toBeNull(); // the only one
+    });
+
+    it('is not by one that mostly follows the way out', async () => {
+      const ctx = editing([DIRECT, NORTH]);
+      const drawn = await draw(ctx, [-3000, 0], [3000, 0]);
+      const leavesFor = (metres: number) => ({
+        ...drawn.legs[0], line: [[-3000, 0], [-metres / 2, 0], [-metres / 2, 500], [metres / 2, 500], [metres / 2, 0], [3000, 0]].map(([x, y]) => at(x, y)),
+      });
+      const among = (way: Leg): Plan => ({ ...drawn, choice: { ...drawn.choice!, options: [drawn.legs[0], way] } });
+      expect(otherWaysBack(among(leavesFor(4000)), ctx)).toHaveLength(1);
+      const out = among(leavesFor(1000));
+      expect(otherWaysBack(out, ctx)).toEqual([]);
+      expect(isLoop((await backToStart(out, ctx)).plan)).toBe(true); // searched for, as before
+    });
+
+    it('is searched for, as before, after another step, in another sport, or in straight lines', async () => {
+      const ctx = editing([DIRECT, NORTH]);
+      const out = await draw(ctx, [-3000, 0], [3000, 0]);
+      expect(otherWaysBack(out, ctx)).toHaveLength(1);
+      expect(otherWaysBack(out, { ...ctx, sport: 'route' })).toEqual([]);
+      expect(otherWaysBack(out, { ...ctx, follow: false })).toEqual([]);
+      expect(otherWaysBack(await draw(ctx, [-3000, 0], [-2900, 0], [3000, 0]), ctx)).toEqual([]);
+      const { plan } = await backToStart(out, { ...ctx, follow: false });
+      expect(plan.legs[1].straight).toBe(true);
+    });
   });
 
   it('a proposal is chosen without touching the rest', async () => {

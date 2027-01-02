@@ -1,4 +1,5 @@
 import type { AskPlanner } from '@/lib/planner/client';
+import { cumulativeMetres, evenPlaces } from '@/lib/planner/line';
 import type { PlannerFailure } from '@/lib/planner/service';
 import {
   glue, metresBetween, part, reversedLeg, straightLeg, straightOn, type Leg, type LngLat, type PlannerSport,
@@ -22,7 +23,7 @@ export interface Plan {
   /** `legs[i]` goes from `points[i]` to `points[i + 1]`. */
   legs: Leg[];
   /** Other ways found for one leg, until something else is edited. */
-  choice: { leg: number; options: Leg[]; picked: number } | null;
+  choice: { leg: number; options: Leg[]; picked: number; sport?: PlannerSport } | null;
   nextId: number;
 }
 
@@ -60,6 +61,8 @@ const LONG_WAY = 1.7;
  */
 const LOOSE_M = 1000;
 const LOOSE_PER_M = 4;
+/** Two ways this close are one: the two sides of a road, a track and the path along it. */
+const SAME_WAY_M = 40;
 /** Two ends this close are one place. */
 const SAME_PLACE_M = 2;
 
@@ -93,7 +96,7 @@ export async function appendPoint(plan: Plan, at: LngLat, ctx: EditContext, avoi
   return done({
     ...next,
     legs: [...plan.legs, options[0]],
-    choice: options.length > 1 ? { leg: plan.legs.length, options, picked: 0 } : null,
+    choice: options.length > 1 ? { leg: plan.legs.length, options, picked: 0, sport: ctx.sport } : null,
   }, noticeOf(options) ?? (count > 1 && isLongWay(options) ? 'long-way' : null));
 }
 
@@ -111,8 +114,33 @@ export async function redoLast(plan: Plan, ctx: EditContext): Promise<Edited> {
   return done({ ...drawn, points: drawn.points.map((p, i) => (i === before.points.length ? { ...p, id: end.id } : p)) }, notice);
 }
 
+/**
+ * The ways proposed and not taken, the other way round, when they make a loop rather than
+ * an out-and-back: nothing to search. Only from the very first leg, still in its sport.
+ */
+export function otherWaysBack(plan: Plan, { sport, follow }: Pick<EditContext, 'sport' | 'follow'>): Leg[] {
+  const { choice, legs: [out, ...more] } = plan;
+  if (!choice || !out || more.length || !follow || choice.sport !== sport) return [];
+  return choice.options.filter((way) => way !== out && inCommon(way.line, out.line) < 0.5).map(reversedLeg);
+}
+
+/** How much of a way runs along another one, from 0 to 1. */
+function inCommon(way: LngLat[], other: LngLat[]): number {
+  const places = evenPlaces(way, cumulativeMetres(way), 50, 200);
+  return places.filter(({ lngLat }) => nearestOn([other], lngLat)!.metres < SAME_WAY_M).length / places.length;
+}
+
 /** Closes the loop, by another way when there is one. */
-export function backToStart(plan: Plan, ctx: EditContext): Promise<Edited> {
+export async function backToStart(plan: Plan, ctx: EditContext): Promise<Edited> {
+  const ways = otherWaysBack(plan, ctx);
+  if (ways.length) {
+    return done({
+      points: [...plan.points, { id: plan.nextId, at: plan.points[0].at }],
+      legs: [...plan.legs, ways[0]],
+      choice: ways.length > 1 ? { leg: 1, options: ways, picked: 0, sport: ctx.sport } : null,
+      nextId: plan.nextId + 1,
+    }, noticeOf(ways));
+  }
   return appendPoint(plan, plan.points[0].at, ctx, plan.legs.filter((leg) => !leg.straight).map((leg) => leg.line));
 }
 

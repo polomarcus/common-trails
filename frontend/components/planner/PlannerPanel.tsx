@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SaveState } from '@/components/planner/RoutePlanner';
 import { ReliefProfile, SurfaceBar } from '@/components/planner/RouteProfile';
 import EmailLoginForm from '@/components/EmailLoginForm';
@@ -12,7 +12,7 @@ import { bringIntoView } from '@/lib/bring-into-view';
 import { formatDist } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import type { Visibility } from '@/lib/my-routes';
-import { isLoop, lineMetres, offTraceMetres, planLine } from '@/lib/planner/plan';
+import { isLoop, lineMetres, offTraceMetres, otherWaysBack, planLine } from '@/lib/planner/plan';
 import type { LineFacts } from '@/lib/planner/route-facts';
 import { MAX_NAME } from '@/lib/planner/saved-routes';
 import type { SessionState } from '@/lib/planner/session';
@@ -69,6 +69,12 @@ const ICONS = {
   clear: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
 };
 
+const Icon = ({ id, size }: { id: keyof typeof ICONS; size: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={ICONS[id]} />
+  </svg>
+);
+
 const STYLE = `
 .planner {
   position: absolute; z-index: 25; left: 12px; top: 12px; width: 340px; box-sizing: border-box;
@@ -106,8 +112,10 @@ const STYLE = `
 .planner-action.main { background: #1a4731; color: #fff; }
 .planner-note { border-radius: 8px; padding: 8px 10px; background: #f3f4f6; }
 .planner-note.warn { background: #fffbeb; color: #7c2d12; border: 1px solid #fcd34d; }
-.planner-option { font-size: 12px; line-height: 1.3; }
+.planner .planner-option { font-size: 12px; line-height: 1.3; padding: 3px 1px; }
 .planner-option strong { display: block; font-size: 13px; }
+.planner-loop { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 34px; margin-top: 5px; padding: 3px; border: 1.5px solid #1a4731; border-radius: 8px; background: #fff; color: #1a4731; }
+.planner .planner-loop { font-weight: 700; }
 .planner-link { background: none; border: none; color: #1447e6; font-weight: 700; padding: 10px 0 2px; width: 100%; text-align: center; }
 .planner-expand, .planner-figures-top { display: none; }
 .planner-point {
@@ -197,6 +205,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   const total = lineMetres(planLine(plan));
   const offTrace = offTraceMetres(plan);
   const loop = isLoop(plan);
+  const wayBack = useMemo(() => otherWaysBack(plan, { sport, follow })[0], [plan, sport, follow]);
 
   const figures = (
     <div data-testid="planner-stats" style={{ display: 'flex', gap: '2px 12px', flexWrap: 'wrap', alignItems: 'baseline' }}>
@@ -282,9 +291,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 
   const tool = (id: keyof typeof ICONS, onClick: () => void, enabled: boolean): ReactNode => (
     <button type="button" className="planner-tool" data-testid={`planner-${id}`} disabled={!enabled} onClick={onClick}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d={ICONS[id]} />
-      </svg>
+      <Icon id={id} size={18} />
       {t(`planner.tool.${id}`)}
     </button>
   );
@@ -347,7 +354,14 @@ export default function PlannerPanel(props: PlannerPanelProps) {
           ))}
         </div>
       )}
-      {plan.choice && selected < 0 && <div style={{ marginTop: 6, color: '#4b5563' }}>{t('planner.hint.detour')}</div>}
+      {/* Next to the ways it comes back by, and in place of the hint: the panel keeps its height. */}
+      {plan.choice && !loop && (
+        <button type="button" className="planner-loop" data-testid="planner-back" onClick={props.onBackToStart}>
+          <Icon id="back" size={15} />
+          {wayBack ? t('planner.loop.total', { distance: formatDist(total + lineMetres(wayBack.line)) }) : t('planner.loop')}
+        </button>
+      )}
+      {plan.choice && loop && selected < 0 && <div style={{ marginTop: 6, color: '#4b5563' }}>{t('planner.hint.detour')}</div>}
 
       {selected >= 0 && (
         <div className="planner-row planner-block" data-testid="planner-selected" style={{ alignItems: 'center' }}>
@@ -368,7 +382,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
         <div className="planner-row planner-block">
           {tool('undo', props.onUndo, state.canUndo || busy)}
           {tool('redo', props.onRedo, state.canRedo && !busy)}
-          {tool('back', props.onBackToStart, drawn && !loop)}
+          {(!plan.choice || loop) && tool('back', props.onBackToStart, drawn && !loop)}
           {tool('reverse', props.onReverse, drawn)}
           {tool('clear', props.onClear, count > 0)}
         </div>

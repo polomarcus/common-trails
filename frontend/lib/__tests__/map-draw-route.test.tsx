@@ -381,6 +381,22 @@ describe('drawing a route on /map', () => {
     expect(fake.fits).toHaveLength(2);
   });
 
+  it('makes a loop in one tap, and says its length first', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    const button = $('planner-back')!;
+    expect(document.querySelectorAll('[data-testid="planner-back"]')).toHaveLength(1);
+    // Right under the ways to choose from.
+    expect($('planner-option-1')!.parentElement!.nextElementSibling).toBe(button);
+    expect(button.textContent).toBe('Faire une boucle · 13.2 km en tout');
+    await click('planner-back');
+    expect($('planner-distance')!.textContent).toBe('13.2 km');
+    expect(($('planner-back') as HTMLButtonElement).disabled).toBe(true); // with the other tools, as it is done
+    await click('planner-undo');
+    expect($('planner-distance')!.textContent).toBe('6.0 km');
+  });
+
   it('goes on after the map was rebuilt while the page was open', async () => {
     await openMap('?tracer=1');
     // Before anything was read: the address found on opening leads nowhere now.
