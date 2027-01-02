@@ -81,6 +81,8 @@ n'apparaît pas.
   boucle, inverser, effacer.
 - Dénivelé et profil (IGN), type de sol (OpenStreetMap), GPX et aide à l'envoi vers une
   montre ou un GPS : **sans compte**.
+- Fermer, enregistrer, partager et le GPX restent toujours à l'écran : seul le milieu du
+  panneau défile. Sur téléphone et petit ordinateur, le reste est sous « Détails ».
 - Enregistrer demande un compte ; l'itinéraire est privé. Le brouillon reste dans le
   navigateur, effacé à la déconnexion.
 - `?tracer=<id>` rouvre un itinéraire enregistré ; celui de quelqu'un d'autre s'ouvre en copie.

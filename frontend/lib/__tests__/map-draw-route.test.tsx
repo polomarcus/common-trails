@@ -665,6 +665,62 @@ describe('drawing a route on /map', () => {
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
+  it('only what is between the title and the buttons scrolls, whatever is open', async () => {
+    const fixed = (...ids: string[]) => ids.forEach((id) => {
+      expect($(id), id).not.toBeNull();
+      expect($(id)!.closest('[data-testid="planner-body"]'), id).toBeNull();
+    });
+    localStorage.setItem('user_id', 'u-1');
+    await openMap('?tracer=1');
+    fixed('planner-close');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    fixed('planner-close', 'planner-save', 'planner-gpx');
+    await click('planner-save');
+    fixed('planner-close', 'planner-name', 'planner-save-confirm');
+    await click('planner-save-confirm');
+    fixed('planner-close', 'planner-share', 'planner-gpx');
+    await click('planner-share');
+    fixed('planner-close', 'route-share-start', 'planner-gpx');
+    // Seen above its button, but next after it for the keyboard.
+    expect($('planner-share')!.compareDocumentPosition($('route-share-start')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('on a phone a question hides the rest, until the rider goes on drawing', async () => {
+    const alone = () => $('planner')!.classList.contains('answering');
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    expect(alone()).toBe(false);
+    await click('planner-save');
+    expect(alone()).toBe(true);
+    await click('planner-save-confirm'); // no account: the address is asked next
+    expect($('planner-login')).not.toBeNull();
+    expect(alone()).toBe(true);
+    await click('planner-point'); // selected: what can be done with it must show
+    expect($('planner-selected')).not.toBeNull();
+    expect(alone()).toBe(false);
+    await click('planner-point');
+    await tap(3000, 1000);
+    await click('planner-undo'); // back to what was drawn when it was asked
+    expect(alone()).toBe(false);
+    expect($('planner-login')).not.toBeNull();
+  });
+
+  it('a point selected takes the place of the share panel', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await click('planner-save');
+    await click('planner-save-confirm');
+    await click('planner-share');
+    expect($('route-share-panel')).not.toBeNull();
+    await click('planner-point');
+    expect($('route-share-panel')).toBeNull();
+    expect($('planner-selected')).not.toBeNull();
+  });
+
   it('signing in from the toolbar comes back to the drawing', async () => {
     await openMap('?tracer=1');
     await click('map-import-btn');

@@ -82,6 +82,12 @@ disagree, the code wins — then fix this skill.
   running they offer « Essayer en Gravel / VTT »: `redoLast` draws that leg again and the
   sport changes, said on screen (`sportBefore`: on a phone the sport is under « Détails »).
   One undo takes back both. Nobody there either (`neither`): nothing changes.
+- **Closing, saving, sharing and the GPX never scroll away**: `PlannerPanel` is a fixed head,
+  a body (`planner-body`, which scrolls) and a fixed foot. What a button of the foot opens
+  (name, sign-in, link, error) goes in `.planner-question`, above its button on screen and
+  after it in the page. On a phone a question hides the body, until the rider goes on drawing
+  (`answering`). « Détails » folds the rest on a phone and on a laptop under 720 px high. `useKeyboardInset` lifts the panel above the
+  keyboard of a phone. A new line in the body: measure it at 1280 × 720 in both languages.
 - **Address = key of the draft** (`drawingKey`): `?tracer=1` new, `?tracer=<id>` my route,
   `?tracer=copy-<id>` a copy. `readKey` looks under both keys, then loads the route. A tab
   only deletes a draft it wrote or read itself (`seen` in `draft.ts`).

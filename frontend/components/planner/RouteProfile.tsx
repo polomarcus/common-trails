@@ -8,7 +8,7 @@ export const SURFACE_COLOR: Record<SurfaceKind, string> = {
   paved: '#475569', unpaved: '#c2703a', trail: '#8a9a3b', unknown: '#d1d5db',
 };
 const KINDS: SurfaceKind[] = ['paved', 'unpaved', 'trail', 'unknown'];
-const [W, H] = [312, 56];
+const [W, H] = [312, 40];
 
 /** The climbs of the route. A flat ride must look flat: at least 100 m of height. */
 export function ReliefProfile({ relief }: { relief: ElevationResult }) {
