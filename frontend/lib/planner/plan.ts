@@ -280,6 +280,20 @@ export async function removePoint(plan: Plan, index: number, ctx: EditContext): 
   return replace(joined(joined(start, reply.answer), end)!, noticeOf([reply.answer]));
 }
 
+/** Back to the start by the way already drawn. */
+export function thereAndBack(plan: Plan): Plan {
+  if (!plan.legs.length || isLoop(plan)) return plan;
+  // In one leg, a straight stretch is off the traces.
+  const onOne = plan.legs.every((leg) => leg.straight) ? plan.legs
+    : plan.legs.map((leg): Leg => (leg.straight ? { ...leg, straight: false, off: leg.line.slice(1).map((_, i) => i) } : leg));
+  return {
+    points: [...plan.points, { id: plan.nextId, at: plan.points[0].at }],
+    legs: [...plan.legs, reversedLeg(onOne.reduce(glue))],
+    choice: null,
+    nextId: plan.nextId + 1,
+  };
+}
+
 /** Same line, other way round. */
 export function reversePlan(plan: Plan): Plan {
   const points = [...plan.points].reverse().map((p) => (p.without ? { ...p, without: reversedLeg(p.without) } : p));

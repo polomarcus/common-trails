@@ -406,6 +406,44 @@ describe('drawing a route on /map', () => {
     expect($('planner-distance')!.textContent).toBe('6.0 km');
   });
 
+  it('comes back the same way in one tap', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await click('planner-twice');
+    expect($('planner-distance')!.textContent).toBe('12.0 km');
+    expect($('planner-option-0')).toBeNull();
+    expect(['planner-twice', 'planner-back'].map((id) => ($(id) as HTMLButtonElement).disabled)).toEqual([true, true]);
+    await click('planner-undo');
+    expect($('planner-distance')!.textContent).toBe('6.0 km');
+  });
+
+  it.each([
+    ['in the open', { x: 200, y: 300 }, 0],
+    ['under the settings, on the left', { x: 50, y: 300 }, 1],
+    ['under the bar of the route, at the bottom', { x: 200, y: 660 }, 1],
+  ])('moves the map to show a way %s: only if needed', async (_where, place, moves) => {
+    const size = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const [x, y, width, height] = this.matches('.planner-card') ? [0, 0, 100, 400] : this.matches('.planner-dock') ? [0, 600, 390, 100] : [0, 0, 0, 0];
+      return new DOMRect(x, y, width, height);
+    });
+    try {
+      await openMap('?tracer=1');
+      await tap(-2500, 0);
+      fake.screen.at = place;
+      await tap(2500, 0);
+      expect(fake.fits).toHaveLength(moves);
+    } finally { size.mockRestore(); }
+  });
+
+  it('what has only a drawing for a label has a name', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    expect(['planner-undo', 'planner-redo', 'planner-clear', 'planner-close'].map((id) => $(id)!.getAttribute('aria-label')))
+      .toEqual(['Annuler', 'Rétablir', 'Effacer', 'Quitter le tracé']);
+  });
+
   it('goes on after the map was rebuilt while the page was open', async () => {
     await openMap('?tracer=1');
     // Before anything was read: the address found on opening leads nowhere now.

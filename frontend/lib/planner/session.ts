@@ -1,7 +1,7 @@
 import type { Visibility } from '@/lib/my-routes';
 import type { AskPlanner } from '@/lib/planner/client';
 import {
-  EMPTY_PLAN, appendPoint, backToStart, insertPoint, movePoint, pickOption, redoLast, removePoint, reversePlan,
+  EMPTY_PLAN, appendPoint, backToStart, insertPoint, movePoint, pickOption, redoLast, removePoint, reversePlan, thereAndBack,
   type EditContext, type Edited, type Plan, type PlanNotice,
 } from '@/lib/planner/plan';
 import type { Ride } from '@/lib/planner/sports';
@@ -198,6 +198,8 @@ export class PlannerSession {
   backToStart() {
     return this.edit(0, (plan, ctx) => (plan.points.length > 1 ? backToStart(plan, ctx) : { plan, notice: null }), { onLast: true });
   }
+
+  thereAndBack() { return this.edit(0, (plan) => ({ plan: thereAndBack(plan), notice: null })); }
 
   reverse() { return this.edit(0, (plan) => ({ plan: reversePlan(plan), notice: null })); }
 

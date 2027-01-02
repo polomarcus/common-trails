@@ -197,6 +197,7 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onAdd
       onUndo={() => session.undo()}
       onRedo={() => session.redo()}
       onBackToStart={() => { void session.backToStart().then(revealWays); }}
+      onThereAndBack={() => { void session.thereAndBack().then(revealWays); }}
       onReverse={() => { void session.reverse(); }}
       onClear={() => { setSelected(null); setSave('idle'); session.clear(); }}
       onRemoveSelected={removeSelected}

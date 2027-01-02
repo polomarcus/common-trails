@@ -10,7 +10,7 @@ import { proposeLegs, snapToTrace } from '@/lib/planner/routing';
 import { answerRequest } from '@/lib/planner/service';
 import type { NetworkStore } from '@/lib/planner/network-store';
 import {
-  appendPoint, backToStart, EMPTY_PLAN, insertPoint, isLoop, lineMetres, movePoint, offTraceMetres, otherWaysBack,
+  appendPoint, backToStart, EMPTY_PLAN, insertPoint, isLoop, lineMetres, movePoint, offTraceMetres, otherWaysBack, thereAndBack,
   pickOption, planFromLine, planLine, planPieces, redoLast, removePoint, reversePlan, type EditContext, type Plan,
 } from '@/lib/planner/plan';
 import type { AskPlanner } from '@/lib/planner/client';
@@ -319,6 +319,31 @@ describe('edits', () => {
       expect(otherWaysBack(await draw(ctx, [-3000, 0], [-2900, 0], [3000, 0]), ctx)).toEqual([]);
       const { plan } = await backToStart(out, { ...ctx, follow: false });
       expect(plan.legs[1].straight).toBe(true);
+    });
+  });
+
+  describe('there and back', () => {
+    it('comes back along the very same line, in one more step', async () => {
+      const out = await draw(editing([DIRECT, NORTH]), [-3000, 0], [-2900, 0], [3000, 0]);
+      const plan = thereAndBack(out);
+      const line = planLine(out);
+      expect(isLoop(plan)).toBe(true);
+      expect(plan.points).toHaveLength(out.points.length + 1);
+      expect(plan.choice).toBeNull();
+      expect(plan.legs.slice(0, -1)).toEqual(out.legs);
+      expect(plan.legs.at(-1)!.line).toEqual([...line].reverse());
+      expect(lineMetres(planLine(plan))).toBeCloseTo(2 * lineMetres(line), 3);
+      expect(thereAndBack(plan)).toBe(plan); // already back
+      expect(thereAndBack(EMPTY_PLAN)).toBe(EMPTY_PLAN);
+    });
+
+    it('is as much off the traces on the way back', async () => {
+      const out = await draw(editing([DIRECT]), [-3000, 0], [3000, 0], [3000, 4000]);
+      expect(offTraceMetres(out)).toBeGreaterThan(3000);
+      expect(offTraceMetres(thereAndBack(out))).toBeCloseTo(2 * offTraceMetres(out), 3);
+      const straight = await draw({ ...editing([DIRECT]), follow: false }, [-3000, 0], [0, 500], [3000, 0]);
+      expect(offTraceMetres(thereAndBack(straight))).toBeCloseTo(2 * offTraceMetres(straight), 3);
+      expect(thereAndBack(straight).legs.at(-1)!.straight).toBe(true);
     });
   });
 

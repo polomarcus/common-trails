@@ -210,7 +210,7 @@ for (const [screen, size, view] of [
     await signIn(page);
     await drawTenKm(page, view);
     await expect(page.locator('[data-testid="planner-climb"]:visible')).toBeVisible(); // the last thing to come in the panel
-    await atHand(page, 'planner-close', 'planner-save', 'planner-gpx');
+    await atHand(page, 'planner-close', 'planner-undo', 'planner-save', 'planner-gpx');
     if (size.height > 400) expect(await outOfSight(page)).toBe(0);
 
     await page.getByTestId('planner-save').click();

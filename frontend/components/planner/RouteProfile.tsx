@@ -9,7 +9,7 @@ export const SURFACE_COLOR: Record<SurfaceKind, string> = {
   paved: '#475569', unpaved: '#c2703a', trail: '#8a9a3b', unknown: '#d1d5db',
 };
 const KINDS: SurfaceKind[] = ['paved', 'unpaved', 'trail', 'unknown'];
-const [W, H] = [312, 40];
+const [W, H] = [312, 40]; // the drawing stretches to its place
 
 /** The climbs of the route. A flat ride must look flat: at least 100 m of height. */
 export function ReliefProfile({ relief }: { relief: ElevationResult }) {
@@ -25,9 +25,10 @@ export function ReliefProfile({ relief }: { relief: ElevationResult }) {
     if (ele === null) { if (runs[runs.length - 1].length) runs.push([]); } else runs[runs.length - 1].push(at(distM, ele));
   }
   return (
-    <figure style={{ margin: 0 }} data-testid="planner-profile">
+    <figure className="planner-profile" style={{ margin: 0 }} data-testid="planner-profile">
+      <div className="planner-scale" aria-hidden="true"><span>{Math.round(maxM)} m</span><span>{Math.round(minM)} m</span></div>
       <svg
-        viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" style={{ display: 'block', width: '100%', height: H }}
+        viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
         aria-label={t('planner.facts.profile', { min: Math.round(minM), max: Math.round(maxM) })}
       >
         {runs.filter((run) => run.length > 1).map((run, i) => (
@@ -37,10 +38,7 @@ export function ReliefProfile({ relief }: { relief: ElevationResult }) {
           </g>
         ))}
       </svg>
-      <figcaption style={{ display: 'flex', justifyContent: 'space-between', color: '#4b5563', fontSize: 12 }}>
-        <span>{t('planner.facts.altitudes', { min: Math.round(minM), max: Math.round(maxM) })}</span>
-        {!relief.complete && <span>{t('planner.facts.partial')}</span>}
-      </figcaption>
+      {!relief.complete && <figcaption style={{ gridColumn: 2, color: '#4b5563', fontSize: 12 }}>{t('planner.facts.partial')}</figcaption>}
     </figure>
   );
 }
