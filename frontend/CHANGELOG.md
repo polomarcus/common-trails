@@ -1,5 +1,90 @@
 # Changelog
 
+## [0.64.0](https://github.com/polomarcus/common-trails/compare/frontend-v0.63.0...frontend-v0.64.0) (2027-01-02)
+
+
+### Features
+
+* **accueil:** dire qu'on peut tracer, enregistrer et partager un parcours ([#167](https://github.com/polomarcus/common-trails/issues/167)) ([5619cf1](https://github.com/polomarcus/common-trails/commit/5619cf1843e366c04ee6e1d879b07cbf2b7871c2))
+* **activities:** corriger le sport d'une sortie après import ([#43](https://github.com/polomarcus/common-trails/issues/43)) ([c628ad7](https://github.com/polomarcus/common-trails/commit/c628ad796612d03abf35c566ef5f0d322454c9f3))
+* **calque:** calque lisible dans gpx.studio et VisuGPX (traits fins, tous zooms, calque vélo, tuto refait) ([#142](https://github.com/polomarcus/common-trails/issues/142)) ([b54e361](https://github.com/polomarcus/common-trails/commit/b54e3616df0c925ad9a80bc7d605d95dbf092e86))
+* **carte:** le calque gpx.studio accessible depuis la carte, sans compte ([#146](https://github.com/polomarcus/common-trails/issues/146)) ([8929d5b](https://github.com/polomarcus/common-trails/commit/8929d5b9f189016aac62ac243df0be5652a9d2a8))
+* **carte:** les chiffres d'un chemin au clic, libellés clairs, bas de carte dégagé ([#145](https://github.com/polomarcus/common-trails/issues/145)) ([f61e10a](https://github.com/polomarcus/common-trails/commit/f61e10a4f5e6cc743764b8ed39a1fd98f737dee4))
+* **heatmap:** lisibilité aux zooms région et rue ([#62](https://github.com/polomarcus/common-trails/issues/62)) ([82ad5b7](https://github.com/polomarcus/common-trails/commit/82ad5b7b782695e3e56e92abe1868ca03b6338c3))
+* **heatmap:** traits fins et dégradé clair → foncé, sans halo flou ([#86](https://github.com/polomarcus/common-trails/issues/86)) ([0b9196c](https://github.com/polomarcus/common-trails/commit/0b9196ce03f43d7e002616f6b40bb8a05b39b424))
+* **heatmap:** tuiles servies par le service web sur chemins-communs.fr/tiles (sans load balancer) ([#130](https://github.com/polomarcus/common-trails/issues/130)) ([cc4a9c3](https://github.com/polomarcus/common-trails/commit/cc4a9c35121582c43875f4822763a85ee6b122ca))
+* **home:** hero dit ce qu'est la heatmap — communautaire, pour tracer de vrais parcours ([#15](https://github.com/polomarcus/common-trails/issues/15)) ([5071d2c](https://github.com/polomarcus/common-trails/commit/5071d2c237ed9ea45ef48720b730d7254a46dfd6))
+* **import:** envoi d'archive reprenable (session GCS resumable, chunks 16 Mio) ([#35](https://github.com/polomarcus/common-trails/issues/35)) ([abce601](https://github.com/polomarcus/common-trails/commit/abce601113dfb7940c6430611c796fc7eb17f8a5))
+* **import:** fichiers TCX, dossier déjà dézippé, sport facultatif ([#148](https://github.com/polomarcus/common-trails/issues/148)) ([663c283](https://github.com/polomarcus/common-trails/commit/663c28313054beabcf23df3d48189aa1e68b9d52))
+* **import:** le chemin rapide d'abord — quelques sorties récentes, par plateforme ([#141](https://github.com/polomarcus/common-trails/issues/141)) ([02d5188](https://github.com/polomarcus/common-trails/commit/02d518840eb020e6dfd9a4b03b5c9a9e032cdf5f))
+* **itineraires:** tracer un itinéraire en suivant les chemins déjà parcourus ([#157](https://github.com/polomarcus/common-trails/issues/157)) ([fa3632f](https://github.com/polomarcus/common-trails/commit/fa3632fcdfd859bf5450b7d189973b21e6f3914e))
+* **map:** 'Utiliser la heatmap pour tracer' in the account menu ([#25](https://github.com/polomarcus/common-trails/issues/25)) ([71656a2](https://github.com/polomarcus/common-trails/commit/71656a2321e6ac47f056639e8fca328931af2e6e))
+* **map:** « Ma heatmap » en fichier PMTiles privé par utilisateur (derrière flag) ([#51](https://github.com/polomarcus/common-trails/issues/51)) ([fe8600a](https://github.com/polomarcus/common-trails/commit/fe8600ab6a3642493271640e29d9db2bc3523eb0))
+* **map:** « Ma heatmap » vs « Heatmap commune » — mes sorties en cyan, superposables ([#30](https://github.com/polomarcus/common-trails/issues/30)) ([d5c5a4d](https://github.com/polomarcus/common-trails/commit/d5c5a4d42021d4c67b8f7d63238fa21d74c01d0d))
+* **map:** partager « Ma heatmap » par lien à jeton (opt-in, révocable) ([#53](https://github.com/polomarcus/common-trails/issues/53)) ([ab56606](https://github.com/polomarcus/common-trails/commit/ab566068504fb7a474bc3cae1fb01358a888abee))
+* **map:** réglages d'apparence dans « Calques » ([#65](https://github.com/polomarcus/common-trails/issues/65)) ([324c4de](https://github.com/polomarcus/common-trails/commit/324c4deeda3ac57a65abaa37874c323c171583b3))
+* **map:** sentiers balisés (GR, GT, VTT) masquables sans déplier « Plus de calques » ([#57](https://github.com/polomarcus/common-trails/issues/57)) ([e91763a](https://github.com/polomarcus/common-trails/commit/e91763ad6170ffdd6052f6e6fbaf97c2013bf101))
+* **map:** télécharger sa propre heatmap en GeoJSON ([#66](https://github.com/polomarcus/common-trails/issues/66)) ([0c10c6b](https://github.com/polomarcus/common-trails/commit/0c10c6b6fd44c2f22090631ef43d05fb97384e3d))
+* **partage:** partager son itinéraire depuis sa fiche sur la carte ([#174](https://github.com/polomarcus/common-trails/issues/174)) ([1fef48d](https://github.com/polomarcus/common-trails/commit/1fef48db777e44336fcae1e9aa3d9432a7d58534))
+* **relances:** rappel d'archive, compte sans dépôt, désabonnement, délais corrigés ([#149](https://github.com/polomarcus/common-trails/issues/149)) ([68cdaa6](https://github.com/polomarcus/common-trails/commit/68cdaa6282d3c923ee64031f4542fd4f908350cc))
+* **site:** lien vers le compte Instagram du projet ([#171](https://github.com/polomarcus/common-trails/issues/171)) ([701d4d8](https://github.com/polomarcus/common-trails/commit/701d4d8b9a419b0fec9bcd9ecd665bfb529dd1a3))
+* **sport:** classe « Off-road » les sorties vélo génériques qui roulent surtout hors goudron ([#88](https://github.com/polomarcus/common-trails/issues/88)) ([d646325](https://github.com/polomarcus/common-trails/commit/d6463254d6ac97fd1ecb1cf35f9e11f05b9294c5))
+* **sport:** signaler les sorties classées « Route » par défaut et les reclasser en lot ([#79](https://github.com/polomarcus/common-trails/issues/79)) ([020b076](https://github.com/polomarcus/common-trails/commit/020b07621971900524eb22963a23dd56372ca6e5))
+* **traceur:** « Faire une boucle » en un clic, sous les variantes ([#179](https://github.com/polomarcus/common-trails/issues/179)) ([cb78405](https://github.com/polomarcus/common-trails/commit/cb78405bdb6f8c9b19207ad1046f85f7c85ad4f1))
+* **traceur:** Gravel et VTT séparés, et les heatmaps suivent le sport ([#177](https://github.com/polomarcus/common-trails/issues/177)) ([bf39aeb](https://github.com/polomarcus/common-trails/commit/bf39aebab02524035069abbec632db4c67d35734))
+* **traceur:** interface inspirée de gpx.studio ([#180](https://github.com/polomarcus/common-trails/issues/180)) ([bce76d8](https://github.com/polomarcus/common-trails/commit/bce76d804284c73bded0ef7a5761f1c8b032c709))
+
+
+### Bug Fixes
+
+* **accueil:** heatmap de fond plus légère (traits plus fins et plus transparents que sur /map) ([#68](https://github.com/polomarcus/common-trails/issues/68)) ([5ff00f3](https://github.com/polomarcus/common-trails/commit/5ff00f3224e7262f1692094554a9f4712dbdec02))
+* **auth:** « Se connecter » mène au champ email ; confirmation seule une fois le lien envoyé ([#63](https://github.com/polomarcus/common-trails/issues/63)) ([2ff76d7](https://github.com/polomarcus/common-trails/commit/2ff76d73262652c93c5c4b9018839bad6e77276b))
+* défauts mineurs relevés par les audits ([#166](https://github.com/polomarcus/common-trails/issues/166)) ([555c13e](https://github.com/polomarcus/common-trails/commit/555c13ec2c919de6792dd88640963278a41902f6))
+* durcissement de l'authentification, des imports et de la surface web ([#111](https://github.com/polomarcus/common-trails/issues/111)) ([7cc0b2a](https://github.com/polomarcus/common-trails/commit/7cc0b2aaeaf0151d8b0734be3557959ed1ad57f2))
+* **frontend:** P0 audit — géoloc auto, HEAD/404, heatmap indisponible, modale export ([#38](https://github.com/polomarcus/common-trails/issues/38)) ([92e349e](https://github.com/polomarcus/common-trails/commit/92e349ed5d67814a9c730dbbba0652bf0682f391))
+* **heatmap:** comptes locaux au point survolé et popularité par contributeur ([#87](https://github.com/polomarcus/common-trails/issues/87)) ([1c8097d](https://github.com/polomarcus/common-trails/commit/1c8097d7d1b0836be476144fa85e6d8f497fdc8d))
+* **heatmap:** l'export et l'email annoncent les calques raster par sport ([#131](https://github.com/polomarcus/common-trails/issues/131)) ([9ac9a9c](https://github.com/polomarcus/common-trails/commit/9ac9a9c30a24976605db8c2c480c81309818489f))
+* **heatmap:** les lignes nettes s'affichent partout où la tuile a de la donnée (le plancher z9 cachait tout un réseau) ([#28](https://github.com/polomarcus/common-trails/issues/28)) ([d5543b3](https://github.com/polomarcus/common-trails/commit/d5543b3f7329ccc4c019fb5b0c915c23912f2453))
+* **heatmap:** les traces sans date ne sont plus publiques ([#47](https://github.com/polomarcus/common-trails/issues/47)) ([3cb015e](https://github.com/polomarcus/common-trails/commit/3cb015e2d58d6b7affd734f1fd6740ddbf25a63c))
+* **import:** « Route » choisi pour un lot laisse les sorties à vérifier ([#175](https://github.com/polomarcus/common-trails/issues/175)) ([7ee8d40](https://github.com/polomarcus/common-trails/commit/7ee8d400da434a6801eb025d50d5dc3c1fd23bab))
+* **import:** ignorer les itinéraires routes/ d'un export Strava + email de début d'import ([#45](https://github.com/polomarcus/common-trails/issues/45)) ([1f08742](https://github.com/polomarcus/common-trails/commit/1f08742a5d2cb54d02ca00d50cd1e98f447bd9ca))
+* **import:** les étapes d'export Strava et Garmin suivent leurs aides officielles ([#173](https://github.com/polomarcus/common-trails/issues/173)) ([c4da4bd](https://github.com/polomarcus/common-trails/commit/c4da4bd9cf233e0883c975e8ab8ec5da6c32f39f))
+* **import:** sport des traces importées — sub_sport FIT, CSV prioritaire, plus aucun sport par défaut ([#42](https://github.com/polomarcus/common-trails/issues/42)) ([3a059d3](https://github.com/polomarcus/common-trails/commit/3a059d3c3e874f9e04717e2b60dd05064096e06f))
+* **import:** un GPX déposé sur la carte est envoyé tel quel, avec ses dates ([#155](https://github.com/polomarcus/common-trails/issues/155)) ([0c4c20f](https://github.com/polomarcus/common-trails/commit/0c4c20f6af3eb3e2e92db1ea06b1acfd7775c270))
+* **ma-heatmap:** la trace supprimée ne reste plus dans l'ancien fichier privé ([#170](https://github.com/polomarcus/common-trails/issues/170)) ([c656774](https://github.com/polomarcus/common-trails/commit/c656774466265e7b140e600c3433e4497d064342))
+* **map:** « Mes traces » lisibles à faible zoom et sans traits droits à travers la mer ([#31](https://github.com/polomarcus/common-trails/issues/31)) ([5e823b0](https://github.com/polomarcus/common-trails/commit/5e823b03441b956df907ab16b7814db628543ebf))
+* **map:** /map entièrement blanche quand le devicePixelRatio est fractionnaire (+ déblocage CI) ([#27](https://github.com/polomarcus/common-trails/issues/27)) ([ccb41df](https://github.com/polomarcus/common-trails/commit/ccb41df08cbd49e184e9041efaa0e2112df41d95))
+* **map:** fermer une sortie ne fait plus planter /map ([#54](https://github.com/polomarcus/common-trails/issues/54)) ([7ceb9a4](https://github.com/polomarcus/common-trails/commit/7ceb9a4921f0da25baed971c45d84f96a289c600))
+* **map:** masque les pistes DFCI sous le zoom 10 ([#48](https://github.com/polomarcus/common-trails/issues/48)) ([d44419e](https://github.com/polomarcus/common-trails/commit/d44419ebb66d8184e7a446ce4cb5a56dfbfa3ce4))
+* **map:** n'enregistre plus le service worker tile-cache-sw.js supprimé ([#59](https://github.com/polomarcus/common-trails/issues/59)) ([7c4951e](https://github.com/polomarcus/common-trails/commit/7c4951e33135891f9600d9c63e5d5f5f2b2a1d9b))
+* **nav:** « Mon compte » mène à la carte, plus à la page d'import ([#60](https://github.com/polomarcus/common-trails/issues/60)) ([3f48698](https://github.com/polomarcus/common-trails/commit/3f48698def792c17296b9798031b1e58bac365d3))
+* **onboarding:** lève les frictions du premier import (sport requis, 2 Go, magic link, état vide, mobile) ([#33](https://github.com/polomarcus/common-trails/issues/33)) ([17ecdc1](https://github.com/polomarcus/common-trails/commit/17ecdc19a816ed416099101ca4962f6d437873df))
+* **parcours connecté:** arrivée sur la carte, zone habituelle, « Ma heatmap » lisible, retour du lien secret ([#64](https://github.com/polomarcus/common-trails/issues/64)) ([a10cf69](https://github.com/polomarcus/common-trails/commit/a10cf694a02bfa811fc1b543b720ca593ceb6fe6))
+* **partage:** textes exacts, raisons d'ignorés, export lisible depuis un autre site ([#140](https://github.com/polomarcus/common-trails/issues/140)) ([adfbf4c](https://github.com/polomarcus/common-trails/commit/adfbf4c28d758bce3efbee55a4c476aa0d7e6509))
+* **partage:** un lien d'itinéraire ouvre l'itinéraire, avec GPX et gpx.studio ([#147](https://github.com/polomarcus/common-trails/issues/147)) ([7603a2a](https://github.com/polomarcus/common-trails/commit/7603a2a4e14bb25ab87d37e461a36382bd1d4e5d))
+* **privacy:** masque radial des extrémités + exclusion des FIT virtuels/indoor ([#36](https://github.com/polomarcus/common-trails/issues/36)) ([b8380fc](https://github.com/polomarcus/common-trails/commit/b8380fcbb778b56ebe25115889b099d381e427be))
+* **tracer:** le bon chemin pour le bon vélo, et des détours annoncés ([#163](https://github.com/polomarcus/common-trails/issues/163)) ([ede4ce5](https://github.com/polomarcus/common-trails/commit/ede4ce558b445cad25838fb67ce02644e28156f0))
+* **traceur:** enregistrer, partager et fermer restent toujours à l'écran ([#176](https://github.com/polomarcus/common-trails/issues/176)) ([500b55f](https://github.com/polomarcus/common-trails/commit/500b55fee0cb15f4c8a5954df44ca25775df76d0))
+* **traceur:** l'itinéraire passe en jaune à bord foncé ([#178](https://github.com/polomarcus/common-trails/issues/178)) ([5558ce8](https://github.com/polomarcus/common-trails/commit/5558ce82c9777d1e213962b1115bb06df036a8fe))
+* **ux:** lot de corrections issues de l'analyse du site ([#70](https://github.com/polomarcus/common-trails/issues/70)) ([11690c4](https://github.com/polomarcus/common-trails/commit/11690c47c6364bef42c720a0c546397b6308fb1c))
+* **vie-privee:** dire ce que les autres voient vraiment de tes activités ([#164](https://github.com/polomarcus/common-trails/issues/164)) ([77b6ed9](https://github.com/polomarcus/common-trails/commit/77b6ed9a21e76b00899ef9ace9ce1b6dafe34dd4))
+* **vie-privee:** Sentry ne reçoit plus ni email ni position, la page dit qui reçoit quoi ([#159](https://github.com/polomarcus/common-trails/issues/159)) ([a6ae55b](https://github.com/polomarcus/common-trails/commit/a6ae55b1315fb5fba38e87f3ab36e4e8efef3340))
+* **vie-privee:** supprimer une trace depuis la carte, et montrer à quoi on consent ([#162](https://github.com/polomarcus/common-trails/issues/162)) ([91c3634](https://github.com/polomarcus/common-trails/commit/91c3634296d29f2760e82dab92e493d5122ef3e4))
+
+
+### Miscellaneous
+
+* **deps:** Bump the frontend-minor-patch group across 1 directory with 6 updates ([#158](https://github.com/polomarcus/common-trails/issues/158)) ([ebc9d20](https://github.com/polomarcus/common-trails/commit/ebc9d205e57c0b2d0006083342be80561c7dc1aa))
+* **deps:** dépendances verrouillées, à jour, et mises à jour automatiques avec délai ([#93](https://github.com/polomarcus/common-trails/issues/93)) ([cb8e6c6](https://github.com/polomarcus/common-trails/commit/cb8e6c6b36293be15eacf6d9bc5215365dcd0b2d))
+* **deps:** lot de mises à jour Dependabot (actions, backend, front, e2e) ([#110](https://github.com/polomarcus/common-trails/issues/110)) ([b7e5d74](https://github.com/polomarcus/common-trails/commit/b7e5d74153e975761296dd5d7217f139badc0ed8))
+* **deps:** React 19 (react, react-dom et leurs types ensemble) ([#112](https://github.com/polomarcus/common-trails/issues/112)) ([bcd10cc](https://github.com/polomarcus/common-trails/commit/bcd10cc1df6731fab805ac31f9f5ccb2f24fe04b))
+* **pipeline:** retire les anciennes routes, le saut inutile vers le worker et les sondes mortes — tranche C ([#82](https://github.com/polomarcus/common-trails/issues/82)) ([95f4088](https://github.com/polomarcus/common-trails/commit/95f40881e5f29737a81975ad3849e22d5745846a))
+* **pipeline:** retire les modules, jobs et outils sans appelant — tranche B ([#81](https://github.com/polomarcus/common-trails/issues/81)) ([65c6421](https://github.com/polomarcus/common-trails/commit/65c6421af1bdb0621269d64e811250155a7d08f3))
+* **strava:** retire la connexion Strava en direct — 1/3, interface ([#73](https://github.com/polomarcus/common-trails/issues/73)) ([e78797d](https://github.com/polomarcus/common-trails/commit/e78797d7a81919afe6ff2d792066cd9914858486))
+* **strava:** retire la connexion Strava en direct — 2/3, backend ([#75](https://github.com/polomarcus/common-trails/issues/75)) ([c41dad9](https://github.com/polomarcus/common-trails/commit/c41dad901d3fa70339daa9eee4e00cd52841a7b4))
+* **strava:** retire la connexion Strava en direct — 3/3 (a), le code n'utilise plus les tables ([#77](https://github.com/polomarcus/common-trails/issues/77)) ([4878c68](https://github.com/polomarcus/common-trails/commit/4878c685d77bc3d1d7b081483d820de2ed536f59))
+* **textes:** tutoiement partout ([#76](https://github.com/polomarcus/common-trails/issues/76)) ([d6fc6e2](https://github.com/polomarcus/common-trails/commit/d6fc6e2e4bc175a503217f17c5191df033eb0751))
+
 ## [0.63.0](https://github.com/polomarcus/common-trails/compare/frontend-v0.62.0...frontend-v0.63.0) (2026-09-05)
 
 
