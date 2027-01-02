@@ -79,7 +79,12 @@ frontend: cdn-cache.ts resolves pointer → pmtiles:// source `community-trails`
   `<type>` → Connect generic hint → the user's explicit pick (last resort only).
 - **`sport_is_default`** (migration 0071, #79): TRUE when the sport is `road`
   only because every source was generic (Strava "Ride", FIT generic Bike profile,
-  Connect "cycling"). Surfaced on /map (notice « … sorties vélo n'ont pas de type
+  Connect "cycling"), or because "road" was picked ONCE for an archive or a batch
+  (`sport_for_many` on `/imports/files`) and the file itself does not say road —
+  before 2027-01 that pick cleared the flag (rides imported before are not
+  backfilled). Rides flagged this way are, like any default, candidates for
+  `infer_offroad`. A pick for ONE file is a real answer.
+  Surfaced on /map (notice « … sorties vélo n'ont pas de type
   précis » → panel « Les reclasser », keys `map.defaultSport.*`):
   `GET /me/activities/default-sport`, `PATCH /me/activities/sport` (with
   `{from_default: true, sport}` for a batch). Any owner action on the sport clears

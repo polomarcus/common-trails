@@ -105,7 +105,10 @@ Règles de l'éditeur, réseau de chemins, API : skill
   d'export `.zip` (pré-contrôle de taille 2 Go, `MAX_ARCHIVE_BYTES` dans
   `frontend/lib/strava-archive-upload.ts`) ou dossier d'export déjà décompressé. Le sport
   est lu dans les fichiers ; le choisir est **facultatif**, et ne sert qu'aux fichiers qui
-  ne le précisent pas (sans choix, ils sont ignorés). Le texte de consentement est affiché,
+  ne le précisent pas (sans choix, ils sont ignorés). « Route » choisi une fois pour une
+  archive ou plusieurs fichiers ne vaut pas confirmation : les sorties dont le fichier ne dit
+  pas « route » restent à vérifier, et la carte propose de les reclasser
+  (`DefaultSportNotice`) ; le récap le dit avant l'envoi. Le texte de consentement est affiché,
   sans case à cocher : déposer vaut accord. Un avertissement `beforeunload` protège un
   envoi en cours.
 - **GPX déposé sur la carte** : aperçu avec profil, puis import ; là, le sport est obligatoire.

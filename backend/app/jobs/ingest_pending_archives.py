@@ -361,8 +361,12 @@ def _effective_sport_with_default(
     """``_effective_sport`` + ``is_default``: True when the sport is ``road``
     only because every source was a GENERIC bike ride (CSV "Ride" the name did
     not refine, FIT generic Bike profile, Connect "cycling") — stored as
-    ``activities.sport_is_default`` so the rider is asked to classify it. The
-    user's explicit pick (last resort) is never a default.
+    ``activities.sport_is_default`` so the rider is asked to classify it.
+
+    The sport picked for the zip is ONE answer for hundreds of mixed rides: a
+    "road" nobody else says stays a default (2027-01: a whole history filed as
+    confirmed road, MTB rides possibly included, and nothing asked afterwards).
+    A picked gravel / mtb / running is taken as is.
 
     ``connect`` (Garmin "Export all" archive: the member's row of Garmin
     Connect's summary, see :mod:`app.services.garmin_connect`): an EXPLICIT
@@ -378,10 +382,9 @@ def _effective_sport_with_default(
         connect.hint if connect is not None else None,
     )
     if sport is not None:
-        # The rider picked "road" for the whole zip: a generic ride that lands
-        # on road is then what they said, not a default.
-        return sport, is_default and fallback_sport != sport
-    return resolve_sport_cascade(fallback_sport), False
+        return sport, is_default
+    picked = resolve_sport_cascade(fallback_sport)
+    return picked, picked == "road"
 
 
 def _claim_batch(db, limit: int) -> list[dict]:

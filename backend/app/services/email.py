@@ -284,7 +284,8 @@ def render_archive_done_email(
     community heatmap.
 
     ``imported_default_sport`` (part of ``imported``): bike rides the archive
-    only calls "Ride" — imported as road BY DEFAULT (``sport_is_default``).
+    only calls "Ride", or with no type and "road" picked for the whole archive —
+    imported as road BY DEFAULT (``sport_is_default``).
     One line invites the rider to re-classify them from the map.
     """
     map_link = html_lib.escape(map_url(map_view))

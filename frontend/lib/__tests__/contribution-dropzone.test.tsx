@@ -344,6 +344,36 @@ describe('ContributionDropzone', () => {
     expect(q(container, 'upload-recap')).toBeNull();
   });
 
+  it('says where to correct a sport picked once for many rides', async () => {
+    const check = () => q(container, 'upload-recap-check')?.textContent ?? null;
+    // An archive: whatever the pick, a plain "ride" of the CSV or the watch lands on Route.
+    await drop(q(container, 'archive-block')!, [fakeFile('export.zip', 10_000)]);
+    const archive = 'Une sortie notée juste « vélo » peut finir en Route\u00a0: si c’est du gravel ou du VTT, tu pourras la reclasser sur la carte.';
+    expect(check()).toBe(archive);
+    await click(container, 'recap-sport-mtb');
+    expect(check()).toBe(archive);
+    await click(container, 'upload-recap-cancel');
+    // Loose files: only when "Route" covers several of them.
+    await drop(q(container, 'files-block')!, [gpxFile('a.gpx', null), gpxFile('b.gpx', null)]);
+    expect(check()).toBeNull();
+    await click(container, 'recap-sport-road');
+    expect(check()).toBe('Certaines sont du gravel ou du VTT ? Tu pourras les reclasser sur la carte.');
+    await click(container, 'upload-recap-cancel');
+    await drop(q(container, 'files-block')!, [gpxFile('a.gpx', null)]);
+    expect(check()).toBeNull();
+  });
+
+  it('tells the server when one pick covers several files, never for a single file', async () => {
+    const sent = (i: number) => (fetchSpy.mock.calls[i][1].body as FormData).get('sport_for_many');
+    await click(container, 'sport-chip-road');
+    await drop(q(container, 'files-block')!, [fakeFile('a.fit')]);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(sent(0)).toBeNull();
+    await drop(q(container, 'files-block')!, [fakeFile('b.fit'), fakeFile('c.fit')]);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect([sent(1), sent(2)]).toEqual(['true', 'true']);
+  });
+
   it('files that all declare their sport upload at once, without a recap', async () => {
     await click(container, 'sport-chip-road');
     await drop(q(container, 'files-block')!, [gpxFile('a.gpx', 'GravelRide'), fakeFile('b.fit')]);

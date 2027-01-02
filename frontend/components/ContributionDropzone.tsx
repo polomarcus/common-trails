@@ -225,6 +225,9 @@ export default function ContributionDropzone() {
       const formData = new FormData();
       formData.append('file', files[i]);
       if (fileSport !== null) formData.append('sport', fileSport);
+      // One pick for several files: the server keeps the rides whose file does
+      // not say "road" itself as "to be checked" on the map.
+      if (fileSport !== null && files.length > 1) formData.append('sport_for_many', 'true');
       formData.append('contribute_heatmap', 'true');
       // Fire the PMTiles display rebuild ONCE per batch — on the last file only
       // — so a multi-file drop refreshes the community map a single time instead
@@ -643,6 +646,13 @@ export default function ContributionDropzone() {
           {pending.kind !== 'files' && (
             <p style={{ color: 'rgba(255,255,255,0.55)', fontSize: 11, margin: '0 0 4px' }}>
               {t('strava.recap.archiveCsvNote')}
+            </p>
+          )}
+          {/* A pick made once for many rides can be wrong for some: say where
+              it is corrected (the /map notice, DefaultSportNotice). */}
+          {(pending.kind !== 'files' || (sport === 'road' && pending.files.length > 1)) && (
+            <p data-testid="upload-recap-check" style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11.5, margin: '0 0 4px' }}>
+              {t(pending.kind === 'files' ? 'strava.recap.filesCheck' : 'strava.recap.archiveCheck')}
             </p>
           )}
           <div style={{ margin: '8px 0 10px' }}>

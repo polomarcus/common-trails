@@ -8,9 +8,11 @@ migration 0071 (up / down / up + backfill).
 """
 
 import importlib.util
+import io
 import json
 import sys
 import uuid
+import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -172,10 +174,13 @@ def test_archive_member_generic_ride_is_flagged(drain_user):
     # "Road Ride" in the CSV: a real classification.
     out, aid, _ = _drain(drain_user, "plain-road", "road", stats=stats)
     assert out == "imported" and _flag(aid) is False
-    # No CSV row, the rider picked road for the zip: an explicit choice.
+    # No CSV row, "road" picked once for the whole zip: nobody looked at this ride.
     out, aid, _ = _drain(drain_user, "picked", None, fallback_sport="road", stats=stats)
+    assert out == "imported" and _flag(aid) is True
+    # Another sport picked for the zip is taken as is.
+    out, aid, _ = _drain(drain_user, "picked-gravel", None, fallback_sport="gravel", stats=stats)
     assert out == "imported" and _flag(aid) is False
-    assert stats == {"imported_default_sport": 1}
+    assert stats == {"imported_default_sport": 2}
 
 
 def test_archive_member_fit_cascade(captured):
@@ -187,10 +192,17 @@ def test_archive_member_fit_cascade(captured):
     _drain("u", "c", GENERIC_ROAD, raw=_make_fit("cycling", "mountain"))
     # No CSV, FIT generic, no pick → road by default.
     _drain("u", "d", None, raw=_make_fit("cycling", "generic"))
-    # No CSV, FIT generic, the rider picked road → explicit.
+    # "Road" picked for the whole zip does not vouch for a generic ride…
     _drain("u", "e", None, raw=_make_fit("cycling", "generic"), fallback_sport="road")
+    _drain("u", "f", GENERIC_ROAD, fallback_sport="road")
+    # … and changes nothing for a ride whose own data says road.
+    _drain("u", "g", None, raw=_make_fit("cycling", "road"), fallback_sport="road")
+    _drain("u", "h", "road", fallback_sport="road")
     got = [(c["sport"], c["sport_is_default"]) for c in captured]
-    assert got == [("road", True), ("road", False), ("mtb", False), ("road", True), ("road", False)]
+    assert got == [
+        ("road", True), ("road", False), ("mtb", False), ("road", True),
+        ("road", True), ("road", True), ("road", False), ("road", False),
+    ]
     assert all(type(c["sport"]) is str for c in captured)
 
 
@@ -204,6 +216,60 @@ def captured(monkeypatch):
 
     monkeypatch.setattr(drain.ingest_service, "ingest_activity", _fake)
     return calls
+
+
+def _import(client, auth_headers, name, content, **data) -> list[str]:
+    resp = client.post(
+        "/imports/files",
+        headers=auth_headers,
+        files={"file": (name, content, "application/octet-stream")},
+        data={"contribute_heatmap": "false", **data},
+    )
+    assert resp.status_code == 202, resp.text
+    return resp.json()["activity_ids"]
+
+
+_GENERIC_FIT = ("cycling", "generic")
+_ROAD_FIT = ("cycling", "road")
+
+
+@pytest.mark.parametrize(
+    "fit,data,expected",
+    [
+        # One file, one pick: the rider said what THIS ride is.
+        (_GENERIC_FIT, {"sport": "road"}, ("road", False)),
+        # The same pick for a whole batch: still to be checked.
+        (_GENERIC_FIT, {"sport": "road", "sport_for_many": "true"}, ("road", True)),
+        (None, {"sport": "road", "sport_for_many": "true"}, ("road", True)),
+        # … unless the file says road itself, or the pick is more precise.
+        (_ROAD_FIT, {"sport": "road", "sport_for_many": "true"}, ("road", False)),
+        (_GENERIC_FIT, {"sport": "gravel", "sport_for_many": "true"}, ("gravel", False)),
+        (_GENERIC_FIT, {}, ("road", True)),
+        # A pick the file contradicts says nothing about its road.
+        (_GENERIC_FIT, {"sport": "running"}, ("road", True)),
+    ],
+)
+def test_loose_files_road_picked_for_many_stays_to_check(client, auth_headers, fit, data, expected):
+    lon, lat = _start()
+    name, raw = ("a.fit", _make_fit(*fit)) if fit else ("a.gpx", _make_gpx_bytes("untyped", lon, lat))
+    [aid] = _import(client, auth_headers, name, raw, **data)
+    props = client.get(f"/me/activities/{aid}", headers=auth_headers).json()["properties"]
+    assert (props["sport"], props["sport_is_default"]) == expected
+
+
+def test_zip_with_road_picked_asks_the_rider_afterwards(client, auth_headers):
+    """2027-01: "Road" picked for an export filed every generic ride as confirmed
+    road, and the map never offered to re-classify them."""
+    lon, lat = _start()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("1.fit", _make_fit(*_GENERIC_FIT))
+        zf.writestr("2.gpx", _make_gpx_bytes("untyped", lon, lat))
+    ids = _import(client, auth_headers, "export.zip", buf.getvalue(), sport="road")
+    assert len(ids) == 2
+    asked = client.get("/me/activities/default-sport", headers=auth_headers).json()
+    assert asked["count"] == 2
+    assert {a["id"] for a in asked["activities"]} == set(ids)
 
 
 def test_dropzone_upload_with_picked_sport_is_not_a_default(client, auth_headers):

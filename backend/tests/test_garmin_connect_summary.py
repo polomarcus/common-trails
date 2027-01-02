@@ -402,5 +402,5 @@ def test_effective_sport_cascade_with_connect():
     assert drain_mod._effective_sport_with_default(parsed, None, None, None) == ("road", True)
     # No FIT sport at all, Connect says "a bike ride": road by default.
     assert drain_mod._effective_sport_with_default({}, None, None, generic) == ("road", True)
-    # The rider's explicit pick for the zip still turns a generic road explicit.
-    assert drain_mod._effective_sport_with_default(parsed, None, "road", generic) == ("road", False)
+    # "Road" picked for the whole zip does not vouch for a generic ride.
+    assert drain_mod._effective_sport_with_default(parsed, None, "road", generic) == ("road", True)

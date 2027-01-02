@@ -41,6 +41,30 @@ test('from the map menu to /strava: two GPX sent, then on the map and in the sta
   await expect(page.getByText('Garrigue Gravel Loop').first()).toBeVisible();
 });
 
+test('"Route" picked for several files: the map asks about them, and the rider corrects them', async ({ page }) => {
+  const { auth } = await signIn(page);
+  await page.goto('/strava');
+  // Neither file says what kind of ride it is ("cycling", and no type at all).
+  await page.getByTestId('files-input').setInputFiles([gpxFixture('road_montpellier_palavas.gpx'), gpxFixture('test_route.gpx')]);
+  const recap = page.getByTestId('upload-recap');
+  await recap.getByTestId('recap-sport-road').click();
+  await expect(recap).toContainText('Tu pourras les reclasser sur la carte');
+  await page.getByTestId('upload-recap-confirm').click();
+  await expect(page.getByTestId('strava-gpx-msg')).toContainText('2 importées', { timeout: 20_000 });
+  expect(await sportsOf(page, auth)).toEqual(['road', 'road']);
+
+  await page.goto('/map');
+  await expect(page.getByTestId('default-sport-notice')).toContainText('2 sorties vélo', { timeout: 20_000 });
+  await page.getByTestId('default-sport-open').click();
+  await page.getByTestId('default-sport-select-all').click();
+  await page.getByTestId('default-sport-sport').selectOption('mtb');
+  await page.getByTestId('default-sport-apply').click();
+  // The panel closes once the server has nothing left to ask; only then is the notice's absence real.
+  await expect(page.getByTestId('default-sport-panel')).toHaveCount(0);
+  await expect(page.getByTestId('default-sport-notice')).toHaveCount(0);
+  expect(await sportsOf(page, auth)).toEqual(['mtb', 'mtb']);
+});
+
 test('a GPX dropped on the map is imported; another drag shows nothing', async ({ page }) => {
   const { auth } = await signIn(page);
   await page.goto('/map?lat=43.6&lon=3.87&zoom=12');
