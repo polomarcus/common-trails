@@ -3,8 +3,8 @@
  *
  * Double-casing + core + skin structure (cartographic standard):
  *   1. Outer casing (dark)  — contrast anchor, readable on ANY basemap
- *   2. Inner casing (white) — isolates core from outer casing
- *   3. Core line            — brand color (saturated, never < 3.5px)
+ *   2. Inner casing         — isolates core from outer casing (ROUTE_EDGE_COLOR)
+ *   3. Core line            — ROUTE_COLOR (saturated, never < 3.5px)
  *   4. Surface skin         — earth-tone overlay when surface data available
  *
  * Two rendering modes:
@@ -19,9 +19,6 @@
 
 // ── Outer casing (dark — contrast anchor on any basemap) ────────────
 export const OUTER_CASING_COLOR = '#0b1220';
-
-// ── Inner casing (white — isolation ring) ───────────────────────────
-export const INNER_CASING_COLOR = '#ffffff';
 
 // ── Normal mode values ──────────────────────────────────────────────
 export const NORMAL = {

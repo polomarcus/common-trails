@@ -9,6 +9,7 @@ import { useKeyboardInset } from '@/hooks/useKeyboardInset';
 import type { OpeningStatus } from '@/hooks/usePlannerSession';
 import type { RouteFactsState } from '@/hooks/useRouteFacts';
 import { bringIntoView } from '@/lib/bring-into-view';
+import { ROUTE_COLOR, ROUTE_EDGE_COLOR } from '@/lib/constants';
 import { formatDist } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import type { Visibility } from '@/lib/my-routes';
@@ -104,7 +105,9 @@ const STYLE = `
   border: 1.5px solid #d1d5db; background: #fff; color: #1f2937; border-radius: 8px;
   min-height: 40px; padding: 4px; flex: 1 1 0; min-width: 0;
 }
-.planner-chip[aria-pressed="true"], .planner-option[aria-pressed="true"] { border-color: #1447e6; background: #eef2ff; color: #1447e6; font-weight: 700; }
+.planner-chip[aria-pressed="true"] { border-color: #1447e6; background: #eef2ff; color: #1447e6; font-weight: 700; }
+/* The way chosen has the colours of its line on the map. */
+.planner-option[aria-pressed="true"] { border-color: ${ROUTE_EDGE_COLOR}; box-shadow: inset 0 0 0 2.5px ${ROUTE_COLOR}; background: #fffbe0; color: ${ROUTE_EDGE_COLOR}; font-weight: 700; }
 .planner .planner-chip { line-height: 1.2; } /* « Course à pied » takes two lines */
 .planner-tool { font-size: 11px; line-height: 1.2; padding: 4px 2px; }
 .planner-tool svg { display: block; margin: 0 auto 2px; }
@@ -120,7 +123,7 @@ const STYLE = `
 .planner-expand, .planner-figures-top { display: none; }
 .planner-point {
   width: 34px; height: 34px; padding: 0; border: none; border-radius: 50%; cursor: grab; touch-action: none;
-  background: radial-gradient(circle, #fff 0 6px, #1447e6 6.5px 9.5px, #fff 10px 11px, transparent 11.5px);
+  background: radial-gradient(circle, #fff 0 6px, ${ROUTE_EDGE_COLOR} 6.5px 9.5px, #fff 10px 11px, transparent 11.5px);
 }
 .planner-point-start { background: radial-gradient(circle, #15803d 0 9px, #fff 9.5px 12px, transparent 12.5px); }
 .planner-point-end { background: radial-gradient(circle, #111827 0 9px, #fff 9.5px 12px, transparent 12.5px); }
