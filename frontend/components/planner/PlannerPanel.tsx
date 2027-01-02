@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SaveState } from '@/components/planner/RoutePlanner';
 import { ReliefProfile, SurfaceBar } from '@/components/planner/RouteProfile';
 import EmailLoginForm from '@/components/EmailLoginForm';
@@ -139,8 +139,15 @@ const STYLE = `
   .planner.answering:not(.expanded) .planner-body { display: none; }
 }
 /* On its side, the bars leave less than half of it: a question covers the one at the top, and spreads out. */
+@media (max-height: 480px) {
+  .planner.answering { position: fixed; z-index: 1100; max-height: calc(100dvh - var(--covered) - 8px); }
+  /* The name and its buttons side by side: with the keyboard, 150 px are left. */
+  .planner-name-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 8px; }
+  .planner-name-form > label, .planner-name-form > .planner-row { flex: 1 1 200px; }
+  .planner-name-form > p { order: 1; flex-basis: 100%; }
+}
 @media (min-width: 641px) and (max-height: 480px) {
-  .planner.answering { position: fixed; z-index: 1100; top: 4px; width: min(560px, 100% - 24px); max-height: calc(100dvh - var(--covered) - 8px); }
+  .planner.answering { top: 4px; width: min(560px, 100% - 24px); }
 }
 /* A small laptop: the same fold, once there is a route to make room for. */
 @media (min-width: 641px) and (max-height: 719px) {
@@ -179,9 +186,13 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 
   /** What is asked under the drawing: its name, an address, who can see it. */
   const question = !drawn ? null : naming ? 'name' : signingIn ? 'login' : saved && sharing ? 'share' : null;
-  // Only until the rider goes on drawing: what the map then says must show.
-  const asked = useMemo(() => ({ plan, notice, selected }), [question]); // eslint-disable-line react-hooks/exhaustive-deps
-  const answering = !!question && plan === asked.plan && notice === asked.notice && (selected < 0 || selected === asked.selected);
+  // Alone on a phone, until the rider goes on drawing: what the map then says must show, and stay.
+  const [asked, setAsked] = useState({ question: null as typeof question, plan, notice, selected, alone: false });
+  if (question !== asked.question) setAsked({ question, plan, notice, selected, alone: !!question });
+  else if (asked.alone && (plan !== asked.plan || notice !== asked.notice || (selected >= 0 && selected !== asked.selected))) {
+    setAsked({ ...asked, alone: false });
+  }
+  const answering = asked.alone;
   const total = lineMetres(planLine(plan));
   const offTrace = offTraceMetres(plan);
   const loop = isLoop(plan);
@@ -412,7 +423,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 
       {question === 'name' && (
         <form
-          ref={bringIntoView} className="planner-block" data-testid="planner-save-form"
+          ref={bringIntoView} className="planner-block planner-name-form" data-testid="planner-save-form"
           onSubmit={(e) => { e.preventDefault(); if (name.trim()) props.onSave(name.trim()); }}
         >
           <label>

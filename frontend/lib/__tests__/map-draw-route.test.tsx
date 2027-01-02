@@ -702,6 +702,7 @@ describe('drawing a route on /map', () => {
     expect(alone()).toBe(false);
     await click('planner-point');
     await tap(3000, 1000);
+    await click('planner-undo'); // back to what was drawn when it was asked
     expect(alone()).toBe(false);
     expect($('planner-login')).not.toBeNull();
   });

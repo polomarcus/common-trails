@@ -230,27 +230,41 @@ for (const [screen, size, view] of [
   });
 }
 
-test('on a phone, the keyboard never hides the button it is for', async ({ page }) => {
+for (const [held, size, keys] of [
+  ['upright', { width: 375, height: 553 }, 260], // what Safari leaves of a 667 px screen, with its own bars
+  ['on its side', { width: 667, height: 375 }, 200],
+  ['a smaller one on its side', { width: 640, height: 360 }, 200],
+] as const) {
+  test(`on a phone, the keyboard never hides the button it is for: ${held}`, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await drawTenKm(page, PHONE_VIEW);
+    await page.setViewportSize(size);
+
+    await page.getByTestId('planner-save').click();
+    await expect(page.getByTestId('planner-name')).toBeFocused();
+    await keyboard(page, keys);
+    await atHand(page, 'planner-close', 'planner-name', 'planner-save-confirm');
+    await keyboard(page, 0);
+    await page.getByTestId('planner-save-confirm').click();
+    await atHand(page, 'planner-close', 'email-login-input', 'email-login-submit');
+    await page.getByTestId('email-login-input').focus();
+    await keyboard(page, keys);
+    await atHand(page, 'planner-close', 'email-login-input', 'email-login-submit');
+  });
+}
+
+test('on a phone, a question gives way to the drawing as soon as it goes on', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await drawTenKm(page, PHONE_VIEW);
-  await page.setViewportSize({ width: 375, height: 553 }); // what Safari leaves of it, with its own bars
-
   await page.getByTestId('planner-save').click();
-  await expect(page.getByTestId('planner-name')).toBeFocused();
-  await keyboard(page, 260);
-  await atHand(page, 'planner-close', 'planner-name', 'planner-save-confirm');
-  await keyboard(page, 0);
   await page.getByTestId('planner-save-confirm').click();
-  await atHand(page, 'planner-close', 'email-login-input', 'email-login-submit');
-  await page.getByTestId('email-login-input').focus();
-  await keyboard(page, 260);
-  await atHand(page, 'planner-close', 'email-login-input', 'email-login-submit');
-  await keyboard(page, 0);
-
-  // The question gives way to the drawing as soon as it goes on: here, the other way around the square.
+  await expect(page.getByTestId('planner-login')).toBeVisible();
   await expect(page.getByTestId('planner-undo')).toBeHidden();
-  await tap(page, 0, 1);
+  await tap(page, 5, 2);
   await expect(distance(page)).toHaveText(/^1[34]\.\d km$/);
-  await expect(page.getByTestId('planner-undo')).toBeVisible();
-  await expect(page.getByTestId('email-login-submit')).toBeVisible();
+  await page.getByTestId('planner-undo').click();
+  await expect(distance(page)).toHaveText(/^(9|10)\.\d km$/);
+  await page.getByTestId('planner-redo').click(); // still there
+  await expect(distance(page)).toHaveText(/^1[34]\.\d km$/);
+  await expect(page.getByTestId('planner-login')).toBeVisible();
 });
