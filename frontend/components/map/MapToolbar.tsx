@@ -286,22 +286,25 @@ export default function MapToolbar(props: MapToolbarProps) {
                       { value: 'offroad', label: t('map.offroadCombined') },
                       { value: 'running', label: t('map.sportFilter.running') },
                     ] as { value: string; label: string }[]
-                  ).map(({ value, label }) => (
-                    <button
-                      key={value}
-                      onClick={() => setHeatmapSport(value)}
-                      data-testid={`heatmap-sport-${value}`}
-                      style={{
-                        padding: '2px 8px', borderRadius: 12, border: 'none',
-                        background: heatmapSport === value ? '#e63946' : '#f0f0f0',
-                        color: heatmapSport === value ? '#fff' : '#666',
-                        cursor: 'pointer', fontSize: 11,
-                        fontWeight: heatmapSport === value ? 700 : 400,
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                  ).map(({ value, label }) => {
+                    const on = heatmapSport.split('+')[0] === value; // the planner asks for 'gravel+offroad'
+                    return (
+                      <button
+                        key={value}
+                        onClick={() => setHeatmapSport(value)}
+                        data-testid={`heatmap-sport-${value}`}
+                        style={{
+                          padding: '2px 8px', borderRadius: 12, border: 'none',
+                          background: on ? '#e63946' : '#f0f0f0',
+                          color: on ? '#fff' : '#666',
+                          cursor: 'pointer', fontSize: 11,
+                          fontWeight: on ? 700 : 400,
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
               {/* The period chips (Tout / 1 an / 60 j / 30 j) were removed

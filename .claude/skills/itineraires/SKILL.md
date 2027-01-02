@@ -42,7 +42,9 @@ disagree, the code wins — then fix this skill.
   **link exists only if somebody went from one node to the other**: a bridge, the two legs
   of a hairpin, or both sides of a GPS hole (> 300 m) are not connected.
 - Sports: `route` = road, `offroad` = gravel + mtb + offroad, `running`. Passes are capped
-  per contributor, and each direction of travel is recorded (bikes only).
+  per contributor, and each direction of travel is recorded (bikes only). The panel has four
+  (`lib/planner/sports.ts`): gravel and MTB, one or both (`bikes`), share `offroad`. They only
+  change the heatmaps shown, the sport saved (both = `offroad`) and the type in the GPX.
 - The constants were tuned on real rides kept aside: **change one only with a new
   measurement**. The bench used real traces, so it is not in the repo.
 - Changing the fusion or the format → `cd backend && python -m scripts.make_trace_network_fixture`

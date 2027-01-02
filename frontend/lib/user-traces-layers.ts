@@ -12,7 +12,7 @@
  * MUST go through `applyUserTraceOpacity` — a `setPaintProperty(…, 0.92)`
  * constant would silently replace the zoom ramp and bring the blob back.
  */
-import { withMult } from '@/lib/community-heatmap-layers';
+import { communityHeatSportFilter, withMult } from '@/lib/community-heatmap-layers';
 import { getHeatmapAppearance } from '@/lib/heatmap-appearance';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -125,4 +125,19 @@ export function userTraceLayerSpecs(color: string, sourceLayer?: string): any[] 
       paint: { 'line-color': 'transparent', 'line-width': 20, 'line-opacity': 0 },
     },
   ];
+}
+
+/**
+ * Which of the rider's traces show. One filter for both reasons, so that neither undoes
+ * the other: `deleted` ones are still in the per-user PMTiles file until it is rebuilt,
+ * and a route being drawn only shows the traces of its `sport`.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function filterUserTraces(map: any, { deleted, sport }: { deleted: string[]; sport: string }): void {
+  const bySport = communityHeatSportFilter(sport);
+  const kept = deleted.length ? ['!', ['in', ['get', 'id'], ['literal', deleted]]] : null;
+  const filter = bySport && kept ? ['all', kept, bySport] : bySport ?? kept;
+  for (const layer of [USER_TRACE_GLOW_LAYER, USER_TRACE_LINE_LAYER, USER_TRACE_HIT_LAYER]) {
+    if (map?.getLayer?.(layer)) map.setFilter(layer, filter);
+  }
 }

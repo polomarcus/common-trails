@@ -710,6 +710,19 @@ describe('applyCommunityHeatSportFilter (SSOT — home + /map)', () => {
     expect(m.calls[COMMUNITY_TRAILS_LINE_LAYER]).toEqual(communityHeatSportFilter('offroad'));
   });
 
+  it('several sports at once: a ride without a precise type goes with the one asked', () => {
+    expect(communityHeatSportFilter('gravel+offroad')).toEqual(['in', ['get', 'sport'], ['literal', ['gravel', 'offroad']]]);
+  });
+
+  it('the direction arrows follow the sport, and keep their own rule', () => {
+    const filters: Record<string, unknown> = {};
+    const m = { getLayer: (id: string) => ({ id }), setFilter: (id: string, f: unknown) => { filters[id] = f; } };
+    applyCommunityHeatSportFilter(m, 'road');
+    expect(filters[COMMUNITY_TRAILS_ARROW_LAYER]).toEqual([...communityDirectionArrowFilter(), communityHeatSportFilter('road')]);
+    applyCommunityHeatSportFilter(m, 'all');
+    expect(filters[COMMUNITY_TRAILS_ARROW_LAYER]).toEqual(communityDirectionArrowFilter());
+  });
+
   it("'all' clears the filter (setFilter(null)) on every layer", () => {
     const m = fakeMap();
     applyCommunityHeatSportFilter(m, 'all');

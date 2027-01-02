@@ -4,11 +4,13 @@ import {
   EMPTY_PLAN, appendPoint, backToStart, insertPoint, movePoint, pickOption, redoLast, removePoint, reversePlan,
   type EditContext, type Edited, type Plan, type PlanNotice,
 } from '@/lib/planner/plan';
-import type { LngLat, PlannerSport } from '@/lib/planner/types';
+import type { Ride } from '@/lib/planner/sports';
+import type { Bikes, LngLat, PlannerSport } from '@/lib/planner/types';
 
 export interface SessionState {
   plan: Plan;
   sport: PlannerSport;
+  bikes: Bikes;
   /** Follow the traces, or draw straight lines. */
   follow: boolean;
   /** A search is running. */
@@ -39,11 +41,11 @@ export interface SavedRoute {
   revision?: string | null;
 }
 
-export type SessionContent = Pick<SessionState, 'plan' | 'sport' | 'name' | 'route' | 'copiedFrom' | 'dirty'>;
+export type SessionContent = Pick<SessionState, 'plan' | 'sport' | 'bikes' | 'name' | 'route' | 'copiedFrom' | 'dirty'>;
 
 /** What is worth keeping of a session: not a search under way, nor a message. */
-export const contentOf = ({ plan, sport, name, route, copiedFrom, dirty }: SessionContent): SessionContent => (
-  { plan, sport, name, route, copiedFrom, dirty });
+export const contentOf = ({ plan, sport, bikes, name, route, copiedFrom, dirty }: SessionContent): SessionContent => (
+  { plan, sport, bikes, name, route, copiedFrom, dirty });
 
 /** Whose drawing it is. "Clear" starts another one, "undo" comes back to the first. */
 type Identity = Pick<SessionState, 'name' | 'route' | 'copiedFrom' | 'dirty'>;
@@ -74,7 +76,7 @@ export function readKey(key: string): { routeId: string; keys: string[] } {
  */
 export class PlannerSession {
   private state: SessionState = {
-    plan: EMPTY_PLAN, sport: 'offroad', follow: true, busy: false, notice: null, onLast: false, sportBefore: null,
+    plan: EMPTY_PLAN, sport: 'offroad', bikes: 'both', follow: true, busy: false, notice: null, onLast: false, sportBefore: null,
     canUndo: false, canRedo: false, name: '', route: null, copiedFrom: null, dirty: false,
   };
   private past: Step[] = [];
@@ -265,11 +267,15 @@ export class PlannerSession {
 
   setName(name: string): void { this.set({ name, dirty: true }); }
 
-  setSport(sport: PlannerSport): void {
-    const { sport: before, plan, dirty, follow } = this.state;
-    if (sport === before) return;
+  setSport({ sport, bikes }: Ride): void {
+    const { sport: before, bikes: bikesBefore, plan, dirty, follow } = this.state;
+    if (sport === before) {
+      // The other bike takes the same paths: nothing to say about the line.
+      if (bikes !== bikesBefore) this.set({ bikes, dirty: dirty || plan.points.length > 0 });
+      return;
+    }
     // The line stays: it was chosen. But it may not be a way for this sport.
-    this.set({ sport, dirty: dirty || plan.points.length > 0, notice: follow && plan.legs.length ? 'other-sport' : null });
+    this.set({ sport, bikes, dirty: dirty || plan.points.length > 0, notice: follow && plan.legs.length ? 'other-sport' : null });
   }
 
   setFollow(follow: boolean): void { this.set({ follow, notice: null }); }

@@ -1,4 +1,5 @@
 import type { SessionContent } from '@/lib/planner/session';
+import { rideOf } from '@/lib/planner/sports';
 
 // The drawing in progress, kept in this browser only: closing the tab, signing
 // in or losing the network must not lose an hour of work.
@@ -35,7 +36,8 @@ export function loadDraft(drawing: string | null): SessionContent | null {
     const saved = JSON.parse(text ?? 'null');
     const plan = saved?.content?.plan;
     if (saved?.v !== VERSION || !plan?.points?.length || plan.legs?.length !== plan.points.length - 1) return null;
-    return saved.content as SessionContent;
+    // Kept before gravel and mountain bike were told apart: as its route says, or both.
+    return { bikes: rideOf(saved.content.route?.sport ?? 'offroad').bikes, ...saved.content } as SessionContent;
   } catch {
     return null;
   }
