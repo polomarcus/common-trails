@@ -88,7 +88,8 @@ disagree, the code wins — then fix this skill.
   a body (`planner-body`, which scrolls) and a fixed foot. What a button of the foot opens
   (name, sign-in, link, error) goes in `.planner-question`, above its button on screen and
   after it in the page. On a phone a question hides the body, until the rider goes on drawing
-  (`answering`). « Détails » folds the rest on a phone and on a laptop under 720 px high. `useKeyboardInset` lifts the panel above the
+  (`answering`). « Détails » folds the rest there. With room (901 × 481 px, or 641 × 600), the head and body are a card, and the
+  figures, profile and foot a bar along the bottom (`planner-dock`, height `--dock`). `useKeyboardInset` lifts the panel above the
   keyboard of a phone. A new line in the body: measure it at 1280 × 720 in both languages.
 - **Address = key of the draft** (`drawingKey`): `?tracer=1` new, `?tracer=<id>` my route,
   `?tracer=copy-<id>` a copy. `readKey` looks under both keys, then loads the route. A tab

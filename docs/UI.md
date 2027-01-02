@@ -81,15 +81,18 @@ n'apparaît pas.
   La heatmap commune et « Ma heatmap » ne montrent que les sports cochés ; une sortie off-road
   sans précision reste visible avec Gravel comme avec VTT. Le tracé, lui, suit les mêmes
   chemins pour les deux : le réseau ne les distingue pas.
-- Déplacer, ajouter ou retirer un point ne redessine que les environs. Annuler, rétablir,
-  boucle, inverser, effacer. Tant que plusieurs façons d'y aller sont proposées, « Faire une boucle »
+- Sur grand écran, les réglages sont dans une carte à gauche, et l'itinéraire (distance, montée,
+  descente, profil, sol, enregistrer, GPX) dans une barre en bas. Sur téléphone et écran bas, une
+  seule feuille ; les sports, le profil et le sol sont sous « Détails ».
+- Déplacer, ajouter ou retirer un point ne redessine que les environs. Annuler, rétablir et
+  effacer sont des icônes en haut ; boucler, aller-retour et inverser, des boutons. Tant que plusieurs façons d'y aller sont proposées, « Faire une boucle »
   est juste dessous. Après la première étape, dans le même sport, le retour prend une variante
   non choisie (`otherWaysBack`, sans nouvelle recherche, distance totale affichée d'avance) ;
   sinon, celui que la recherche trouve, et le bouton ne dit pas de distance.
 - Dénivelé et profil (IGN), type de sol (OpenStreetMap), GPX et aide à l'envoi vers une
   montre ou un GPS : **sans compte**.
 - Fermer, enregistrer, partager et le GPX restent toujours à l'écran : seul le milieu du
-  panneau défile. Sur téléphone et petit ordinateur, le reste est sous « Détails ».
+  panneau défile.
 - Enregistrer demande un compte ; l'itinéraire est privé. Le brouillon reste dans le
   navigateur, effacé à la déconnexion.
 - `?tracer=<id>` rouvre un itinéraire enregistré ; celui de quelqu'un d'autre s'ouvre en copie.

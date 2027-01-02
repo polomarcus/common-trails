@@ -204,13 +204,14 @@ for (const [screen, size, view] of [
   ['a low laptop', { width: 1366, height: 620 }, LAPTOP_VIEW],
   ['a small phone', { width: 375, height: 667 }, PHONE_VIEW],
   ['the same on its side', { width: 667, height: 375 }, SIDE_VIEW],
+  ['a small window', { width: 660, height: 500 }, SIDE_VIEW],
 ] as const) {
   test(`closing, saving and sharing are at hand without scrolling: ${screen}`, async ({ page }) => {
     await page.setViewportSize(size);
     await signIn(page);
     await drawTenKm(page, view);
     await expect(page.locator('[data-testid="planner-climb"]:visible')).toBeVisible(); // the last thing to come in the panel
-    await atHand(page, 'planner-close', 'planner-save', 'planner-gpx');
+    await atHand(page, 'planner-close', 'planner-undo', 'planner-save', 'planner-gpx');
     if (size.height > 400) expect(await outOfSight(page)).toBe(0);
 
     await page.getByTestId('planner-save').click();

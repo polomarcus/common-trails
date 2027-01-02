@@ -34,14 +34,15 @@ const lineFeature = (coordinates: LngLat[], properties: Record<string, unknown>)
 
 const EDGE_PX = 40;
 
-/** Room to keep free around a line: the panel covers the bottom of a phone, the left of a wide screen. */
-function roomFor(map: DOMRect, panel: DOMRect | undefined) {
-  const room = { top: EDGE_PX, right: EDGE_PX, bottom: EDGE_PX, left: EDGE_PX };
-  if (!panel?.height) return room;
-  if (panel.width > map.width * 0.7) {
-    room.bottom += Math.min(Math.max(0, map.bottom - panel.top), map.height - 4 * EDGE_PX);
-  } else room.left += Math.max(0, panel.right - map.left);
-  return room;
+/** Room to keep free around a line: the settings cover the left of a wide screen, the rest its bottom. */
+function roomFor(map: DOMRect, panels: DOMRect[]) {
+  const wide = (panel: DOMRect) => panel.width > map.width * 0.7;
+  const most = (sizes: number[]) => Math.max(0, ...sizes);
+  return {
+    top: EDGE_PX, right: EDGE_PX,
+    bottom: EDGE_PX + Math.min(most(panels.filter(wide).map((panel) => map.bottom - panel.top)), map.height - 4 * EDGE_PX),
+    left: EDGE_PX + most(panels.filter((panel) => !wide(panel)).map((panel) => panel.right - map.left)),
+  };
 }
 
 export class PlannerMapView {
@@ -184,7 +185,9 @@ export class PlannerMapView {
     if (points.length < 2 || !frame) return;
     const [lons, lats] = [points.map((p) => p[0]), points.map((p) => p[1])];
     const box = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
-    const padding = roomFor(frame, document.querySelector('[data-testid="planner"]')?.getBoundingClientRect());
+    // The head is as wide as what is under it, and at its top.
+    const panels = [...document.querySelectorAll('.planner-head, .planner-dock')].map((panel) => panel.getBoundingClientRect());
+    const padding = roomFor(frame, panels.filter((panel) => panel.height));
     const inSight = (place: number[]) => {
       const { x, y } = this.map.project(place);
       return x >= padding.left - EDGE_PX && x <= frame.width - padding.right + EDGE_PX
