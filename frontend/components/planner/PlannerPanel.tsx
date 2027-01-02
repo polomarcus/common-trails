@@ -358,7 +358,8 @@ export default function PlannerPanel(props: PlannerPanelProps) {
       {plan.choice && !loop && (
         <button type="button" className="planner-loop" data-testid="planner-back" onClick={props.onBackToStart}>
           <Icon id="back" size={15} />
-          {wayBack ? t('planner.loop.total', { distance: formatDist(total + lineMetres(wayBack.line)) }) : t('planner.loop')}
+          {/* An edit on its way would change the length: none is promised. */}
+          {wayBack && !busy ? t('planner.loop.total', { distance: formatDist(total + lineMetres(wayBack.line)) }) : t('planner.loop')}
         </button>
       )}
       {plan.choice && loop && selected < 0 && <div style={{ marginTop: 6, color: '#4b5563' }}>{t('planner.hint.detour')}</div>}

@@ -1081,7 +1081,7 @@ const en: Translations = {
   'planner.tool.redo': 'Redo',
   'planner.tool.back': 'Loop',
   'planner.loop': 'Make it a loop',
-  'planner.loop.total': 'Make it a loop · {distance} in all',
+  'planner.loop.total': 'Make it a loop · {distance} in total',
   'planner.tool.reverse': 'Reverse',
   'planner.tool.clear': 'Clear',
   'planner.offTrace': '{distance} of it off the traces',
