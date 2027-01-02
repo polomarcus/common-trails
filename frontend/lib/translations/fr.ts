@@ -1081,6 +1081,8 @@ const fr: Translations = {
   'planner.tool.undo': 'Annuler',
   'planner.tool.redo': 'Rétablir',
   'planner.tool.back': 'Boucler',
+  'planner.loop': 'Faire une boucle',
+  'planner.loop.total': 'Faire une boucle · {distance} en tout',
   'planner.tool.reverse': 'Inverser',
   'planner.tool.clear': 'Effacer',
   'planner.offTrace': 'dont {distance} hors trace',

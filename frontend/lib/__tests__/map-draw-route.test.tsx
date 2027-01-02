@@ -390,6 +390,22 @@ describe('drawing a route on /map', () => {
     expect(fake.fits).toHaveLength(2);
   });
 
+  it('makes a loop in one tap, and says its length first', async () => {
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    const button = $('planner-back')!;
+    expect(document.querySelectorAll('[data-testid="planner-back"]')).toHaveLength(1);
+    // Right under the ways to choose from.
+    expect($('planner-option-1')!.parentElement!.nextElementSibling).toBe(button);
+    expect(button.textContent).toBe('Faire une boucle · 13.2 km en tout');
+    await click('planner-back');
+    expect($('planner-distance')!.textContent).toBe('13.2 km');
+    expect(($('planner-back') as HTMLButtonElement).disabled).toBe(true); // with the other tools, as it is done
+    await click('planner-undo');
+    expect($('planner-distance')!.textContent).toBe('6.0 km');
+  });
+
   it('goes on after the map was rebuilt while the page was open', async () => {
     await openMap('?tracer=1');
     // Before anything was read: the address found on opening leads nowhere now.
@@ -1031,6 +1047,31 @@ describe('opening a saved route', () => {
     await openMap('?tracer=r-404');
     expect($('planner')!.textContent).toContain('n’existe plus');
   });
+});
+
+it('the loop says its length only when it is sure of it', async () => {
+  const way = (north: number) => ({ line: [at(-3000, 0), at(-2900, north), at(2900, north), at(3000, 0)], straight: false, off: [] });
+  const blank = new PlannerSession(async () => ({ ok: false, failure: 'unavailable' }) as never).getState();
+  const [out, other] = [way(0), way(600)];
+  const plan = {
+    points: [out.line[0], out.line[3]].map((place, id) => ({ id, at: place })), legs: [out], nextId: 2,
+    choice: { leg: 0, options: [out, other], picked: 0, sport: 'offroad' } };
+  const label = async (now: object) => {
+    const props = {
+      state: { ...blank, plan, sport: 'offroad', ...now }, facts: { whole: undefined, options: [] },
+      opening: 'ready', selected: -1, save: 'idle' } as unknown as PlannerPanelProps;
+    const box = document.body.appendChild(document.createElement('div'));
+    const panel = createRoot(box);
+    await act(async () => { panel.render(<I18nProvider><PlannerPanel {...props} /></I18nProvider>); });
+    const buttons = [...box.querySelectorAll('[data-testid="planner-back"]')].map((button) => button.textContent);
+    await act(async () => { panel.unmount(); });
+    box.remove();
+    return buttons;
+  };
+  expect(await label({})).toEqual(['Faire une boucle · 13.0 km en tout']);
+  expect(await label({ busy: true })).toEqual(['Faire une boucle']); // a point on the move: another length soon
+  expect(await label({ sport: 'route' })).toEqual(['Faire une boucle']); // to be searched for
+  expect(await label({ follow: false })).toEqual(['Faire une boucle']);
 });
 
 it('the share of tracks stands out for a road bike, also when it has just tried off-road', async () => {

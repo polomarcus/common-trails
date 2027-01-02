@@ -82,7 +82,10 @@ n'apparaît pas.
   sans précision reste visible avec Gravel comme avec VTT. Le tracé, lui, suit les mêmes
   chemins pour les deux : le réseau ne les distingue pas.
 - Déplacer, ajouter ou retirer un point ne redessine que les environs. Annuler, rétablir,
-  boucle, inverser, effacer.
+  boucle, inverser, effacer. Tant que plusieurs façons d'y aller sont proposées, « Faire une boucle »
+  est juste dessous. Après la première étape, dans le même sport, le retour prend une variante
+  non choisie (`otherWaysBack`, sans nouvelle recherche, distance totale affichée d'avance) ;
+  sinon, celui que la recherche trouve, et le bouton ne dit pas de distance.
 - Dénivelé et profil (IGN), type de sol (OpenStreetMap), GPX et aide à l'envoi vers une
   montre ou un GPS : **sans compte**.
 - Fermer, enregistrer, partager et le GPX restent toujours à l'écran : seul le milieu du
