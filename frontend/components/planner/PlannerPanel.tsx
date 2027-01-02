@@ -7,6 +7,7 @@ import EmailLoginForm from '@/components/EmailLoginForm';
 import RouteSharePanel from '@/components/route/RouteSharePanel';
 import type { OpeningStatus } from '@/hooks/usePlannerSession';
 import type { RouteFactsState } from '@/hooks/useRouteFacts';
+import { bringIntoView } from '@/lib/bring-into-view';
 import { formatDist } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import type { Visibility } from '@/lib/my-routes';
@@ -114,9 +115,6 @@ const STYLE = `
   .planner:not(.expanded) .planner-details { display: none; }
 }
 `;
-
-/** What a tap has just opened may be below the edge of the panel. */
-const bringIntoView = (el: HTMLElement | null) => { el?.scrollIntoView?.({ block: 'nearest' }); };
 
 export default function PlannerPanel(props: PlannerPanelProps) {
   const t = useT();

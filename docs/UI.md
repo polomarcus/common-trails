@@ -90,8 +90,8 @@ n'apparaît pas.
 Une carte par itinéraire (`frontend/components/RouteCard.tsx`) : voir, modifier, partager,
 GPX, renommer, dupliquer, supprimer (restaurable 30 jours). Deux états : privé, ou visible
 par lien. Le lien ouvre `/map?route=<id>` avec `SharedRouteCard` (GPX, gpx.studio, adapter),
-sans compte. Il montre le tracé **en entier**, départ et arrivée compris : le panneau de
-partage le dit.
+sans compte ; le propriétaire de l'itinéraire y trouve aussi « Partager ». Il montre le
+tracé **en entier**, départ et arrivée compris : le panneau de partage le dit.
 
 Règles de l'éditeur, réseau de chemins, API : skill
 [`itineraires`](../.claude/skills/itineraires/SKILL.md).

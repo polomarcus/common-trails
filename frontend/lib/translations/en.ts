@@ -686,7 +686,7 @@ const en: Translations = {
   'sharedRoute.openGpxStudio': 'Open in gpx.studio ↗',
   'sharedRoute.copyLink': 'Copy the link',
   'sharedRoute.copied': '✓ Link copied',
-  'sharedRoute.private': 'Private route: only you can open it. To send it to someone, share it from',
+  'sharedRoute.private': 'Private route: only you can open it.',
   'sharedRoute.edit': 'Edit',
   'sharedRoute.adapt': 'Copy and adapt',
 
