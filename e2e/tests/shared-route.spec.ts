@@ -4,9 +4,7 @@
  * Real API + real map; also checks the address gpx.studio fetches.
  */
 import { test, expect, request } from '@playwright/test';
-
-const API_URL = process.env.API_URL || 'http://localhost:8787';
-const BASE_URL = process.env.BASE_URL || 'http://localhost:3787';
+import { API_URL, BASE_URL, signIn } from '../support/session';
 
 test('a shared route link shows the route and its GPX', async ({ page }) => {
   const api = await request.newContext();
@@ -47,4 +45,43 @@ test('a shared route link shows the route and its GPX', async ({ page }) => {
   expect(gpx.status()).toBe(200);
   expect(gpx.headers()['access-control-allow-origin']).toBe('*');
   expect(await gpx.text()).toContain('<ele>195');
+});
+
+test('its owner shares a private route from its card, on a small phone', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  const { uid, auth } = await signIn(page);
+  const name = `Boucle privée ${uid}`;
+  const created = await (await request.newContext()).post(`${API_URL}/routes`, {
+    headers: auth,
+    data: {
+      name, sport: 'gravel', visibility: 'private',
+      geometry_geojson: JSON.stringify({
+        type: 'LineString', coordinates: [[4.83, 45.75, 180], [4.84, 45.76, 195], [4.85, 45.77, 210]],
+      }),
+    },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+
+  await page.goto(`${BASE_URL}/map?route=${id}`);
+  await expect(page.getByTestId('shared-route-private')).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId('shared-route-share').click();
+  await expect(page.getByTestId('route-share-start')).toBeInViewport({ ratio: 0.99 });
+  await page.getByTestId('route-share-start').click();
+  const link = await page.getByTestId('route-share-url').inputValue();
+  await expect(page.getByTestId('shared-route-private')).toHaveCount(0);
+
+  const friend = await (await browser.newContext()).newPage();
+  await friend.goto(link);
+  await expect(friend.getByTestId('shared-route-card')).toContainText(name, { timeout: 20_000 });
+  await expect(friend.getByTestId('shared-route-share')).toHaveCount(0);
+  await friend.context().close();
+
+  // Folded out, the card is as tall as the map: its cross was under the toolbar,
+  // and went away with the title when the card scrolled.
+  const card = page.getByTestId('shared-route-card');
+  await card.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(page.getByTestId('shared-route-close')).toBeInViewport({ ratio: 0.99 });
+  await page.getByTestId('shared-route-close').click();
+  await expect(card).toHaveCount(0);
 });

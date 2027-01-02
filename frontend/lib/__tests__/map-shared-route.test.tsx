@@ -73,6 +73,9 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 let route: () => Response | Promise<Response>;
 let rides: () => Response | Promise<Response>;
+let patch: (body: Record<string, unknown>) => Response;
+/** What was sent to change the route, in order. */
+let patches: Record<string, unknown>[];
 const $ = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 
@@ -92,8 +95,14 @@ beforeEach(() => {
   localStorage.clear();
   route = () => json(detail());
   rides = () => json({ type: 'FeatureCollection', features: [] });
-  globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+  patches = [];
+  patch = (body) => json({ ...detail(), ...body });
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (init?.method === 'PATCH' && url.endsWith(`/routes/${ID}`)) {
+      patches.push(JSON.parse(String(init.body)));
+      return patch(patches.at(-1)!);
+    }
     if (url.endsWith(`/routes/${ID}`)) return route();
     if (url.includes('/me/activities?')) return rides();
     if (url.includes('/routes?visibility=public')) return json([{ ...detail(), center: [3.05, 43.05] }]);
@@ -136,7 +145,61 @@ describe('/map?route=<id>', () => {
     expect($('shared-route-gpx')).not.toBeNull();
     expect($('shared-route-gpx-studio')).toBeNull();
     expect($('shared-route-copy')).toBeNull();
-    expect($('shared-route-private')?.querySelector('a')?.getAttribute('href')).toBe('/me/routes');
+    expect($('shared-route-private')?.textContent).toBe('Itinéraire privé : toi seul peux l’ouvrir.');
+  });
+
+  it('lets its owner share a private route from the card, then stop, without moving the map', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    route = () => json(detail({ owner_id: 'u-1', visibility: 'private' }));
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await openMap(`?route=${ID}`);
+    // Layers the rider switched back on: sharing must not hide them again.
+    const cycling = () => {
+      if (!$('toggle-waymarked-cycling')) act(() => $('map-layers-btn')!.click());
+      const el = $('toggle-waymarked-cycling')!;
+      return (el instanceof HTMLInputElement ? el : el.querySelector('input')) as HTMLInputElement;
+    };
+    const box = cycling();
+    act(() => box.click());
+
+    expect($('route-share-panel')).toBeNull();
+    act(() => $('shared-route-share')!.click());
+    expect($('route-share-panel')?.textContent).toContain('EN ENTIER, départ et arrivée compris');
+    expect(patches).toEqual([]); // opening the panel shares nothing
+    await act(async () => $('route-share-start')!.click());
+    expect(patches).toEqual([{ visibility: 'unlisted' }]);
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^https?://[^/]+/share/${ID}$`)));
+    expect($('shared-route-private')).toBeNull();
+    expect($('shared-route-gpx-studio')).not.toBeNull();
+
+    await act(async () => $('route-share-stop')!.click());
+    expect(patches).toEqual([{ visibility: 'unlisted' }, { visibility: 'private' }]);
+    expect($('shared-route-private')).not.toBeNull();
+    expect($('shared-route-gpx-studio')).toBeNull();
+
+    expect(fake.fits).toHaveLength(1);
+    expect(cycling().checked).toBe(true);
+  });
+
+  it('says why sharing failed, and leaves the route private', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    route = () => json(detail({ owner_id: 'u-1', visibility: 'private' }));
+    patch = () => json({}, 500);
+    await openMap(`?route=${ID}`);
+    act(() => $('shared-route-share')!.click());
+    await act(async () => $('route-share-start')!.click());
+    expect($('shared-route-share-error')?.textContent).toBeTruthy();
+    expect($('route-share-url')).toBeNull();
+    expect($('shared-route-private')).not.toBeNull();
+  });
+
+  it('offers sharing to the owner only', async () => {
+    localStorage.setItem('user_id', 'u-2');
+    route = () => json(detail({ owner_id: 'u-1', visibility: 'unlisted' }));
+    await openMap(`?route=${ID}`);
+    expect($('shared-route-copy')).not.toBeNull();
+    expect($('shared-route-share')).toBeNull();
   });
 
   it('offers its owner to edit it, and anyone else to adapt a copy', async () => {
