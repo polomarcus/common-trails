@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SaveState } from '@/components/planner/RoutePlanner';
 import { ReliefProfile, SurfaceBar } from '@/components/planner/RouteProfile';
 import EmailLoginForm from '@/components/EmailLoginForm';
@@ -73,16 +73,21 @@ const STYLE = `
 .planner {
   position: absolute; z-index: 25; left: 12px; top: 12px; width: 340px; box-sizing: border-box;
   --covered: max(var(--beta-banner-h, 0px), var(--keyboard, 0px)); /* by the banner, or the keyboard over it */
-  max-height: calc(100% - var(--covered) - 24px); overflow: hidden; display: flex; flex-direction: column;
+  max-height: calc(100% - var(--covered) - 24px); display: flex; flex-direction: column;
+  overflow: hidden; overflow: clip; /* clip: nothing can scroll the head away */
   background: #fff; border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,0.18);
   font-size: 13px; color: #1f2937; line-height: 1.4;
 }
-/* Closing and saving are always on screen: only what is between them scrolls. Where even that
-   is not enough, the foot gives way last. */
+/* Closing and saving are always on screen: only what is between them scrolls, then what a
+   button of the foot has opened. The foot comes upwards: a question is above its button,
+   and after it for the keyboard. */
 .planner-head { flex: none; padding: 8px 14px 0; }
 .planner-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .planner-body { flex: 0 999999 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; }
-.planner-foot { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; border-top: 1px solid #e5e7eb; }
+.planner-foot { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column-reverse; padding-bottom: 12px; border-top: 1px solid #e5e7eb; }
+.planner-foot > .planner-row { flex: none; padding: 0 14px; }
+.planner-question { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 3px; }
+.planner-question:empty { display: none; }
 .planner input { font-size: 16px !important; } /* below, iOS zooms in and hides the button */
 .planner button { font: inherit; cursor: pointer; }
 .planner button:disabled { cursor: default; opacity: 0.4; }
@@ -114,19 +119,28 @@ const STYLE = `
 @media (max-width: 640px) {
   .planner {
     left: 0; right: 0; top: auto; bottom: var(--covered); width: 100%; border-radius: 14px 14px 0 0;
-    max-height: 62%; padding-bottom: env(safe-area-inset-bottom, 0px);
+    max-height: min(62%, calc(100% - var(--covered) - 8px)); padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .planner-head { padding: 6px 12px 0; }
-  .planner-body, .planner-foot { padding: 0 12px 8px; }
-  /* A name, an address, a link: one thing at a time, above the keyboard. "Details" brings the rest back. */
+  .planner-body { padding: 0 12px 8px; }
+  .planner-foot { padding-bottom: 8px; }
+  .planner-foot > .planner-row { padding: 0 12px; }
+  .planner-question { padding: 0 12px 3px; }
   .planner.answering { max-height: calc(100% - var(--covered) - 8px); }
-  .planner.answering:not(.expanded) .planner-body { display: none; }
   .planner-block { margin-top: 6px; }
   .planner-expand { display: block; }
   /* The map comes first: one line for the figures, in place of the title. */
   .planner.drawn .planner-title, .planner-figures { display: none; }
   .planner-figures-top { display: block; flex: 1; }
   .planner:not(.expanded) .planner-details { display: none; }
+}
+/* A phone, upright or on its side. A name, an address, a link: one thing at a time. "Details" brings the rest back. */
+@media (max-width: 640px), (max-height: 480px) {
+  .planner.answering:not(.expanded) .planner-body { display: none; }
+}
+/* On its side, the bars leave less than half of it: a question covers the one at the top, and spreads out. */
+@media (min-width: 641px) and (max-height: 480px) {
+  .planner.answering { position: fixed; z-index: 1100; top: 4px; width: min(560px, 100% - 24px); max-height: calc(100dvh - var(--covered) - 8px); }
 }
 /* A small laptop: the same fold, once there is a route to make room for. */
 @media (min-width: 641px) and (max-height: 719px) {
@@ -139,7 +153,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   const t = useT();
   const { state, facts, opening, restored, selected, save } = props;
   const { plan, sport, follow, busy, notice } = state;
-  /** Phones only: a wide screen always shows everything. */
+  /** Where the screen is small: a large one always shows everything. */
   const [expanded, setExpanded] = useState(false);
   const [naming, setNaming] = useState(false);
   /** With the file in hand, the next question is how to put it on a watch. */
@@ -148,6 +162,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   const [sharing, setSharing] = useState(false);
   const [changingShare, setChangingShare] = useState(false);
   useEffect(() => { if (['saved', 'login', 'changed', 'foreign'].includes(save)) setNaming(false); }, [save]);
+  useEffect(() => { if (selected >= 0) setSharing(false); }, [selected]); // the point takes its place
   const signingIn = save === 'login';
   const panel = useRef<HTMLElement>(null);
   useKeyboardInset(panel);
@@ -161,6 +176,12 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 
   const count = plan.points.length;
   const drawn = plan.legs.length > 0;
+
+  /** What is asked under the drawing: its name, an address, who can see it. */
+  const question = !drawn ? null : naming ? 'name' : signingIn ? 'login' : saved && sharing ? 'share' : null;
+  // Only until the rider goes on drawing: what the map then says must show.
+  const asked = useMemo(() => ({ plan, notice, selected }), [question]); // eslint-disable-line react-hooks/exhaustive-deps
+  const answering = !!question && plan === asked.plan && notice === asked.notice && (selected < 0 || selected === asked.selected);
   const total = lineMetres(planLine(plan));
   const offTrace = offTraceMetres(plan);
   const loop = isLoop(plan);
@@ -253,9 +274,6 @@ export default function PlannerPanel(props: PlannerPanelProps) {
       {t(`planner.tool.${id}`)}
     </button>
   );
-
-  /** A question is open under the drawing: its name, an address, who can see it. */
-  const answering = drawn && (naming || signingIn || (!!saved && sharing));
 
   const startSaving = () => {
     setName(props.suggestedName);
@@ -367,14 +385,32 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 
       {drawn && (
       <div className="planner-foot" data-testid="planner-foot">
-      {saved && sharing && (
+      {!naming && !signingIn && (
+        <div className="planner-row planner-block">
+          {saved ? (
+            <button type="button" className="planner-action main" data-testid="planner-share" aria-expanded={sharing} onClick={() => setSharing((v) => !v)}>
+              {t('routeCard.share')}
+            </button>
+          ) : (
+            <button type="button" className="planner-action main" data-testid="planner-save" onClick={startSaving} disabled={busy}>
+              {t('common.save')}
+            </button>
+          )}
+          <button type="button" className="planner-action" data-testid="planner-gpx" onClick={() => { setDownloaded(true); props.onDownload(); }} disabled={busy || props.downloading}>
+            {t(props.downloading ? 'planner.preparing' : 'sharedRoute.downloadGpx')}
+          </button>
+        </div>
+      )}
+
+      <div className="planner-question">
+      {question === 'share' && saved && (
         <div ref={bringIntoView} className="planner-block">
           <RouteSharePanel route={{ id: saved.id, name: state.name, visibility: saved.visibility }} busy={changingShare} onVisibility={changeVisibility} />
           {props.shareError && <div role="alert" data-testid="planner-share-error" className="planner-note warn planner-block">{props.shareError}</div>}
         </div>
       )}
 
-      {naming && (
+      {question === 'name' && (
         <form
           ref={bringIntoView} className="planner-block" data-testid="planner-save-form"
           onSubmit={(e) => { e.preventDefault(); if (name.trim()) props.onSave(name.trim()); }}
@@ -398,7 +434,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
         </form>
       )}
 
-      {signingIn && (
+      {question === 'login' && (
         <div ref={bringIntoView} className="planner-block" data-testid="planner-login">
           <EmailLoginForm variant="light" redirect={props.loginReturn} intro={
             <p style={{ margin: '0 0 8px' }}>
@@ -421,23 +457,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
           <a href="/me/routes" style={{ color: '#1447e6', fontWeight: 700 }}>{t('planner.myRoutes')}</a>
         </div>
       )}
-
-      {!naming && !signingIn && (
-        <div className="planner-row planner-block">
-          {saved ? (
-            <button type="button" className="planner-action main" data-testid="planner-share" aria-expanded={sharing} onClick={() => setSharing((v) => !v)}>
-              {t('routeCard.share')}
-            </button>
-          ) : (
-            <button type="button" className="planner-action main" data-testid="planner-save" onClick={startSaving} disabled={busy}>
-              {t('common.save')}
-            </button>
-          )}
-          <button type="button" className="planner-action" data-testid="planner-gpx" onClick={() => { setDownloaded(true); props.onDownload(); }} disabled={busy || props.downloading}>
-            {t(props.downloading ? 'planner.preparing' : 'sharedRoute.downloadGpx')}
-          </button>
-        </div>
-      )}
+      </div>
       </div>
       )}
     </section>

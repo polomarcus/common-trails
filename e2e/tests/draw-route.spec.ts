@@ -10,7 +10,8 @@ import { API_URL, BASE_URL, signIn } from '../support/session';
 
 async function tap(page: Page, column: number, row: number) {
   const at = await onScreen(page, column, row);
-  await page.mouse.click(at.x, at.y);
+  // To the nearest pixel: WebKit drops the decimals, up to 56 m when zoomed out, which is another road.
+  await page.mouse.click(Math.round(at.x), Math.round(at.y));
 }
 
 test('drawing a route: proposals on the traces, an edit, the GPX', async ({ page }) => {
@@ -186,6 +187,7 @@ const keyboard = (page: Page, px: number) => page.evaluate((covered) => {
 
 const LAPTOP_VIEW = 'lat=42.94&lon=4.02&zoom=11';
 const PHONE_VIEW = 'lat=42.82&lon=4.04&zoom=10';
+const SIDE_VIEW = 'lat=42.9&lon=3.93&zoom=10';
 
 async function drawTenKm(page: Page, view: string) {
   await openTracer(page, '1', view);
@@ -201,13 +203,15 @@ for (const [screen, size, view] of [
   ['a laptop', { width: 1280, height: 720 }, LAPTOP_VIEW],
   ['a low laptop', { width: 1366, height: 620 }, LAPTOP_VIEW],
   ['a small phone', { width: 375, height: 667 }, PHONE_VIEW],
+  ['the same on its side', { width: 667, height: 375 }, SIDE_VIEW],
 ] as const) {
   test(`closing, saving and sharing are at hand without scrolling: ${screen}`, async ({ page }) => {
     await page.setViewportSize(size);
     await signIn(page);
     await drawTenKm(page, view);
+    await expect(page.locator('[data-testid="planner-climb"]:visible')).toBeVisible(); // the last thing to come in the panel
     await atHand(page, 'planner-close', 'planner-save', 'planner-gpx');
-    expect(await outOfSight(page)).toBe(0);
+    if (size.height > 400) expect(await outOfSight(page)).toBe(0);
 
     await page.getByTestId('planner-save').click();
     await atHand(page, 'planner-close', 'planner-name', 'planner-save-confirm');
@@ -241,4 +245,12 @@ test('on a phone, the keyboard never hides the button it is for', async ({ page 
   await page.getByTestId('email-login-input').focus();
   await keyboard(page, 260);
   await atHand(page, 'planner-close', 'email-login-input', 'email-login-submit');
+  await keyboard(page, 0);
+
+  // The question gives way to the drawing as soon as it goes on: here, the other way around the square.
+  await expect(page.getByTestId('planner-undo')).toBeHidden();
+  await tap(page, 0, 1);
+  await expect(distance(page)).toHaveText(/^1[34]\.\d km$/);
+  await expect(page.getByTestId('planner-undo')).toBeVisible();
+  await expect(page.getByTestId('email-login-submit')).toBeVisible();
 });

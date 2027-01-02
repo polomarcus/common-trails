@@ -15,10 +15,10 @@ export function useKeyboardInset(ref: RefObject<HTMLElement | null>): void {
     let last = 0;
     const update = () => {
       const element = ref.current;
-      const frame = element?.offsetParent?.getBoundingClientRect();
-      if (!element || !frame) return;
+      if (!element) return;
+      const bottom = element.offsetParent?.getBoundingClientRect().bottom ?? window.innerHeight; // none: fixed on the screen
       // Zoomed in with two fingers: the page is cut too, and there is no keyboard.
-      const below = view.scale < 1.05 ? Math.round(frame.bottom - view.offsetTop - view.height) : 0;
+      const below = view.scale < 1.05 ? Math.round(bottom - view.offsetTop - view.height) : 0;
       const covered = below > KEYBOARD_MIN_PX ? below : 0;
       if (covered === last) return;
       last = covered;
