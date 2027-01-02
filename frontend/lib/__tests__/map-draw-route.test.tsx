@@ -108,6 +108,7 @@ import '@/components/planner/RoutePlanner'; // loaded on demand by the page: hav
 import PlannerPanel, { type PlannerPanelProps } from '@/components/planner/PlannerPanel';
 import { PlannerSession } from '@/lib/planner/session';
 import { I18nProvider } from '@/lib/i18n';
+import { ROUTE_COLOR, ROUTE_EDGE_COLOR } from '@/lib/constants';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -225,6 +226,14 @@ describe('drawing a route on /map', () => {
     expect($('planner-distance')!.textContent).toBe('7.2 km');
     await click('planner-undo');
     expect(document.querySelectorAll('[data-testid="planner-point"]')).toHaveLength(1);
+  });
+
+  it('the line being drawn has the colours of an opened itinerary, not those of a heatmap', async () => {
+    await openMap();
+    await click('map-draw-btn');
+    const paint = (id: string) => (fake.layers[id] as unknown as { paint: Record<string, unknown> }).paint['line-color'];
+    expect(paint('planner-line')).toBe(ROUTE_COLOR);
+    expect(paint('planner-casing')).toContain(ROUTE_EDGE_COLOR);
   });
 
   it('a tap while drawing opens nothing else', async () => {

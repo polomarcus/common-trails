@@ -1,3 +1,4 @@
+import { ROUTE_COLOR, ROUTE_EDGE_COLOR } from '@/lib/constants';
 import { loadMaplibre } from '@/lib/maplibre';
 import { isLoop, nearestOn, planPieces, type Plan } from '@/lib/planner/plan';
 import type { LngLat } from '@/lib/planner/types';
@@ -17,7 +18,6 @@ export interface PlannerGestures {
 
 const SOURCE = 'planner';
 const OPTIONS_SOURCE = 'planner-options';
-export const PLANNER_COLOR = '#1447e6';
 const OFF_TRACE_COLOR = '#b45309';
 /** Pixels around the finger that still count as touching the line. */
 const TOUCH_PX = 12;
@@ -87,10 +87,11 @@ export class PlannerMapView {
     const add = (id: string, source: string, paint: object, filter?: unknown[]) => {
       if (!map.getLayer(id)) map.addLayer({ id, type: 'line', source, layout: round, paint, ...(filter ? { filter } : {}) });
     };
-    add('planner-options-casing', OPTIONS_SOURCE, { 'line-color': '#fff', 'line-width': 8, 'line-opacity': 0.9 });
-    add('planner-options-line', OPTIONS_SOURCE, { 'line-color': '#6b7a99', 'line-width': 4.5 });
-    add('planner-casing', SOURCE, { 'line-color': '#fff', 'line-width': 9, 'line-opacity': 0.95 });
-    add('planner-line', SOURCE, { 'line-color': PLANNER_COLOR, 'line-width': 5 }, ['==', ['get', 'onTrace'], true]);
+    add('planner-options-casing', OPTIONS_SOURCE, { 'line-color': '#fff', 'line-width': 6.5, 'line-opacity': 0.7 });
+    add('planner-options-line', OPTIONS_SOURCE, { 'line-color': '#6b7a99', 'line-width': 4 });
+    // Off the traces, brown dashes: they read on white only.
+    add('planner-casing', SOURCE, { 'line-color': ['case', ['get', 'onTrace'], ROUTE_EDGE_COLOR, '#fff'], 'line-width': 9, 'line-opacity': 0.95 });
+    add('planner-line', SOURCE, { 'line-color': ROUTE_COLOR, 'line-width': 5 }, ['==', ['get', 'onTrace'], true]);
     add('planner-off', SOURCE, { 'line-color': OFF_TRACE_COLOR, 'line-width': 4, 'line-dasharray': [1, 2] },
       ['==', ['get', 'onTrace'], false]);
   }
