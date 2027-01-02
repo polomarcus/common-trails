@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SaveState } from '@/components/planner/RoutePlanner';
 import { ReliefProfile, SurfaceBar } from '@/components/planner/RouteProfile';
 import EmailLoginForm from '@/components/EmailLoginForm';
 import RouteSharePanel from '@/components/route/RouteSharePanel';
+import { useKeyboardInset } from '@/hooks/useKeyboardInset';
 import type { OpeningStatus } from '@/hooks/usePlannerSession';
 import type { RouteFactsState } from '@/hooks/useRouteFacts';
 import { bringIntoView } from '@/lib/bring-into-view';
@@ -71,10 +72,18 @@ const ICONS = {
 const STYLE = `
 .planner {
   position: absolute; z-index: 25; left: 12px; top: 12px; width: 340px; box-sizing: border-box;
-  max-height: calc(100% - var(--beta-banner-h, 0px) - 24px); overflow-y: auto; overscroll-behavior: contain;
+  --covered: max(var(--beta-banner-h, 0px), var(--keyboard, 0px)); /* by the banner, or the keyboard over it */
+  max-height: calc(100% - var(--covered) - 24px); overflow: hidden; display: flex; flex-direction: column;
   background: #fff; border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,0.18);
-  padding: 12px 14px; font-size: 13px; color: #1f2937; line-height: 1.4;
+  font-size: 13px; color: #1f2937; line-height: 1.4;
 }
+/* Closing and saving are always on screen: only what is between them scrolls. Where even that
+   is not enough, the foot gives way last. */
+.planner-head { flex: none; padding: 8px 14px 0; }
+.planner-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.planner-body { flex: 0 999999 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; }
+.planner-foot { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; border-top: 1px solid #e5e7eb; }
+.planner input { font-size: 16px !important; } /* below, iOS zooms in and hides the button */
 .planner button { font: inherit; cursor: pointer; }
 .planner button:disabled { cursor: default; opacity: 0.4; }
 .planner button:focus-visible, .planner-point:focus-visible { outline: 3px solid #1447e6; outline-offset: 2px; }
@@ -82,7 +91,7 @@ const STYLE = `
 .planner-block { margin-top: 10px; }
 .planner-chip, .planner-tool, .planner-action, .planner-option {
   border: 1.5px solid #d1d5db; background: #fff; color: #1f2937; border-radius: 8px;
-  min-height: 40px; padding: 4px 8px; flex: 1 1 0; min-width: 0;
+  min-height: 40px; padding: 4px; flex: 1 1 0; min-width: 0;
 }
 .planner-chip[aria-pressed="true"], .planner-option[aria-pressed="true"] { border-color: #1447e6; background: #eef2ff; color: #1447e6; font-weight: 700; }
 .planner-tool { font-size: 11px; line-height: 1.2; padding: 4px 2px; }
@@ -104,15 +113,25 @@ const STYLE = `
 .planner-point-selected { background: radial-gradient(circle, #f59e0b 0 9px, #fff 9.5px 13px, transparent 13.5px); }
 @media (max-width: 640px) {
   .planner {
-    left: 0; right: 0; top: auto; bottom: var(--beta-banner-h, 0px); width: 100%; border-radius: 14px 14px 0 0;
-    max-height: 62%; padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    left: 0; right: 0; top: auto; bottom: var(--covered); width: 100%; border-radius: 14px 14px 0 0;
+    max-height: 62%; padding-bottom: env(safe-area-inset-bottom, 0px);
   }
+  .planner-head { padding: 6px 12px 0; }
+  .planner-body, .planner-foot { padding: 0 12px 8px; }
+  /* A name, an address, a link: one thing at a time, above the keyboard. "Details" brings the rest back. */
+  .planner.answering { max-height: calc(100% - var(--covered) - 8px); }
+  .planner.answering:not(.expanded) .planner-body { display: none; }
   .planner-block { margin-top: 6px; }
   .planner-expand { display: block; }
   /* The map comes first: one line for the figures, in place of the title. */
   .planner.drawn .planner-title, .planner-figures { display: none; }
   .planner-figures-top { display: block; flex: 1; }
   .planner:not(.expanded) .planner-details { display: none; }
+}
+/* A small laptop: the same fold, once there is a route to make room for. */
+@media (min-width: 641px) and (max-height: 719px) {
+  .planner.drawn .planner-expand { display: block; }
+  .planner.drawn:not(.expanded) .planner-details { display: none; }
 }
 `;
 
@@ -130,6 +149,8 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   const [changingShare, setChangingShare] = useState(false);
   useEffect(() => { if (['saved', 'login', 'changed', 'foreign'].includes(save)) setNaming(false); }, [save]);
   const signingIn = save === 'login';
+  const panel = useRef<HTMLElement>(null);
+  useKeyboardInset(panel);
 
   /** As the account has it: what a link shows is then what is on screen. */
   const saved = state.route && !state.dirty ? state.route : null;
@@ -161,8 +182,8 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   );
 
   const header = (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      <h2 className="planner-title" style={{ fontSize: 15, fontWeight: 800, margin: 0, flex: 1, overflowWrap: 'anywhere' }}>
+    <div className="planner-head" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <h2 className="planner-title" title={state.route ? state.name : undefined} style={{ fontSize: 15, fontWeight: 800, margin: 0, flex: 1, overflowWrap: 'anywhere' }}>
         {state.route ? t('planner.titleEdit', { name: state.name }) : t('planner.title')}
       </h2>
       {drawn && <div className="planner-figures-top">{figures}</div>}
@@ -184,9 +205,10 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 
   if (opening !== 'ready') {
     return (
-      <section className="planner" data-testid="planner" aria-label={t('planner.title')}>
+      <section ref={panel} className="planner" data-testid="planner" aria-label={t('planner.title')}>
         <style>{STYLE}</style>
         {header}
+        <div className="planner-body">
         <p role={opening === 'loading' ? 'status' : 'alert'} style={{ margin: '8px 0 0' }}>
           {t(opening === 'loading' ? 'sharedRoute.loading' : opening === 'missing' ? 'sharedRoute.missing' : 'sharedRoute.error')}
         </p>
@@ -195,6 +217,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
             <button type="button" className="planner-action" onClick={props.onRetry}>{t('common.retry')}</button>
           </div>
         )}
+        </div>
       </section>
     );
   }
@@ -231,6 +254,9 @@ export default function PlannerPanel(props: PlannerPanelProps) {
     </button>
   );
 
+  /** A question is open under the drawing: its name, an address, who can see it. */
+  const answering = drawn && (naming || signingIn || (!!saved && sharing));
+
   const startSaving = () => {
     setName(props.suggestedName);
     setNaming(true);
@@ -239,11 +265,13 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 
   return (
     <section
-      className={`planner${expanded ? ' expanded' : ''}${drawn ? ' drawn' : ''}`} data-testid="planner"
+      ref={panel} data-testid="planner"
+      className={`planner${expanded ? ' expanded' : ''}${drawn ? ' drawn' : ''}${answering ? ' answering' : ''}`}
       aria-label={t('planner.title')} aria-busy={busy}
     >
       <style>{STYLE}</style>
       {header}
+      <div className="planner-body" data-testid="planner-body">
       {count === 0 ? sports : <div className="planner-details">{sports}</div>}
 
       {restored && drawn && !busy && !state.canUndo && save === 'idle' && (
@@ -322,35 +350,12 @@ export default function PlannerPanel(props: PlannerPanelProps) {
             style={{ width: 20, height: 20, margin: 0, flexShrink: 0, accentColor: '#1447e6' }}
           />
           <span>
-            <strong>{t('planner.follow')}</strong><br />
-            <span style={{ color: '#4b5563' }}>{t(follow ? 'planner.followOn' : 'planner.followOff')}</span>
+            <strong>{t('planner.follow')}</strong>
+            {/* Explained before the first line; then its name is enough. */}
+            {(!drawn || !follow) && <span style={{ display: 'block', color: '#4b5563' }}>{t(follow ? 'planner.followOn' : 'planner.followOff')}</span>}
           </span>
         </label>
       </div>
-
-      {drawn && !naming && !signingIn && (
-        <div className="planner-row planner-block">
-          {saved ? (
-            <button type="button" className="planner-action main" data-testid="planner-share" aria-expanded={sharing} onClick={() => setSharing((v) => !v)}>
-              {t('routeCard.share')}
-            </button>
-          ) : (
-            <button type="button" className="planner-action main" data-testid="planner-save" onClick={startSaving} disabled={busy}>
-              {t('common.save')}
-            </button>
-          )}
-          <button type="button" className="planner-action" data-testid="planner-gpx" onClick={() => { setDownloaded(true); props.onDownload(); }} disabled={busy || props.downloading}>
-            {t(props.downloading ? 'planner.preparing' : 'sharedRoute.downloadGpx')}
-          </button>
-        </div>
-      )}
-
-      {drawn && saved && sharing && (
-        <div ref={bringIntoView} className="planner-block">
-          <RouteSharePanel route={{ id: saved.id, name: state.name, visibility: saved.visibility }} busy={changingShare} onVisibility={changeVisibility} />
-          {props.shareError && <div role="alert" data-testid="planner-share-error" className="planner-note warn planner-block">{props.shareError}</div>}
-        </div>
-      )}
 
       {drawn && !naming && (
         <button type="button" className={`planner-link${downloaded ? '' : ' planner-details'}`} data-testid="planner-to-device" onClick={props.onHelp}>
@@ -358,7 +363,18 @@ export default function PlannerPanel(props: PlannerPanelProps) {
         </button>
       )}
 
-      {drawn && naming && (
+      </div>
+
+      {drawn && (
+      <div className="planner-foot" data-testid="planner-foot">
+      {saved && sharing && (
+        <div ref={bringIntoView} className="planner-block">
+          <RouteSharePanel route={{ id: saved.id, name: state.name, visibility: saved.visibility }} busy={changingShare} onVisibility={changeVisibility} />
+          {props.shareError && <div role="alert" data-testid="planner-share-error" className="planner-note warn planner-block">{props.shareError}</div>}
+        </div>
+      )}
+
+      {naming && (
         <form
           ref={bringIntoView} className="planner-block" data-testid="planner-save-form"
           onSubmit={(e) => { e.preventDefault(); if (name.trim()) props.onSave(name.trim()); }}
@@ -382,7 +398,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
         </form>
       )}
 
-      {drawn && signingIn && (
+      {signingIn && (
         <div ref={bringIntoView} className="planner-block" data-testid="planner-login">
           <EmailLoginForm variant="light" redirect={props.loginReturn} intro={
             <p style={{ margin: '0 0 8px' }}>
@@ -404,6 +420,25 @@ export default function PlannerPanel(props: PlannerPanelProps) {
           {t('planner.savedNote')}{' '}
           <a href="/me/routes" style={{ color: '#1447e6', fontWeight: 700 }}>{t('planner.myRoutes')}</a>
         </div>
+      )}
+
+      {!naming && !signingIn && (
+        <div className="planner-row planner-block">
+          {saved ? (
+            <button type="button" className="planner-action main" data-testid="planner-share" aria-expanded={sharing} onClick={() => setSharing((v) => !v)}>
+              {t('routeCard.share')}
+            </button>
+          ) : (
+            <button type="button" className="planner-action main" data-testid="planner-save" onClick={startSaving} disabled={busy}>
+              {t('common.save')}
+            </button>
+          )}
+          <button type="button" className="planner-action" data-testid="planner-gpx" onClick={() => { setDownloaded(true); props.onDownload(); }} disabled={busy || props.downloading}>
+            {t(props.downloading ? 'planner.preparing' : 'sharedRoute.downloadGpx')}
+          </button>
+        </div>
+      )}
+      </div>
       )}
     </section>
   );

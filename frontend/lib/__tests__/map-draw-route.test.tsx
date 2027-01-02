@@ -665,6 +665,25 @@ describe('drawing a route on /map', () => {
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
+  it('only what is between the title and the buttons scrolls, whatever is open', async () => {
+    const fixed = (...ids: string[]) => ids.forEach((id) => {
+      expect($(id), id).not.toBeNull();
+      expect($(id)!.closest('[data-testid="planner-body"]'), id).toBeNull();
+    });
+    localStorage.setItem('user_id', 'u-1');
+    await openMap('?tracer=1');
+    fixed('planner-close');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    fixed('planner-close', 'planner-save', 'planner-gpx');
+    await click('planner-save');
+    fixed('planner-close', 'planner-name', 'planner-save-confirm');
+    await click('planner-save-confirm');
+    fixed('planner-close', 'planner-share', 'planner-gpx');
+    await click('planner-share');
+    fixed('planner-close', 'route-share-start', 'planner-gpx');
+  });
+
   it('signing in from the toolbar comes back to the drawing', async () => {
     await openMap('?tracer=1');
     await click('map-import-btn');

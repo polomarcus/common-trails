@@ -157,3 +157,88 @@ test('a route is shared by its link, adapted by a friend, then private again', a
   const gone = await friend.goto(link);
   expect(gone!.status()).toBe(404);
 });
+
+/** Whole on screen, with nothing over it, and nobody had to scroll. */
+async function atHand(page: Page, ...ids: string[]) {
+  for (const id of ids) {
+    const button = page.getByTestId(id);
+    await expect(button, id).toBeInViewport({ ratio: 0.99 });
+    expect(await button.evaluate((el) => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      const floor = window.visualViewport!.offsetTop + window.visualViewport!.height; // the top of the keyboard
+      return top + height <= floor + 1
+        && [top + 3, top + height - 3].every((y) => el.contains(document.elementFromPoint(left + width / 2, y)));
+    }), `${id} is under something`).toBe(true);
+  }
+}
+
+/** How many pixels of the panel one has to scroll for. */
+const outOfSight = (page: Page) => page.getByTestId('planner').evaluate((panel) => [panel, ...panel.querySelectorAll('*')]
+  .filter((el) => el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY))
+  .reduce((px, el) => px + Math.max(0, el.scrollHeight - el.clientHeight - 1), 0));
+
+/** A phone draws its keyboard over the page, and only says so. */
+const keyboard = (page: Page, px: number) => page.evaluate((covered) => {
+  const seen = window.visualViewport!;
+  Object.defineProperty(seen, 'height', { configurable: true, value: window.innerHeight - covered });
+  seen.dispatchEvent(new Event('resize'));
+}, px);
+
+const LAPTOP_VIEW = 'lat=42.94&lon=4.02&zoom=11';
+const PHONE_VIEW = 'lat=42.82&lon=4.04&zoom=10';
+
+async function drawTenKm(page: Page, view: string) {
+  await openTracer(page, '1', view);
+  await page.getByTestId('planner-sport-route').click();
+  await tap(page, 0, 0);
+  await expect(page.getByTestId('planner-point')).toHaveCount(1, { timeout: 20_000 });
+  await tap(page, 5, 0);
+  await expect(distance(page)).toHaveText(/^(9|10)\.\d km$/, { timeout: 20_000 });
+  await expect(page.getByTestId('beta-banner')).toBeVisible();
+}
+
+for (const [screen, size, view] of [
+  ['a laptop', { width: 1280, height: 720 }, LAPTOP_VIEW],
+  ['a low laptop', { width: 1366, height: 620 }, LAPTOP_VIEW],
+  ['a small phone', { width: 375, height: 667 }, PHONE_VIEW],
+] as const) {
+  test(`closing, saving and sharing are at hand without scrolling: ${screen}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await signIn(page);
+    await drawTenKm(page, view);
+    await atHand(page, 'planner-close', 'planner-save', 'planner-gpx');
+    expect(await outOfSight(page)).toBe(0);
+
+    await page.getByTestId('planner-save').click();
+    await atHand(page, 'planner-close', 'planner-name', 'planner-save-confirm');
+    await page.getByTestId('planner-save-confirm').click();
+    await expect(page.getByTestId('planner-saved')).toBeVisible({ timeout: 20_000 });
+    await atHand(page, 'planner-close', 'planner-share', 'planner-gpx');
+    await page.getByTestId('planner-share').click();
+    await atHand(page, 'planner-close', 'route-share-start');
+    await page.getByTestId('route-share-start').click();
+    await atHand(page, 'planner-close', 'route-share-url', 'route-share-copy');
+
+    // Changed again: saving comes back, as near as the first time.
+    await page.getByTestId('planner-share').click();
+    await page.getByTestId('planner-reverse').click();
+    await atHand(page, 'planner-close', 'planner-save', 'planner-gpx');
+  });
+}
+
+test('on a phone, the keyboard never hides the button it is for', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await drawTenKm(page, PHONE_VIEW);
+  await page.setViewportSize({ width: 375, height: 553 }); // what Safari leaves of it, with its own bars
+
+  await page.getByTestId('planner-save').click();
+  await expect(page.getByTestId('planner-name')).toBeFocused();
+  await keyboard(page, 260);
+  await atHand(page, 'planner-close', 'planner-name', 'planner-save-confirm');
+  await keyboard(page, 0);
+  await page.getByTestId('planner-save-confirm').click();
+  await atHand(page, 'planner-close', 'email-login-input', 'email-login-submit');
+  await page.getByTestId('email-login-input').focus();
+  await keyboard(page, 260);
+  await atHand(page, 'planner-close', 'email-login-input', 'email-login-submit');
+});

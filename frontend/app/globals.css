@@ -16,6 +16,13 @@ html, body {
   overflow-x: hidden;
 }
 
+/* The part of the screen that is really visible: on iPhone 100vh also counts what the address
+ * bar of Safari hides, and the buttons at the bottom of the map went under it. */
+.map-page {
+  height: 100vh;
+  height: 100dvh;
+}
+
 a {
   color: #2d6a4f;
   text-decoration: none;

@@ -629,7 +629,7 @@ export default function MapPage() {
   });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+    <div className="map-page" style={{ display: 'flex', flexDirection: 'column' }}>
       {/* CSS keyframes */}
       <style>{`@keyframes profHoverPulse{0%,100%{transform:scale(1);opacity:.4}50%{transform:scale(1.6);opacity:.1}}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.6}}@keyframes shimmer{0%{background-position:-200px 0}100%{background-position:200px 0}}@keyframes spin{to{transform:rotate(360deg)}}`}</style>
 
