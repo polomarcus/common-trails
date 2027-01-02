@@ -82,7 +82,7 @@ const Icon = ({ id, size = 18 }: { id: keyof typeof ICONS; size?: number }) => (
 );
 
 const STYLE = `
-/* Small screens: one sheet, settings then figures then what to do with the route. */
+/* Small screens: one sheet, figures then settings then what to do with the route. */
 .planner {
   position: absolute; z-index: 25; left: 12px; top: 12px; width: 340px; box-sizing: border-box;
   --covered: max(var(--beta-banner-h, 0px), var(--keyboard, 0px)); /* by the banner, or the keyboard over it */
@@ -99,7 +99,6 @@ const STYLE = `
 .planner-title { flex: 1; margin: 0; font-size: 15px; font-weight: 800; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .planner-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 8px; }
 .planner-dock { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid #e5e7eb; }
-.planner-facts { flex: none; padding: 6px 12px 0; }
 .planner-foot { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column-reverse; padding-bottom: 8px; }
 .planner-foot > .planner-row, .planner-foot > .planner-link { flex: none; }
 .planner-foot > .planner-row { padding: 0 12px; }
@@ -134,11 +133,12 @@ const STYLE = `
 .planner .planner-loop { font-weight: 700; }
 .planner-link { background: none; border: none; color: #1447e6; font-weight: 700; padding: 10px 0 2px; width: 100%; text-align: center; }
 .planner-setting { display: flex; gap: 8px; align-items: center; cursor: pointer; }
-.planner-switch { appearance: none; position: relative; width: 36px; height: 20px; margin: 0 0 0 auto; border-radius: 10px; background: #d1d5db; cursor: pointer; flex: none; }
+.planner-switch { appearance: none; position: relative; width: 36px; height: 20px; margin: 0 0 0 auto; border-radius: 10px; background: #6b7280; cursor: pointer; flex: none; }
 .planner-switch::after { content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
 .planner-switch:checked { background: #1447e6; }
 .planner-switch:checked::after { transform: translateX(16px); }
 .planner-switch:focus-visible { outline: 3px solid #1447e6; outline-offset: 2px; }
+@media (forced-colors: active) { .planner-switch { appearance: auto; } .planner-switch::after { content: none; } }
 .planner-profile { display: grid; grid-template-columns: auto 1fr; gap: 0 6px; }
 .planner-profile svg { display: block; width: 100%; height: 36px; border-bottom: 1px solid #d1d5db; }
 .planner-scale { display: flex; flex-direction: column; justify-content: space-between; text-align: right; font-size: 11px; line-height: 1; color: #4b5563; }
@@ -153,8 +153,8 @@ const STYLE = `
 .planner-figures-top strong { flex: 1; }
 .planner-figures-top .planner-climbs { order: 1; flex: 0 0 100%; min-height: 18px; line-height: 18px; }
 .planner.drawn .planner-title { display: none; } /* the map comes first: the figures take its place */
-.planner:not(.expanded) .planner-details, .planner:not(.expanded) .planner-facts { display: none; }
-.planner.answering:not(.expanded) .planner-body { display: none; }
+.planner:not(.expanded) .planner-details, .planner-facts { display: none; }
+.planner.answering:not(.expanded) .planner-body, .planner.answering:not(.expanded) .planner-history, .planner.answering:not(.expanded) .planner-climbs { display: none; }
 .planner.naming .planner-foot > .planner-row, .planner.signing .planner-foot > .planner-row, .planner.naming .planner-to-device { display: none; }
 .planner-point {
   width: 34px; height: 34px; padding: 0; border: none; border-radius: 50%; cursor: grab; touch-action: none;
@@ -178,6 +178,7 @@ const STYLE = `
   .planner .planner-foot { padding-bottom: 6px; }
   .planner .planner-foot > .planner-row { margin-top: 5px; }
   .planner-action { min-height: 40px; }
+  .planner-to-device { padding: 4px 0 0; }
   /* The name and its buttons side by side: with the keyboard, 150 px are left. */
   .planner-name-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 8px; }
   .planner-name-form > label, .planner-name-form > .planner-row { flex: 1 1 200px; }
@@ -188,7 +189,7 @@ const STYLE = `
 }
 /* With room for both: the settings in a small card, and the route along the bottom of the map.
    The bar has its full height from the start: growing later, it would cover the finish. */
-@media (min-width: 641px) and (min-height: 481px) {
+@media (min-width: 901px) and (min-height: 481px), (min-width: 641px) and (min-height: 600px) {
   .map-page { --dock: 110px; }
   .map-page:has(.planner-dock) .maplibregl-ctrl-bottom-right { bottom: calc(var(--beta-banner-h, 0px) + var(--dock)); }
   .planner {
@@ -202,12 +203,14 @@ const STYLE = `
   .planner.drawn .planner-title { display: -webkit-box; }
   .planner.drawn .planner-head { flex-wrap: nowrap; }
   .planner:not(.expanded) .planner-details { display: block; }
+  .planner .planner-details.planner-ground { display: none; } /* in the bar */
   .planner:not(.expanded) .planner-details.planner-setting { display: flex; }
   .planner.answering:not(.expanded) .planner-body { display: block; }
-  .planner:not(.expanded) .planner-facts { display: grid; }
+  .planner.answering:not(.expanded) .planner-history { display: grid; }
+  .planner.answering:not(.expanded) .planner-climbs { display: flex; }
   .planner.naming .planner-foot > .planner-row, .planner.signing .planner-foot > .planner-row { display: flex; }
   .planner.naming .planner-to-device { display: block; }
-  .planner-dock { position: relative; flex: none; min-height: var(--dock); box-sizing: border-box; flex-direction: row; align-items: stretch; gap: 20px; padding: 10px 16px; border: none; box-shadow: 0 -2px 12px rgba(0,0,0,0.14); }
+  .planner-dock { flex: none; min-height: var(--dock); box-sizing: border-box; flex-direction: row; align-items: stretch; gap: 20px; padding: 10px 16px; border: none; box-shadow: 0 -2px 12px rgba(0,0,0,0.14); }
   .planner-facts { flex: 1; min-width: 0; display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 20px; padding: 0; }
   .planner-figures { display: block; align-self: center; }
   .planner-profile svg { height: 56px; }
@@ -215,11 +218,11 @@ const STYLE = `
   .planner-foot > .planner-row { padding: 0; margin-top: 0; }
   .planner-link { padding: 8px 0 0; }
   .planner-question {
-    position: absolute; right: 12px; bottom: calc(100% + 12px); width: 340px; box-sizing: border-box; padding: 4px 14px 14px;
-    max-height: calc(100dvh - var(--covered) - 190px); background: #fff; border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,0.22);
+    position: absolute; right: 12px; bottom: calc(var(--dock) + 12px); box-sizing: border-box; padding: 4px 14px 14px;
+    width: min(340px, 100% - 376px); max-height: calc(100% - var(--dock) - 24px); /* beside the card, under the toolbar */ background: #fff; border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,0.22);
   }
 }
-@media (min-width: 641px) and (max-width: 900px) and (min-height: 481px) {
+@media (min-width: 641px) and (max-width: 900px) and (min-height: 600px) {
   .map-page { --dock: 156px; }
   .planner-facts { grid-template-columns: 1fr; gap: 4px; align-content: start; }
   .planner-foot { flex-basis: 260px; }
@@ -255,6 +258,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   const drawn = plan.legs.length > 0;
 
   /** What is asked under the drawing: its name, an address, who can see it. */
+  if (naming && !drawn) setNaming(false); // or the next drawing would open on the question
   const question = !drawn ? null : naming ? 'name' : signingIn ? 'login' : saved && sharing ? 'share' : null;
   // Alone on a phone, until the rider goes on drawing: what the map then says must show, and stay.
   const [asked, setAsked] = useState({ question: null as typeof question, plan, notice, selected, alone: false });
@@ -289,7 +293,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
   );
 
   const icon = (id: 'undo' | 'redo' | 'clear', onClick: () => void, enabled: boolean): ReactNode => (
-    <button type="button" className="planner-icon" data-testid={`planner-${id}`} aria-label={t(`planner.tool.${id}`)} title={t(`planner.tool.${id}`)} disabled={!enabled} onClick={onClick}>
+    <button type="button" className="planner-icon planner-history" data-testid={`planner-${id}`} aria-label={t(`planner.tool.${id}`)} title={t(`planner.tool.${id}`)} disabled={!enabled} onClick={onClick}>
       <Icon id={id} />
     </button>
   );
@@ -300,7 +304,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
         {state.route ? t('planner.titleEdit', { name: state.name }) : t('planner.title')}
       </h2>
       {drawn && <div className="planner-figures-top">{figures}</div>}
-      {opening === 'ready' && (count > 0 || state.canUndo) && (
+      {opening === 'ready' && (count > 0 || state.canUndo) && !naming && (
         <>
           {icon('undo', props.onUndo, state.canUndo || busy)}
           {icon('redo', props.onRedo, state.canRedo && !busy)}
@@ -392,15 +396,16 @@ export default function PlannerPanel(props: PlannerPanelProps) {
       <div className="planner-card">
       {header}
       <div className="planner-body" data-testid="planner-body">
+      {drawn && <div className="planner-details planner-ground planner-block"><Ground facts={facts.whole} /></div>}
       {count === 0 ? sports : <div className="planner-details">{sports}</div>}
 
       <label className="planner-details planner-setting planner-block">
         <Icon id="follow" size={16} />
         <strong>{t('planner.follow')}</strong>
-        <input type="checkbox" role="switch" className="planner-switch" data-testid="planner-follow" checked={follow} onChange={(e) => props.onFollow(e.target.checked)} />
+        <input type="checkbox" role="switch" className="planner-switch" data-testid="planner-follow" aria-describedby="planner-follow-how" checked={follow} onChange={(e) => props.onFollow(e.target.checked)} />
       </label>
       {/* Explained before the first line; then its name is enough. */}
-      {(!drawn || !follow) && <div className="planner-details" style={{ color: '#4b5563', marginTop: 2 }}>{t(follow ? 'planner.followOn' : 'planner.followOff')}</div>}
+      {(!drawn || !follow) && <div id="planner-follow-how" className="planner-details" style={{ color: '#4b5563', marginTop: 2 }}>{t(follow ? 'planner.followOn' : 'planner.followOff')}</div>}
 
       {restored && drawn && !busy && !state.canUndo && save === 'idle' && (
         <div className="planner-note planner-block" role="status" data-testid="planner-restored">{t('planner.restored')}</div>
@@ -456,7 +461,7 @@ export default function PlannerPanel(props: PlannerPanelProps) {
       {plan.choice && loop && selected < 0 && <div style={{ marginTop: 6, color: '#4b5563' }}>{t('planner.hint.detour')}</div>}
 
       {selected >= 0 && (
-        <div className="planner-row planner-block" data-testid="planner-selected" style={{ alignItems: 'center' }}>
+        <div ref={bringIntoView} className="planner-row planner-block" data-testid="planner-selected" style={{ alignItems: 'center' }}>
           <span style={{ flex: 1 }}>
             {selected === 0 ? t('planner.point.start') : selected === count - 1 ? t('planner.point.end') : t('planner.point.step', { n: selected })}
             {' · '}{t('planner.point.drag')}

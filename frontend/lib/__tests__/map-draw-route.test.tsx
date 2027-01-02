@@ -418,6 +418,22 @@ describe('drawing a route on /map', () => {
     expect($('planner-distance')!.textContent).toBe('6.0 km');
   });
 
+  it('a drawing cleared while its name is asked: the next one does not open on the question', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    await openMap('?tracer=1');
+    await tap(-3000, 0);
+    await tap(3000, 0);
+    await click('planner-save');
+    expect($('planner-name')).not.toBeNull();
+    expect($('planner-clear')).toBeNull(); // one thing at a time
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })); });
+    await calm();
+    expect($('planner-distance')).toBeNull();
+    await tap(3000, 500);
+    expect($('planner-distance')).not.toBeNull();
+    expect($('planner-name')).toBeNull();
+  });
+
   it.each([
     ['in the open', { x: 200, y: 300 }, 0],
     ['under the settings, on the left', { x: 50, y: 300 }, 1],
