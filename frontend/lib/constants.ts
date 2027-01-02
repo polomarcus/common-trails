@@ -23,6 +23,15 @@ export const SPORT_COLORS: Record<string, string> = {
  */
 export const MY_TRACES_COLOR = '#1447e6';
 
+/**
+ * An itinerary on /map, being drawn or opened: yellow with a dark edge (Paul, 2027-01-02).
+ * It lies over both heatmaps, so it must stay far from the community ramp and from every
+ * colour a rider can give to "Ma heatmap" — it had the very blue of the latter until then.
+ * Yellow is unreadable on white: in the panels, text and strokes take the edge's colour.
+ */
+export const ROUTE_COLOR = '#ffd60a';
+export const ROUTE_EDGE_COLOR = '#1f2937';
+
 /** Canonical sport → emoji icon mapping. */
 export const SPORT_ICONS: Record<string, string> = {
   road: '🚴',

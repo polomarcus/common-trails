@@ -130,3 +130,5 @@ Règles de l'éditeur, réseau de chemins, API : skill
 - DFCI : rouge `#cc0000` + blanc
 - Heatmap commune : rampe rose clair → prune (`#f5b3cf` → `#5c0a33`)
 - Ma heatmap : bleu `#1447e6`
+- Itinéraire (en cours de tracé, ou ouvert sur la carte) : jaune `#ffd60a` à bord foncé
+  `#1f2937` (`ROUTE_COLOR`, `frontend/lib/constants.ts`), loin des deux heatmaps

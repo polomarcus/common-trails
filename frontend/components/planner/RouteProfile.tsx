@@ -1,5 +1,6 @@
 'use client';
 
+import { ROUTE_COLOR, ROUTE_EDGE_COLOR } from '@/lib/constants';
 import { useT } from '@/lib/i18n';
 import type { ElevationResult } from '@/lib/planner/elevation';
 import type { SurfaceKind, SurfaceResult } from '@/lib/planner/surface';
@@ -31,8 +32,8 @@ export function ReliefProfile({ relief }: { relief: ElevationResult }) {
       >
         {runs.filter((run) => run.length > 1).map((run, i) => (
           <g key={i}>
-            <path d={`M${run[0].split(' ')[0]} ${H}L${run.join('L')}L${run[run.length - 1].split(' ')[0]} ${H}Z`} fill="#dbe4ff" />
-            <path d={`M${run.join('L')}`} fill="none" stroke="#1447e6" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+            <path d={`M${run[0].split(' ')[0]} ${H}L${run.join('L')}L${run[run.length - 1].split(' ')[0]} ${H}Z`} fill={ROUTE_COLOR} />
+            <path d={`M${run.join('L')}`} fill="none" stroke={ROUTE_EDGE_COLOR} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
           </g>
         ))}
       </svg>

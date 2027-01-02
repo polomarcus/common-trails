@@ -13,7 +13,8 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { addMapSourcesAndLayers } from '@/lib/init-map-layers';
-import { MY_TRACES_COLOR, SPORT_COLORS } from '@/lib/constants';
+import { MY_TRACES_COLOR, ROUTE_COLOR, ROUTE_EDGE_COLOR, SPORT_COLORS } from '@/lib/constants';
+import { MY_COLOR_CHOICES } from '@/lib/heatmap-appearance';
 import { HEAT_RAMP_STOPS, LINE_BLUR_RAMP, LINE_CRISP_MINZOOM } from '@/lib/community-heatmap-layers';
 import { DFCI_MIN_ZOOM } from '@/lib/routing-style';
 
@@ -45,6 +46,19 @@ function installBrowserGlobals() {
   g.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
   g.window = { devicePixelRatio: 1, location: { origin: 'http://localhost:3787' } };
   g.fetch = () => Promise.reject(new Error('offline in tests'));
+}
+
+/** How far apart two colours look (CIE76): under 20, a thin line of one passes for the other. */
+function lookApart(a: string, b: string): number {
+  const lab = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    const [x, y, z] = [(0.4124 * r + 0.3576 * g + 0.1805 * bl) / 0.9505, 0.2126 * r + 0.7152 * g + 0.0722 * bl, (0.0193 * r + 0.1192 * g + 0.9505 * bl) / 1.089]
+      .map((t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116));
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  };
+  const [p, q] = [lab(a), lab(b)];
+  return Math.hypot(...p.map((v, i) => v - q[i]));
 }
 
 const USER_TRACE_LAYERS = ['user-activities-glow', 'user-activities-line', 'user-activities-hit'];
@@ -80,6 +94,17 @@ describe('/map — "Ma heatmap" layers vs the community heatmap', () => {
     const ramp = HEAT_RAMP_STOPS.map(([, c]) => c.toLowerCase());
     expect(ramp).not.toContain(MY_TRACES_COLOR.toLowerCase());
     expect(Object.values(SPORT_COLORS).map((c) => c.toLowerCase())).not.toContain(MY_TRACES_COLOR.toLowerCase());
+  });
+
+  it('an itinerary looks like neither heatmap, whatever colour the rider gave to theirs', () => {
+    for (const color of [...MY_COLOR_CHOICES, ...HEAT_RAMP_STOPS.map(([, c]) => c)]) {
+      expect(lookApart(ROUTE_COLOR, color), color).toBeGreaterThan(60);
+    }
+    const m = makeMap();
+    addMapSourcesAndLayers(m);
+    const color = (id: string) => m.layers.find((l) => l.id === id)!.paint!['line-color'];
+    expect(color('viewed-route-line')).toBe(ROUTE_COLOR); // not the sport's: on the road, it is a blue
+    expect(color('viewed-route-inner-casing')).toBe(ROUTE_EDGE_COLOR);
   });
 
   it('adds every user-trace layer AFTER every community layer (drawn on top)', () => {

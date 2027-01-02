@@ -330,7 +330,7 @@ export function useMapLayerSync(params: {
         ? [{
             type: 'Feature',
             geometry: activityDisplayGeometry(viewedRoute), // broken at its gaps, like a ride
-            properties: { color: SPORT_COLORS[viewedRoute.sport] ?? '#2d6a4f' },
+            properties: {},
           }]
         : [],
     });
