@@ -12,7 +12,7 @@ import { readFileSync } from 'fs';
 import path from 'path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { addMapSourcesAndLayers } from '@/lib/init-map-layers';
-import { applyUserTraceOpacity } from '@/lib/user-traces-layers';
+import { applyUserTraceOpacity, filterUserTraces } from '@/lib/user-traces-layers';
 import { lineParts, activityDisplayGeometry } from '@/lib/map-utils';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -174,5 +174,23 @@ describe('MultiLineString traces (API breaks at GPS gaps)', () => {
       .toEqual({ type: 'MultiLineString', coordinates: [a, b] });
     expect(activityDisplayGeometry({ coords: a }))
       .toEqual({ type: 'LineString', coordinates: a });
+  });
+});
+
+describe('filterUserTraces', () => {
+  const filterFor = (what: { deleted: string[]; sport: string }) => {
+    const filters: Record<string, unknown> = {};
+    filterUserTraces({ getLayer: () => true, setFilter: (id: string, f: unknown) => { filters[id] = f; } }, what);
+    expect(Object.keys(filters)).toHaveLength(3); // glow, line, hit area
+    return filters['user-activities-line'];
+  };
+
+  it('hides the deleted ones and the other sports, one without undoing the other', () => {
+    const gone = ['!', ['in', ['get', 'id'], ['literal', ['a-1']]]];
+    const road = ['in', ['get', 'sport'], ['literal', ['road']]];
+    expect(filterFor({ deleted: [], sport: 'all' })).toBeNull();
+    expect(filterFor({ deleted: ['a-1'], sport: 'all' })).toEqual(gone);
+    expect(filterFor({ deleted: [], sport: 'road' })).toEqual(road);
+    expect(filterFor({ deleted: ['a-1'], sport: 'road' })).toEqual(['all', gone, road]);
   });
 });

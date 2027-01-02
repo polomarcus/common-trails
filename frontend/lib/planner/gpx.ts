@@ -1,6 +1,8 @@
-import type { PlannerSport } from '@/lib/planner/types';
+import { savedSportOf, type Ride, type SavedSport } from '@/lib/planner/sports';
 
-const TYPE: Record<PlannerSport, string> = { route: 'cycling', offroad: 'gravel_cycling', running: 'running' };
+const TYPE: Record<SavedSport, string> = {
+  road: 'cycling', gravel: 'gravel_cycling', mtb: 'mountain_biking', offroad: 'gravel_cycling', running: 'running',
+};
 
 const escapeXml = (text: string) => text
   // Characters XML 1.0 has no way to write: a file with one cannot be opened.
@@ -9,7 +11,7 @@ const escapeXml = (text: string) => text
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** The drawing as a GPX track. `coords`: [lon, lat] or [lon, lat, altitude]. */
-export function planToGpx(name: string, sport: PlannerSport, coords: number[][]): string {
+export function planToGpx(name: string, ride: Ride, coords: number[][]): string {
   const points = coords.map(([lon, lat, ele]) => (
     `      <trkpt lat="${lat}" lon="${lon}">${ele === undefined ? '' : `<ele>${ele}</ele>`}</trkpt>`));
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -17,7 +19,7 @@ export function planToGpx(name: string, sport: PlannerSport, coords: number[][])
   <metadata><name>${escapeXml(name)}</name></metadata>
   <trk>
     <name>${escapeXml(name)}</name>
-    <type>${TYPE[sport]}</type>
+    <type>${TYPE[savedSportOf(ride)]}</type>
     <trkseg>
 ${points.join('\n')}
     </trkseg>

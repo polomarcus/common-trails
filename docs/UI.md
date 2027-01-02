@@ -72,11 +72,15 @@ affichés.
 ### Tracer (`/map?tracer=1`)
 
 On touche un départ et une arrivée : jusqu'à trois propositions, faites seulement de
-chemins déjà parcourus dans le sport choisi (Route, Gravel / VTT, Course). Là où personne
-n'est passé, une ligne droite en pointillés. Tout se calcule dans le navigateur, à partir
+chemins déjà parcourus dans le sport choisi. Là où personne n'est passé, une ligne droite en
+pointillés. Tout se calcule dans le navigateur, à partir
 du réseau de chemins publié avec la heatmap ; sans ce fichier, le bouton « Tracer »
 n'apparaît pas.
 
+- Quatre sports : Route, Gravel, VTT, Course à pied. Seuls Gravel et VTT se cochent ensemble.
+  La heatmap commune et « Ma heatmap » ne montrent que les sports cochés ; une sortie off-road
+  sans précision reste visible avec Gravel comme avec VTT. Le tracé, lui, suit les mêmes
+  chemins pour les deux : le réseau ne les distingue pas.
 - Déplacer, ajouter ou retirer un point ne redessine que les environs. Annuler, rétablir,
   boucle, inverser, effacer.
 - Dénivelé et profil (IGN), type de sol (OpenStreetMap), GPX et aide à l'envoi vers une

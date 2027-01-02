@@ -6,6 +6,9 @@ export type LngLat = [number, number];
 /** Families of sports that share the same paths (see `SPORT_GROUP` in the build). */
 export type PlannerSport = 'route' | 'offroad' | 'running';
 
+/** Off-road, on which bike (see `sports.ts`). */
+export type Bikes = 'gravel' | 'mtb' | 'both';
+
 export const metresBetween = (a: LngLat, b: LngLat) => computeDistance(a[0], a[1], b[0], b[1]);
 
 /** The way between two points of the plan. */

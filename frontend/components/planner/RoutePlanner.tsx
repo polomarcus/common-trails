@@ -14,7 +14,8 @@ import { isLoop, lineMetres, planLine } from '@/lib/planner/plan';
 import { factsWithin, type LineFacts } from '@/lib/planner/route-facts';
 import { MAX_NAME, saveRoute, withAltitudes, type SaveResult } from '@/lib/planner/saved-routes';
 import { drawingKey } from '@/lib/planner/session';
-import type { LngLat, PlannerSport } from '@/lib/planner/types';
+import { heatmapSportOf } from '@/lib/planner/sports';
+import type { LngLat } from '@/lib/planner/types';
 
 /** `login`: an account is needed; the drawing stays on screen and in this browser. */
 export type SaveState = 'idle' | 'saving' | SaveResult['status'];
@@ -36,14 +37,12 @@ interface RoutePlannerProps {
 const RELIEF_WAIT_MS = 12_000;
 const SURFACE_WAIT_MS = 4_000;
 
-const HEATMAP_SPORT: Record<PlannerSport, string> = { route: 'road', offroad: 'offroad', running: 'running' };
-
 /** The "Tracer" mode of the map: draw a route by following the community's traces. */
 export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onAddress, onSport }: RoutePlannerProps) {
   const { t } = useI18n();
   const { session, state, opening, restored, keep, attach, retry } = usePlannerSession(
     routeId, (name) => t('planner.copyName', { name }));
-  const { plan, sport } = state;
+  const { plan } = state;
   const [selected, setSelected] = useState<number | null>(null);
   const [save, setSave] = useState<SaveState>('idle');
   const [shareError, setShareError] = useState<string | null>(null);
@@ -53,7 +52,8 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onAdd
   const view = useRef<PlannerMapView | null>(null);
 
   // The heatmap shows the traces that the drawing can follow.
-  useEffect(() => { onSport(HEATMAP_SPORT[sport]); }, [sport, onSport]);
+  const shown = heatmapSportOf(state);
+  useEffect(() => { onSport(shown); }, [shown, onSport]);
 
   const address = drawingKey(state) ?? '1';
   useEffect(() => { if (opening === 'ready') onAddress(address); }, [opening, address, onAddress]);
@@ -138,7 +138,7 @@ export default function RoutePlanner({ map, routeId, onClose, onViewTaken, onAdd
     const line = planLine(plan);
     setDownloading(true);
     const { relief } = await factsNow(line).finally(() => setDownloading(false));
-    const file = new Blob([planToGpx(suggestedName, sport, withAltitudes(line, relief?.elevations ?? null))], { type: 'application/gpx+xml' });
+    const file = new Blob([planToGpx(suggestedName, state, withAltitudes(line, relief?.elevations ?? null))], { type: 'application/gpx+xml' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(file);
     link.download = gpxFileName(suggestedName);

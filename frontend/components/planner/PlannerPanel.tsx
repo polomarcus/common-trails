@@ -16,6 +16,7 @@ import { isLoop, lineMetres, offTraceMetres, planLine } from '@/lib/planner/plan
 import type { LineFacts } from '@/lib/planner/route-facts';
 import { MAX_NAME } from '@/lib/planner/saved-routes';
 import type { SessionState } from '@/lib/planner/session';
+import { PILLS, isTicked, tapPill, type Ride } from '@/lib/planner/sports';
 import type { PlannerSport } from '@/lib/planner/types';
 
 export interface PlannerPanelProps {
@@ -30,7 +31,7 @@ export interface PlannerPanelProps {
   save: SaveState;
   onRetry: () => void;
   onClose: () => void;
-  onSport: (sport: PlannerSport) => void;
+  onSport: (ride: Ride) => void;
   onFollow: (follow: boolean) => void;
   onPick: (option: number) => void;
   /** The last leg again, in another sport. */
@@ -56,7 +57,6 @@ export interface PlannerPanelProps {
   onVisibility: (visibility: Visibility) => Promise<boolean>;
 }
 
-const SPORTS: PlannerSport[] = ['route', 'offroad', 'running'];
 /** Its riders go nearly everywhere the others do, and further. */
 const WIDEST: PlannerSport = 'offroad';
 
@@ -99,6 +99,7 @@ const STYLE = `
   min-height: 40px; padding: 4px; flex: 1 1 0; min-width: 0;
 }
 .planner-chip[aria-pressed="true"], .planner-option[aria-pressed="true"] { border-color: #1447e6; background: #eef2ff; color: #1447e6; font-weight: 700; }
+.planner .planner-chip { line-height: 1.2; } /* « Course à pied » takes two lines */
 .planner-tool { font-size: 11px; line-height: 1.2; padding: 4px 2px; }
 .planner-tool svg { display: block; margin: 0 auto 2px; }
 .planner-action { font-weight: 700; border-color: #1a4731; color: #1a4731; min-height: 44px; }
@@ -256,12 +257,14 @@ export default function PlannerPanel(props: PlannerPanelProps) {
 
   const sports = (
     <div className="planner-row planner-block" role="group" aria-label={t('planner.sport')}>
-      {SPORTS.map((value) => (
+      {PILLS.map((pill) => (
         <button
-          key={value} type="button" className="planner-chip" data-testid={`planner-sport-${value}`}
-          aria-pressed={sport === value} onClick={() => props.onSport(value)}
+          key={pill} type="button" className="planner-chip" data-testid={`planner-sport-${pill}`}
+          aria-pressed={isTicked(state, pill)} onClick={() => props.onSport(tapPill(state, pill))}
         >
-          {t(`planner.sport.${value}`)}
+          {/* A tick where two can go together: a second tap takes it off. */}
+          {(pill === 'gravel' || pill === 'mtb') && isTicked(state, pill) && <span aria-hidden="true">✓ </span>}
+          {t(`planner.sport.${pill}`)}
         </button>
       ))}
     </div>

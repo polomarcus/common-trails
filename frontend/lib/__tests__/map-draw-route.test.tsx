@@ -288,7 +288,7 @@ describe('drawing a route on /map', () => {
     await click('planner-redo-offroad');
     expect($('planner-distance')!.textContent).toBe('4.0 km');
     expect($('planner-notice-long-way')).toBeNull();
-    expect($('planner-sport-offroad')!.getAttribute('aria-pressed')).toBe('true');
+    for (const bike of ['gravel', 'mtb']) expect($(`planner-sport-${bike}`)!.getAttribute('aria-pressed')).toBe('true');
     expect($('planner-now-in')!.textContent).toContain('Gravel / VTT'); // the next points too
     await tap(3000, 0);
     expect($('planner-now-in')).toBeNull(); // said once
@@ -298,7 +298,7 @@ describe('drawing a route on /map', () => {
     expect($('planner-sport-route')!.getAttribute('aria-pressed')).toBe('true');
     // Off-road, there is no wider sport to try.
     await click('planner-clear');
-    await click('planner-sport-offroad');
+    await click('planner-sport-gravel');
     await tap(0, 0);
     await tap(0, 1800);
     expect($('planner-notice-no-trace')).not.toBeNull();
@@ -350,7 +350,7 @@ describe('drawing a route on /map', () => {
     await openMap('?tracer=1');
     await click('planner-sport-running');
     expect($('planner-notice-other-sport')).toBeNull();
-    await click('planner-sport-offroad');
+    await click('planner-sport-gravel');
     await tap(-3000, 0);
     await tap(3000, 0);
     const line = drawn();
@@ -487,6 +487,24 @@ describe('drawing a route on /map', () => {
     expect((await heatmap()).checked).toBe(false);
   });
 
+  it('both heatmaps show the sports that are ticked, and everything again after', async () => {
+    localStorage.setItem('user_id', 'u-1');
+    await openMap('?tracer=1');
+    const shown = () => ['community-trails-line', 'user-activities-line'].map((id) => {
+      const filter = fake.shown[id]?.filter as [string, unknown, [string, string[]]] | null | undefined;
+      return filter ? filter[2][1] : 'all';
+    });
+    expect(shown()).toEqual([['mtb', 'offroad', 'gravel'], ['mtb', 'offroad', 'gravel']]);
+    await click('planner-sport-mtb'); // ticked at first: a tap takes it off
+    expect(shown()).toEqual([['gravel', 'offroad'], ['gravel', 'offroad']]);
+    await click('planner-sport-route');
+    expect(shown()).toEqual([['road'], ['road']]);
+    await click('planner-sport-mtb');
+    expect(shown()).toEqual([['mtb', 'offroad'], ['mtb', 'offroad']]);
+    await click('planner-close');
+    expect(shown()).toEqual(['all', 'all']);
+  });
+
   it('never leaves for the home area once a point is placed', async () => {
     localStorage.setItem('user_id', 'u-1');
     let answer = () => {};
@@ -535,7 +553,7 @@ describe('drawing a route on /map', () => {
     await click('planner-follow');
     window.dispatchEvent(new Event('pagehide'));
     const { content } = JSON.parse(localStorage.getItem('cc_planner:new')!);
-    expect(Object.keys(content).sort()).toEqual(['copiedFrom', 'dirty', 'name', 'plan', 'route', 'sport']);
+    expect(Object.keys(content).sort()).toEqual(['bikes', 'copiedFrom', 'dirty', 'name', 'plan', 'route', 'sport']);
   });
 
   it('a tab left open never brings back a drawing that another tab has saved', async () => {
@@ -593,7 +611,7 @@ describe('drawing a route on /map', () => {
     await click('planner-save');
     await click('planner-save-confirm');
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ method: 'POST', body: { name: 'Itinéraire de 6 km', visibility: 'private', sport: 'gravel', distance_m: expect.closeTo(6000, -2) } });
+    expect(sent[0]).toMatchObject({ method: 'POST', body: { name: 'Itinéraire de 6 km', visibility: 'private', sport: 'offroad', distance_m: expect.closeTo(6000, -2) } });
     expect(JSON.parse(sent[0].body.waypoints_json)).toHaveLength(2);
     expect($('planner-saved')).not.toBeNull();
     expect(window.location.search).toContain('tracer=r-new');
@@ -851,6 +869,25 @@ describe('opening a saved route', () => {
     // Left to the server, which keeps them: they may have changed in another tab.
     expect(sent[0].body).not.toHaveProperty('visibility');
     expect(sent[0].body).not.toHaveProperty('description');
+  });
+
+  it('opens on the bike it was saved for, even from a drawing kept before the two were told apart', async () => {
+    const ticked = () => ['route', 'gravel', 'mtb', 'running'].filter((pill) => $(`planner-sport-${pill}`)!.getAttribute('aria-pressed') === 'true');
+    routes['r-1'] = saved('u-1');
+    await openMap('?tracer=r-1');
+    expect(ticked()).toEqual(['mtb']);
+    await click('planner-reverse');
+    await leave();
+    const kept = JSON.parse(localStorage.getItem('cc_planner:r-1')!);
+    delete kept.content.bikes;
+    localStorage.setItem('cc_planner:r-1', JSON.stringify(kept));
+    await openMap('?tracer=r-1');
+    expect($('planner-restored')).not.toBeNull();
+    expect(ticked()).toEqual(['mtb']);
+    await click('planner-sport-gravel'); // and now for both
+    await click('planner-save');
+    await click('planner-save-confirm');
+    expect(sent[0]).toMatchObject({ method: 'PUT', body: { sport: 'offroad' } });
   });
 
   it('mine, with changes kept in this browser: renamed and shared since, it says so', async () => {

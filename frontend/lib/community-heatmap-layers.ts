@@ -334,15 +334,18 @@ export function communityTrailsLineLayerSpec(opts: CommunityLayerOptions = {}) {
  * - `'offroad'` → expands to mtb + offroad + gravel, mirroring the backend
  *   SSOT `app/config.py::expand_sport` (offroad has no dedicated heat edges
  *   for most data — see reference_offroad_no_heat_edges).
+ * - `'gravel+offroad'` → those two (the route planner, where a ride that says
+ *   neither gravel nor mtb goes with each of them).
  */
 export function communityHeatSportFilter(sport: string): Expr | null {
   if (sport === 'all') return null;
-  const sports = sport === 'offroad' ? ['mtb', 'offroad', 'gravel'] : [sport];
+  const sports = sport === 'offroad' ? ['mtb', 'offroad', 'gravel'] : sport.split('+');
   return ['in', ['get', 'sport'], ['literal', sports]];
 }
 
 /** Layer ids the sport chip filters: the crisp line + the invisible click-hit
- *  layer (both over `trails`, whose features carry `sport`). */
+ *  layer (both over `trails`, whose features carry `sport`). The arrows have a
+ *  rule of their own to keep: see `applyCommunityHeatSportFilter`. */
 export const COMMUNITY_TRAILS_SPORT_FILTERED_LAYERS = [
   COMMUNITY_TRAILS_LINE_LAYER,
   'community-trails-hit',
@@ -362,6 +365,10 @@ export function applyCommunityHeatSportFilter(map: any, sport: string): void {
   const filter = communityHeatSportFilter(sport);
   for (const id of COMMUNITY_TRAILS_SPORT_FILTERED_LAYERS) {
     if (map?.getLayer?.(id)) map.setFilter(id, filter);
+  }
+  // The arrows say which way a trail is ridden: they go with its line.
+  if (map?.getLayer?.(COMMUNITY_TRAILS_ARROW_LAYER)) {
+    map.setFilter(COMMUNITY_TRAILS_ARROW_LAYER, [...communityDirectionArrowFilter(), ...(filter ? [filter] : [])]);
   }
 }
 

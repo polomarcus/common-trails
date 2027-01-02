@@ -94,7 +94,7 @@ export function useMapLayerSync(params: {
       }
       if (m.getLayer('community-trails-arrows')) m.setLayoutProperty('community-trails-arrows', 'visibility', 'visible');
       if (m.getLayer('community-trails-hit')) m.setLayoutProperty('community-trails-hit', 'visibility', 'visible');
-      // Sport chip → filter the line + hit layers (both carry `sport`).
+      // Sport chip → filter the line, hit and arrow layers (all carry `sport`).
       // /map only updated `heatmapSport` state before; without this the chips
       // never reached the map (home filtered inline in app/page.tsx). SSOT helper.
       applyCommunityHeatSportFilter(m, heatmapSport);

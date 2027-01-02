@@ -59,7 +59,7 @@ describe('edits', () => {
   it('the last leg drawn again in another sport: one undo brings back the leg and the sport', async () => {
     const { ask, settle } = slowEngine();
     const session = new PlannerSession(ask);
-    session.setSport('route');
+    session.setSport({ sport: 'route', bikes: 'both' });
     void session.append(at(0, 0), 60);
     void session.append(at(0, 500), 60);
     await settle();
@@ -78,6 +78,22 @@ describe('edits', () => {
     session.undo(); // the steps before it are not touched
     expect(norths(session)).toEqual([0]);
     expect(session.getState().sport).toBe('route');
+  });
+
+  it('back off-road, the bikes are still the ones that were ticked', async () => {
+    const { ask, settle } = slowEngine();
+    const session = new PlannerSession(ask);
+    session.setSport({ sport: 'offroad', bikes: 'mtb' });
+    session.setSport({ sport: 'route', bikes: 'mtb' });
+    void session.append(at(0, 0), 60);
+    void session.append(at(0, 500), 60);
+    await settle();
+    void session.redoLastIn('offroad');
+    await settle();
+    expect(session.getState()).toMatchObject({ sport: 'offroad', bikes: 'mtb' });
+    session.undo();
+    session.redo();
+    expect(session.getState()).toMatchObject({ sport: 'offroad', bikes: 'mtb' });
   });
 
   it('undo and redo go through every step, and clearing can be undone', async () => {
@@ -181,15 +197,15 @@ describe('edits', () => {
   it('another sport is a change to save, but not on an empty map', async () => {
     const { ask, settle } = slowEngine();
     const session = new PlannerSession(ask);
-    session.setSport('running');
+    session.setSport({ sport: 'running', bikes: 'both' });
     expect(session.getState().dirty).toBe(false);
     void session.append(at(0, 0), 60);
     void session.append(at(0, 500), 60);
     await settle();
     session.markSaved(ROUTE, session.getState().plan);
-    session.setSport('running');
+    session.setSport({ sport: 'running', bikes: 'both' });
     expect(session.getState().dirty).toBe(false);
-    session.setSport('route');
+    session.setSport({ sport: 'route', bikes: 'both' });
     expect(session.getState().dirty).toBe(true);
   });
 
@@ -240,7 +256,7 @@ describe('the draft', () => {
 
 describe('the GPX', () => {
   it('is valid whatever the name, with the altitudes when they are known', () => {
-    const gpx = planToGpx('Garrigue & <vignes> "\u0007"', 'running', [[3, 43, 12.5], [3.1, 43.1]]);
+    const gpx = planToGpx('Garrigue & <vignes> "\u0007"', { sport: 'running', bikes: 'both' }, [[3, 43, 12.5], [3.1, 43.1]]);
     const doc = new DOMParser().parseFromString(gpx, 'application/xml');
     expect(doc.querySelector('parsererror')).toBeNull();
     expect(doc.querySelector('trk > name')!.textContent).toBe('Garrigue & <vignes> ""');

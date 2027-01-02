@@ -6,7 +6,7 @@ import dynamic from 'next/dynamic';
 import { API_URL } from '@/lib/api-client';
 import { getToken } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
-import { hideUserTraces } from '@/lib/activity-delete';
+import { filterUserTraces } from '@/lib/user-traces-layers';
 import { buildFilesConsentFields } from '@/lib/strava-archive-consent';
 import { addMapSourcesAndLayers, wireMapEventHandlers } from '@/lib/init-map-layers';
 import { trace as perfTrace } from '@/lib/perf-trace';
@@ -376,9 +376,19 @@ export default function MapPage() {
   // Kept for the whole visit: a list or a tile file read just before a deletion
   // still holds the trace, and must not bring it back (see loadActivities).
   const deletedIdsRef = useRef<string[]>([]);
+  // While a route is drawn, "Ma heatmap" follows its sport, like the community's.
+  const mySport = tracer === null ? 'all' : heatmapSport;
+  const mySportRef = useRef(mySport);
+  const filterMyTraces = useCallback((map: unknown) => {
+    filterUserTraces(map, { deleted: deletedIdsRef.current, sport: mySportRef.current });
+  }, []);
+  useEffect(() => {
+    mySportRef.current = mySport;
+    filterMyTraces(mapInstance);
+  }, [mySport, mapInstance, filterMyTraces]);
   const handleActivityDeleted = useCallback((activityId: string) => {
     deletedIdsRef.current = [...deletedIdsRef.current, activityId];
-    hideUserTraces(mapInstanceRef.current, deletedIdsRef.current);
+    filterMyTraces(mapInstanceRef.current);
     const gone = activitiesRef.current.find((a) => a.id === activityId);
     setActivities((prev) => prev.filter((a) => a.id !== activityId));
     // At the cap, older traces are still missing: keep « 5000 most recent shown ».
@@ -466,7 +476,7 @@ export default function MapPage() {
         userActivitiesGeojsonRef.current = null;
         setUserActivitiesSource(m, getHeatmapAppearance().myColor, file.tilesSourceUrl);
         setActivities(items);
-        hideUserTraces(m, deletedIdsRef.current);
+        filterMyTraces(m);
         const actParam = new URLSearchParams(window.location.search).get('activity');
         if (actParam) {
           const target = items.find((a) => a.id === actParam);
@@ -530,7 +540,7 @@ export default function MapPage() {
         };
       }).filter(notDeleted);
       setActivities(items);
-      hideUserTraces(m, deletedIdsRef.current);
+      filterMyTraces(m);
 
       // If ?activity=<id> is in the URL, select and fly to that activity
       const actParam = new URLSearchParams(window.location.search).get('activity');

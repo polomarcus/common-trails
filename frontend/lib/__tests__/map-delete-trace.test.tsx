@@ -272,7 +272,7 @@ describe('/map — deleting one of my traces', () => {
     await click('activity-delete');
     await click('activity-delete-yes');
     expect($('activity-delete-error')!.textContent).toContain('Réessaie');
-    expect(fake.filters['user-activities-line']).toBeUndefined();
+    expect(fake.filters['user-activities-line'] ?? null).toBeNull();
     expect($('activity-deleted')).toBeNull();
     expect($('activity-delete-confirm')!.contains(document.activeElement)).toBe(true);
     answer = () => new Response(null, { status: 204 });

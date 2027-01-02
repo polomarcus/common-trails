@@ -4,16 +4,10 @@ import { lineParts } from '@/lib/map-utils';
 import { lineMetres, planFromLine, planLine, type Plan } from '@/lib/planner/plan';
 import type { LineFacts } from '@/lib/planner/route-facts';
 import type { SavedRoute, SessionContent } from '@/lib/planner/session';
-import type { LngLat, PlannerSport } from '@/lib/planner/types';
+import { rideOf, savedSportOf } from '@/lib/planner/sports';
+import type { LngLat } from '@/lib/planner/types';
 
 // The drawing as a route of the rider's account.
-
-/** The sport stored for a new route. `gravel`: the API has no "off-road" to choose. */
-const SPORT_TO_SAVE: Record<PlannerSport, string> = { route: 'road', offroad: 'gravel', running: 'running' };
-
-export function plannerSportOf(sport: string): PlannerSport {
-  return sport === 'road' ? 'route' : sport === 'running' ? 'running' : 'offroad';
-}
 
 /** Longest name taken. */
 export const MAX_NAME = 200;
@@ -41,7 +35,7 @@ export async function loadRouteToEdit(id: string, copyName: (name: string) => st
       status: 'ready',
       content: {
         plan: planFromLine(line, points),
-        sport: plannerSportOf(data.sport),
+        ...rideOf(data.sport),
         name: mine ? data.name : copyName(data.name).slice(0, MAX_NAME),
         route: mine ? savedRoute(data) : null,
         copiedFrom: mine ? null : data.id,
@@ -61,11 +55,10 @@ export type SaveResult =
 
 /** Creates the route, or replaces the one being edited. */
 export async function saveRoute(content: SessionContent, { relief, surface }: LineFacts): Promise<SaveResult> {
-  const { plan, sport, name, route, copiedFrom } = content;
+  const { plan, name, route, copiedFrom } = content;
   const body = {
     name,
-    // A finer sport chosen before (mountain bike…) stays, unless the family changed.
-    sport: route && plannerSportOf(route.sport) === sport ? route.sport : SPORT_TO_SAVE[sport],
+    sport: savedSportOf(content),
     // Not sent for a route that exists, like its description: the server leaves them
     // alone, and sharing stopped in another tab must not start again here.
     ...(route ? { based_on: route.revision } : { visibility: 'private' }),
